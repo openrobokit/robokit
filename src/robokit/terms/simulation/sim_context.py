@@ -39,7 +39,7 @@ class SimContext(Context):
     BODY_POSITION = 7
     """`(nworld, nbody)` vec3 body positions in the world frame."""
     BODY_ROTATION = 8
-    """`(nworld, nbody)` mat33 body rotations, world from body."""
+    """`(nworld, nbody)` quat body rotations, world from body, wxyz as MuJoCo Warp's `xquat`."""
     CONTACTS = 9
     """Device arrays `(count, world, geom, dist, position, frame)` of the contact slots (frame: normal first); a negative geom pair is empty."""
     JOINTS = 10
@@ -75,7 +75,7 @@ def sim_context(sim: "Sim") -> Dict[Context, Any]:
         SimContext.CTRL: data.ctrl,
         SimContext.SENSORDATA: data.sensordata,
         SimContext.BODY_POSITION: data.xpos,
-        SimContext.BODY_ROTATION: data.xmat,
+        SimContext.BODY_ROTATION: data.xquat,
         SimContext.JOINTS: tuple(
             wp.array(np.asarray(x, np.int32), dtype=int, device=device)
             for x in (model.jnt_type, model.jnt_qposadr, model.jnt_dofadr)

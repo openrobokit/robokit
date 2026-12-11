@@ -28,7 +28,7 @@ class Sim(Protocol):
     substeps: int
     stream: Optional[wp.Stream]
     """The CUDA stream it launches on (None on the CPU); other GPU work on it stays ordered without host syncs."""
-    # at least time, qpos, qvel, act, qacc_warmstart, ctrl, sensordata, xpos, xmat, nacon, contact.worldid/geom/dist/pos
+    # at least time, qpos, qvel, act, qacc_warmstart, ctrl, sensordata, xpos, xquat, nacon, contact.worldid/geom/dist/pos
     data: Any
     """Warp arrays named and laid out as in `mujoco.MjData`, with a leading world axis `(nworld, ...)`."""
     model: Any  # a per-world array assigned to a field stays

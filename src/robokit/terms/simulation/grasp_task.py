@@ -14,12 +14,13 @@ import warp as wp
 from robokit.opt.var_values import VarValues
 from robokit.terms.simulation.sim_context import SimContext, SimResidualTask, _get_instance_step_func, _instanced
 from robokit.terms.task import Context
+from robokit.xform.warp.rotation_conversions import quaternion_to_matrix_func
 
 
 @wp.kernel
 def _compute_grasp_kernel(
     body_position: wp.array2d(dtype=wp.vec3),
-    body_rotation: wp.array2d(dtype=wp.mat33),
+    body_q_wxyz: wp.array2d(dtype=wp.quat),
     clock: wp.array(dtype=int),
     worlds: int,
     world_steps: wp.array(dtype=wp.vec2i),
@@ -39,7 +40,8 @@ def _compute_grasp_kernel(
     r = wp.min(clock[0] + bt[1] + 1, weight.shape[1] - 1)
     relative = offset[b, r]
     if object_frame:
-        relative = body_rotation[w, obj] @ relative
+        q_wxyz = body_q_wxyz[w, obj]
+        relative = quaternion_to_matrix_func(wp.vec4(q_wxyz[0], q_wxyz[1], q_wxyz[2], q_wxyz[3])) @ relative
     distance = wp.length(body_position[w, gripper] - (body_position[w, obj] + relative))
     cost = weight[b, r] * (distance - wp.min(distance, tolerance[b, r]))
     if out_cost.shape[0] > 0:
@@ -58,8 +60,8 @@ class GraspTask(SimResidualTask):
         ...     SimContext.WORLDS_PER_INSTANCE: 1,
         ...     SimContext.BODIES: ["world", "hand", "box"],
         ...     SimContext.BODY_POSITION: wp.array([[[0, 0, 0], [0.1, 0, 0.2], [0, 0, 0]]], dtype=wp.vec3, device="cpu"),
-        ...     SimContext.BODY_ROTATION: wp.array(
-        ...         [[np.eye(3), np.eye(3), [[0, -1, 0], [1, 0, 0], [0, 0, 1]]]], dtype=wp.mat33, device="cpu"
+        ...     SimContext.BODY_ROTATION: wp.array(  # wxyz
+        ...         [[[1, 0, 0, 0], [1, 0, 0, 0], [np.sqrt(0.5), 0, 0, np.sqrt(0.5)]]], dtype=wp.quat, device="cpu"
         ...     ),
         ... }
         >>> offset, out = np.tile([0.0, -0.1, 0.2], (2, 1)), wp.zeros(2, dtype=float, device="cpu")

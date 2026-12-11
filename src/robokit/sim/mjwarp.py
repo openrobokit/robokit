@@ -20,6 +20,8 @@ from mujoco_warp._src import math as mjmath  # wxyz quaternions, as MuJoCo Warp'
 
 
 if TYPE_CHECKING:
+    import torch
+
     from robokit.sim.mjentity import Entity
     from robokit.sim.mjsensor import ContactSensor
 
@@ -38,6 +40,9 @@ _DERIVED = (
 )
 # The model fields with a world axis; the others are shared by every world.
 _BATCHED = {f.name for f in dataclasses.fields(mjw.Model) if getattr(f.type, "shape", ())[:1] == ("*",)}
+# mujoco-warp >= 4.1 keeps orientations as quaternions only: `xiquat`, `geom_xquat`, `site_xquat`, no `xmat` (#1868).
+# Drop with mujoco-warp 3.17 support.
+_QUAT_FRAMES = "geom_xquat" in {f.name for f in dataclasses.fields(mjw.Data)}
 
 
 class _Fields:
@@ -63,11 +68,29 @@ class _Fields:
         self._sim._graphs.clear()
 
 
+class _TorchViews(types.SimpleNamespace):
+    """Torch views of a `mjw.Data`'s fields, and `xmat`, `ximat`, `geom_xmat`, `site_xmat` on every version.
+
+    Where mujoco-warp keeps only quaternions (>= 4.1), each read computes the matrices from them, so they are current.
+    """
+
+    def __getattr__(self, field: str) -> "torch.Tensor":
+        if field not in ("xmat", "ximat", "geom_xmat", "site_xmat"):
+            raise AttributeError(field)
+        import torch
+
+        w, x, y, z = getattr(self, field[:-3] + "quat").unbind(-1)  # `xquat`, `xiquat`, `geom_xquat`, `site_xquat`
+        R = [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)]
+        R += [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)]
+        R += [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]
+        return torch.stack(R, -1).unflatten(-1, (3, 3))
+
+
 class _DataFields(_Fields):
     """`_Fields` of a `mjw.Data` plus `substep_sensordata`; `torch`: zero-copy torch views, made on first access."""
 
     @property
-    def torch(self) -> types.SimpleNamespace:
+    def torch(self) -> _TorchViews:
         if "_torch" not in self.__dict__:
             views = {}
             for field in dataclasses.fields(self._struct):
@@ -75,7 +98,7 @@ class _DataFields(_Fields):
                 if isinstance(value, wp.array):
                     views[field.name] = wp.to_torch(value)
             views["substep_sensordata"] = wp.to_torch(self.substep_sensordata)
-            self.__dict__["_torch"] = types.SimpleNamespace(**views)
+            self.__dict__["_torch"] = _TorchViews(**views)
         return self.__dict__["_torch"]
 
 
@@ -118,7 +141,7 @@ def _static_kernel(
     xpos: wp.array2d(dtype=wp.vec3),
     xquat: wp.array2d(dtype=wp.quat),
     geom_xpos: wp.array2d(dtype=wp.vec3),
-    geom_xmat: wp.array2d(dtype=wp.mat33),
+    geom_xrot: wp.array2d(dtype=wp.quat if _QUAT_FRAMES else wp.mat33),  # `geom_xquat`, else `geom_xmat`
 ):
     # MuJoCo Warp places the geoms of static bodies once, in `put_data`; kinematics still computes the bodies' frames
     w, i = wp.tid()  # pyright: ignore[reportAssignmentType]
@@ -126,7 +149,11 @@ def _static_kernel(
     b = geom_bodyid[g]
     if mask[w]:
         geom_xpos[w, g] = xpos[w, b] + mjmath.rot_vec_quat(geom_pos[w % geom_pos.shape[0], g], xquat[w, b])
-        geom_xmat[w, g] = mjmath.quat_to_mat(mjmath.mul_quat(xquat[w, b], geom_quat[w % geom_quat.shape[0], g]))
+        q_wxyz = mjmath.mul_quat(xquat[w, b], geom_quat[w % geom_quat.shape[0], g])
+        if wp.static(_QUAT_FRAMES):
+            geom_xrot[w, g] = q_wxyz
+        else:
+            geom_xrot[w, g] = mjmath.quat_to_mat(q_wxyz)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -468,7 +495,7 @@ class MjWarpSim:
         self._launch("step", body)
 
     def kinematics(self):
-        """Recompute `xpos`, `xmat`, `site_xpos`, ... from `qpos`, e.g. after writing it, as `mj_kinematics`."""
+        """Recompute `xpos`, `xquat`, `site_xpos`, ... from `qpos`, e.g. after writing it, as `mj_kinematics`."""
         self._launch("kinematics", lambda: mjw.kinematics(self._m, self._d))
 
     def com_pos(self):
@@ -493,7 +520,8 @@ class MjWarpSim:
             mjw.kinematics(m, d)
             # static geoms from the current `body_pos`, `body_quat`, `geom_pos`, `geom_quat`
             inputs = [self._mask, self._static, m.geom_bodyid, m.geom_pos, m.geom_quat, d.xpos, d.xquat]
-            wp.launch(_static_kernel, (self.nworld, len(self._static)), inputs, [d.geom_xpos, d.geom_xmat])
+            outputs = [d.geom_xpos, d.geom_xquat if _QUAT_FRAMES else d.geom_xmat]
+            wp.launch(_static_kernel, (self.nworld, len(self._static)), inputs, outputs)
 
         wp.launch(_mask_kernel, dim=self.nworld, inputs=[mask], outputs=[self._mask], device=self.device)
         self._launch("reset", body)

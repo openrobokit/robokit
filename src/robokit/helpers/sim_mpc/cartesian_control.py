@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Sequence
 import numpy as np
 import warp as wp
 
+from robokit.xform.warp.rotation_conversions import quaternion_to_matrix_func
+
 
 if TYPE_CHECKING:
     import mujoco  # pyright: ignore[reportMissingImports]
@@ -21,7 +23,7 @@ if TYPE_CHECKING:
 @wp.kernel
 def _compute_cartesian_ctrl_kernel(
     xpos: wp.array2d(dtype=wp.vec3),
-    xmat: wp.array2d(dtype=wp.mat33),
+    xquat: wp.array2d(dtype=wp.quat),  # wxyz
     subtree_com: wp.array2d(dtype=wp.vec3),
     cdof: wp.array2d(dtype=wp.spatial_vector),
     dofs: wp.array(dtype=int),
@@ -39,7 +41,9 @@ def _compute_cartesian_ctrl_kernel(
     """Each world's commands `gear * J^T (J J^T + damping)^-1 twist`, the twist being the commanded one plus the feedback toward the target; `J`'s columns are the actuated dofs' world-frame twists at the body."""
     world = wp.tid()
     offset = xpos[world, body] - subtree_com[world, root]
-    q_xyzw_error = wp.quat_from_matrix(target_rotation * wp.transpose(xmat[world, body]))
+    q_wxyz = xquat[world, body]
+    R_world_body = quaternion_to_matrix_func(wp.vec4(q_wxyz[0], q_wxyz[1], q_wxyz[2], q_wxyz[3]))
+    q_xyzw_error = wp.quat_from_matrix(target_rotation * wp.transpose(R_world_body))
     if q_xyzw_error[3] < 0.0:
         q_xyzw_error = -q_xyzw_error
     angular = wp.vec3(q_xyzw_error[0], q_xyzw_error[1], q_xyzw_error[2])
@@ -143,10 +147,10 @@ class CartesianControl:
         self.damping = damping
 
     def __call__(self, sim: "Sim", clock: wp.array):
-        sim.kinematics()  # `xpos` and `xmat` of the current state
+        sim.kinematics()  # `xpos` and `xquat` of the current state
         sim.com_pos()  # and `subtree_com` and `cdof`
         data = sim.data
-        inputs = [data.xpos, data.xmat, data.subtree_com, data.cdof, self.dofs, self.ancestors, self.gear, self.body]
+        inputs = [data.xpos, data.xquat, data.subtree_com, data.cdof, self.dofs, self.ancestors, self.gear, self.body]
         inputs += [self.root, self.position, self.rotation, self.position_gain, self.rotation_gain, self.damping]
         wp.launch(_compute_cartesian_ctrl_kernel, dim=sim.nworld, inputs=inputs, outputs=[data.ctrl])
 

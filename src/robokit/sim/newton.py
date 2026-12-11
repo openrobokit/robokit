@@ -33,7 +33,7 @@ def _compute_derived_kernel(
     ctrl: wp.array2d(dtype=float),
     dt: float,
     xpos: wp.array2d(dtype=wp.vec3),
-    xmat: wp.array2d(dtype=wp.mat33),
+    xquat: wp.array2d(dtype=wp.quat),  # wxyz, as MuJoCo Warp's
     sensordata: wp.array2d(dtype=float),
     joint_f: wp.array2d(dtype=float),
     time: wp.array(dtype=float),
@@ -45,7 +45,8 @@ def _compute_derived_kernel(
     if i > 0 and i < xpos.shape[1]:
         T_world_body = body_q[w, link[i]]
         xpos[w, i] = wp.transform_get_translation(T_world_body)
-        xmat[w, i] = wp.quat_to_matrix(wp.transform_get_rotation(T_world_body))
+        q_xyzw = wp.transform_get_rotation(T_world_body)
+        xquat[w, i] = wp.quat(q_xyzw[3], q_xyzw[0], q_xyzw[1], q_xyzw[2])
     if i < ctrl.shape[1]:
         joint_f[w, dof[i]] = gain[i] * wp.clamp(ctrl[w, i], limits[i, 0], limits[i, 1])
     if i < kind.shape[0]:
@@ -187,7 +188,7 @@ class NewtonSim:
                 ctrl=wp.zeros((nworld, m.nu), dtype=float),  # clamped to `ctrlrange`, times gear and gain: joint forces
                 sensordata=wp.zeros((nworld, m.nsensordata), dtype=float),
                 xpos=wp.zeros((nworld, m.nbody), dtype=wp.vec3),
-                xmat=wp.array(np.tile(np.eye(3), (nworld, m.nbody, 1, 1)), dtype=wp.mat33),
+                xquat=wp.array(np.tile([1.0, 0, 0, 0], (nworld, m.nbody, 1)), dtype=wp.quat),
                 nacon=wp.zeros(1, dtype=int),
                 contact=SimpleNamespace(
                     worldid=wp.zeros(0, dtype=int),
@@ -211,7 +212,7 @@ class NewtonSim:
                 wp.array(m.jnt_dofadr[m.actuator_trnid[:, 0]], dtype=int),
                 d.ctrl,
             ]
-            self._outputs = [d.xpos, d.xmat, d.sensordata, control.joint_f.reshape((nworld, -1)), d.time]
+            self._outputs = [d.xpos, d.xquat, d.sensordata, control.joint_f.reshape((nworld, -1)), d.time]
             self._initial = [  # (world-major data array, each world's initial row) pairs for `reset`
                 (getattr(d, f).reshape((nworld, -1)), wp.array(np.tile(getattr(data, f), (nworld, 1)), dtype=float))
                 for f in ("qpos", "qvel", "ctrl", "time")
@@ -236,7 +237,7 @@ class NewtonSim:
                 self._solver.step(s, s, self._control, self._contacts, dt)
 
     def forward(self):
-        """Recompute `xpos`, `xmat`, `sensordata` (body framepos, framezaxis; subtreelinvel) from `qpos` and `qvel`."""
+        """Recompute `xpos`, `xquat`, `sensordata` (body framepos, framezaxis; subtreelinvel) from `qpos` and `qvel`."""
         s = self._state
         with wp.ScopedDevice(self.device):
             newton.eval_fk(self.newton_model, s.joint_q, s.joint_qd, s)

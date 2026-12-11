@@ -5,9 +5,12 @@ import numpy as np
 import pytest
 import warp as wp
 
+from robokit.xform.numpy.rotation_conversions import quaternion_to_matrix
+
 
 mujoco = pytest.importorskip("mujoco")
-MjWarpSim = pytest.importorskip("robokit.sim.mjwarp").MjWarpSim
+mjwarp = pytest.importorskip("robokit.sim.mjwarp")
+MjWarpSim, _QUAT_FRAMES = mjwarp.MjWarpSim, mjwarp._QUAT_FRAMES
 
 XML = """
 <mujoco>
@@ -149,7 +152,12 @@ class TestSim:
         def check(scene: list):
             for w, i in enumerate(scene):
                 np.testing.assert_allclose(sim.data.geom_xpos.numpy()[w], cpu[i][0], atol=1e-6)
-                np.testing.assert_allclose(sim.data.geom_xmat.numpy()[w], cpu[i][1], atol=1e-6)
+                rot = (
+                    quaternion_to_matrix(sim.data.geom_xquat.numpy()[w])
+                    if _QUAT_FRAMES
+                    else sim.data.geom_xmat.numpy()[w]
+                )
+                np.testing.assert_allclose(rot, cpu[i][1], atol=1e-6)
 
         check([0, 1])
         for f in ("body_pos", "body_quat", "geom_pos", "geom_quat"):  # the worlds swap scenes' rows
@@ -207,3 +215,4 @@ class TestNewtonSim:
                 np.testing.assert_allclose(sim.data.substep_sensordata.numpy()[k, 1], data.sensordata, atol=1e-4)
             np.testing.assert_allclose(sim.data.qpos.numpy()[1], data.qpos, atol=1e-4)
             np.testing.assert_allclose(sim.data.xpos.numpy()[1], data.xpos, atol=1e-4)
+            np.testing.assert_allclose(sim.data.xquat.numpy()[1], data.xquat, atol=1e-4)  # wxyz
