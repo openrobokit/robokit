@@ -17,7 +17,8 @@
 
 """MuJoCo Warp's contact and constraint sorts, which mujoco-warp 3.17.0 leaves as empty stubs."""
 
-# Vendored from google-deepmind/mujoco_warp#1422 (`mujoco_warp/_src/sort.py` at 831a476); delete once a release has it.
+# Vendored from google-deepmind/mujoco_warp#1422 (`mujoco_warp/_src/sort.py` at 831a476), which 4.1.0 ships; delete
+# with mujoco-warp 3.17 support.
 
 import importlib.metadata
 import inspect
@@ -595,14 +596,16 @@ def patch() -> None:
         >>> # xdoctest: +REQUIRES(module:mujoco_warp)
         >>> patch()
         >>> from mujoco_warp._src import constraint
-        >>> constraint._sort_constraints is _sort_constraints or importlib.metadata.version("mujoco-warp") != "3.17.0"
+        >>> importlib.metadata.version("mujoco-warp") != "3.17.0" or constraint._sort_constraints is _sort_constraints
         True
     """
+    if importlib.metadata.version("mujoco-warp") != "3.17.0":
+        return  # a no-op on any other version; 4.1.0 drops the stubs for its own sorts
     from mujoco_warp._src import collision_driver, constraint  # pyright: ignore[reportMissingImports]
 
     stubs = collision_driver._sort_contacts, constraint._sort_constraints
-    if importlib.metadata.version("mujoco-warp") != "3.17.0" or not all("TODO" in inspect.getsource(f) for f in stubs):
-        return  # a no-op on any other version
+    if not all("TODO" in inspect.getsource(f) for f in stubs):
+        return  # filled already
     collision_driver._sort_contacts, constraint._sort_constraints = _sort_contacts, _sort_constraints
 
 
