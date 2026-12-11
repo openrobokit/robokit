@@ -15,12 +15,11 @@
 # limitations under the License.
 # ==============================================================================
 
-"""MuJoCo Warp's contact and constraint sorts, which mujoco-warp 3.17.0 leaves as empty stubs."""
+"""MuJoCo Warp's contact and constraint sorts, which mujoco-warp 3.17.0 and 4.0.x leave as empty stubs."""
 
 # Vendored from google-deepmind/mujoco_warp#1422 (`mujoco_warp/_src/sort.py` at 831a476), which 4.1.0 ships; delete
-# with mujoco-warp 3.17 support.
+# once mujoco-warp >= 4.1 is required.
 
-import importlib.metadata
 import inspect
 from typing import Any, Callable, Optional
 
@@ -590,19 +589,19 @@ def constraints(m: types.Model, d: types.Data, nnz: wp.array | None = None):
 
 
 def patch() -> None:
-    """Fill 3.17.0's stub sorts, so `DeterminismType.CONSTRAINT` gives each world one canonical constraint row order.
+    """Fill the stub sorts of 3.17.0 and 4.0.x, so `DeterminismType.CONSTRAINT` gives each world one canonical constraint row order.
 
     Example:
         >>> # xdoctest: +REQUIRES(module:mujoco_warp)
         >>> patch()
-        >>> from mujoco_warp._src import constraint
-        >>> importlib.metadata.version("mujoco-warp") != "3.17.0" or constraint._sort_constraints is _sort_constraints
+        >>> from mujoco_warp._src import collision_driver, constraint
+        >>> not hasattr(collision_driver, "_sort_contacts") or constraint._sort_constraints is _sort_constraints
         True
     """
-    if importlib.metadata.version("mujoco-warp") != "3.17.0":
-        return  # a no-op on any other version; 4.1.0 drops the stubs for its own sorts
     from mujoco_warp._src import collision_driver, constraint  # pyright: ignore[reportMissingImports]
 
+    if not hasattr(collision_driver, "_sort_contacts"):
+        return  # >= 4.1 sorts in its own `sort.py`
     stubs = collision_driver._sort_contacts, constraint._sort_constraints
     if not all("TODO" in inspect.getsource(f) for f in stubs):
         return  # filled already
