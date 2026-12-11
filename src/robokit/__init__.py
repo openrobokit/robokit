@@ -21,6 +21,6 @@ if not logger.handlers:
     logger.addHandler(RichHandler(console=rich.get_console(), show_path=False, log_time_format="[%X]"))
 
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 __all__ = ["__version__"]

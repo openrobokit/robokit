@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "robokit"
-version = "1.0.0"
+version = "1.0.1"
 authors = [{ name = "RoboKit Organization", email = "jianglong.yeh@gmail.com" }]
 description = "RoboKit is a high-performance, general-purpose toolkit for versatile robotic tasks."
 readme = "README.md"
