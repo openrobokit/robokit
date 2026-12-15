@@ -43,9 +43,7 @@ class TestParallelForwardKinematics:
             q=wp.array(q, dtype=wp.float32, device=device),
             T_world_base=wp.array(base, dtype=wp_vec7, device=device),
         )
-        state.S_world
-        state.collision_sphere_centers_world
-        state.link_bounding_sphere_centers_world
+        _ = state.S_world, state.collision_sphere_centers_world, state.link_bounding_sphere_centers_world
         robot.forward_kinematics(state, use_sequential=False)
         for name in (
             "T_world_joint",

@@ -1,125 +1,57 @@
-"""Booster K1 retargeting preset."""
+"""Booster K1 presets: whole clips from SMPL-X, SOMA or LAFAN1 humans; `_sc` also clear of itself."""
 
-import numpy as np
+import copy
+import dataclasses
 
 from robokit.assets.robots.humanoids import booster_k1
-from robokit.helpers.humanoid_retargeting.config import (
-    HumanoidContext,
-    HumanoidRetargeterOnlineConfig,
-    LinkMapping,
-)
-from robokit.opt.lm_optimizer import LMOptimizerConfig
-from robokit.opt.population_solver import PopulationSolverConfig, Stage
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.frame_task import FrameTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.scene_collision_task import SceneCollisionTask
-from robokit.terms.dense.self_collision_task import SelfCollisionTask
-from robokit.terms.dense.smoothness_task import SmoothnessTask
-from robokit.terms.dense.velocity_limit_task import VelocityLimitTask
+from robokit.helpers.humanoid_retargeting.config import HumanoidRetargeterOfflineConfig
+from robokit.helpers.humanoid_retargeting.skeletons import LAFAN1_SKELETON, SOMA_SKELETON
 
 
-k1 = HumanoidRetargeterOnlineConfig(
+# each body part's Booster K1 link; offsets and scales follow from both T-poses when a retargeter loads
+K1_LINKS = {
+    "pelvis": "Trunk",
+    "spine3": "Head_1",  # turned only: its head's yaw link turns as the trunk but for yaw
+    "left_hip": "Left_Hip_Yaw",
+    "left_knee": "Left_Shank",
+    "left_ankle": "left_foot_link",
+    "left_shoulder": "Left_Arm_3",
+    "left_elbow": "left_hand_link",
+    "left_wrist": "left_hand_end_ball",
+    "right_hip": "Right_Hip_Yaw",
+    "right_knee": "Right_Shank",
+    "right_ankle": "right_foot_link",
+    "right_shoulder": "Right_Arm_3",
+    "right_elbow": "right_hand_link",
+    "right_wrist": "right_hand_end_ball",
+}
+
+k1_smplx = HumanoidRetargeterOfflineConfig(
     urdf_path=str(booster_k1.URDF_PATH),
-    human_root_name="pelvis",
-    human_height_assumption=1.8,
-    velocity_limit_dt=0.03333333,
-    velocity_clamp_scale=0.8,
-    solver=PopulationSolverConfig(
-        stages=[Stage(6, 4, LMOptimizerConfig(lm_lambda=1.5)), Stage(3, 1)],
-        cuda_graph_mode="full",
-    ),
-    scale_table={
-        "pelvis": 0.546,
-        "left_hip": 0.546,
-        "left_knee": 0.546,
-        "left_foot": 0.546,
-        "left_elbow": 0.546,
-        "left_wrist": 0.546,
-        "right_hip": 0.546,
-        "right_knee": 0.546,
-        "right_foot": 0.546,
-        "right_elbow": 0.546,
-        "right_wrist": 0.546,
-    },
-    link_mapping={
-        "Trunk": LinkMapping(
-            "pelvis", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "Left_Hip_Roll": LinkMapping(
-            "left_hip", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "Left_Shank": LinkMapping(
-            "left_knee", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_foot_link": LinkMapping(
-            "left_foot", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_hand_link": LinkMapping(
-            "left_elbow", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_hand_end_ball": LinkMapping(
-            "left_wrist", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "Right_Hip_Roll": LinkMapping(
-            "right_hip", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "Right_Shank": LinkMapping(
-            "right_knee", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "right_foot_link": LinkMapping(
-            "right_foot", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "right_hand_link": LinkMapping(
-            "right_elbow", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "right_hand_end_ball": LinkMapping(
-            "right_wrist", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-    },
-    terms=[
-        FrameTask(
-            frame_index=HumanoidContext.TARGET_LINKS,
-            T_world_target=HumanoidContext.TARGETS,
-            position_weight={
-                "Trunk": 100,
-                "Left_Hip_Roll": 10,
-                "Left_Shank": 10,
-                "left_foot_link": 100,
-                "left_hand_link": 30,
-                "left_hand_end_ball": 50,
-                "Right_Hip_Roll": 10,
-                "Right_Shank": 10,
-                "right_foot_link": 100,
-                "right_hand_link": 30,
-                "right_hand_end_ball": 50,
-            },
-            orientation_weight={
-                "Trunk": 60,
-                "Left_Hip_Roll": 1,
-                "Left_Shank": 1,
-                "left_foot_link": 10,
-                "left_hand_link": 10,
-                "left_hand_end_ball": 10,
-                "Right_Hip_Roll": 1,
-                "Right_Shank": 1,
-                "right_foot_link": 10,
-                "right_hand_link": 10,
-                "right_hand_end_ball": 10,
-            },
-            name="target",
-        ),
-        PositionLimit(weight=30.0, residual_mode="exp_barrier", frame=HumanoidContext.FRAME, name="position_limit"),
-        ConfigurationTask(rest_q="midrange", weight=0.1, name="rest"),
-        SmoothnessTask(prev_var=HumanoidContext.PREVIOUS_STATE, weight=15.0, base_weight=1.5, name="smoothness"),
-        VelocityLimitTask(
-            prev_state_var=HumanoidContext.PREVIOUS_STATE,
-            dt=HumanoidContext.STEP,
-            velocity_limits=HumanoidContext.VELOCITY_LIMITS,
-            weight=0.2,
-            name="velocity_limit",
-        ),
-        SceneCollisionTask(scene=HumanoidContext.SCENE, weight=0.0, margin=0.02, name="collision"),
-        SelfCollisionTask(weight=0.0, margin=0.01, name="self_collision"),
-    ],
+    collision_spheres_path=booster_k1.COLLISION_SPHERE_FULL_BODY_PATH,
+    self_collision_ignore_path=booster_k1.SPHERE_SELF_COLLISION_IGNORE_PATH,
+    links=K1_LINKS,
 )
+# no waist: its trunk turns between the human's pelvis and chest, so it leans with the human's upper body
+k1_soma = dataclasses.replace(k1_smplx, skeleton=SOMA_SKELETON)
+# LAFAN1: its actor's height and its base lifted to the floor, as the G1's; untuned
+k1_lafan1 = dataclasses.replace(k1_smplx, skeleton=LAFAN1_SKELETON, human_height_assumption=1.91)
+
+# self-collision weighted while stepping
+k1_smplx_sc = copy.deepcopy(k1_smplx)
+k1_smplx_sc.term("self_collision").weight = 300.0
+k1_soma_sc = copy.deepcopy(k1_soma)
+k1_soma_sc.term("self_collision").weight = 300.0
+k1_lafan1_sc = copy.deepcopy(k1_lafan1)
+k1_lafan1_sc.term("self_collision").weight = 300.0
+
+
+__all__ = [
+    "K1_LINKS",
+    "k1_lafan1",
+    "k1_lafan1_sc",
+    "k1_smplx",
+    "k1_smplx_sc",
+    "k1_soma",
+    "k1_soma_sc",
+]

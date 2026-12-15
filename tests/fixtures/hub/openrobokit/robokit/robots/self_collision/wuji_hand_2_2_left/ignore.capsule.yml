@@ -1,0 +1,123 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  l_index_finger_distal:
+  - l_index_finger_tip_sensor_frame  # Adjacent
+  - l_pinky_proximal  # Never
+  - l_ring_finger_proximal  # Never
+  l_index_finger_middle:
+  - l_index_finger_distal  # Adjacent
+  - l_index_finger_tip_sensor_frame  # Adjacent
+  - l_pinky_proximal  # Never
+  l_index_finger_proximal:
+  - l_index_finger_middle  # Never
+  - l_index_finger_proximal_abd  # Adjacent
+  - l_pinky_distal  # Never
+  - l_pinky_middle  # Never
+  - l_pinky_proximal  # Never
+  - l_pinky_proximal_abd  # Never
+  - l_pinky_tip_sensor_frame  # Never
+  - l_ring_finger_distal  # Never
+  - l_ring_finger_proximal  # Never
+  - l_ring_finger_tip_sensor_frame  # Never
+  l_index_finger_proximal_abd:
+  - l_index_finger_distal  # Default
+  - l_index_finger_middle  # Adjacent
+  - l_index_finger_tip_sensor_frame  # Never
+  - l_pinky_proximal  # Never
+  - l_ring_finger_proximal  # Never
+  l_index_finger_tip_sensor_frame:
+  - l_pinky_proximal  # Never
+  - l_ring_finger_proximal  # Never
+  l_middle_finger_distal:
+  - l_middle_finger_tip_sensor_frame  # Adjacent
+  l_middle_finger_middle:
+  - l_middle_finger_distal  # Adjacent
+  - l_middle_finger_tip_sensor_frame  # Adjacent
+  l_middle_finger_proximal:
+  - l_middle_finger_middle  # Never
+  - l_middle_finger_proximal_abd  # Adjacent
+  - l_pinky_distal  # Never
+  - l_pinky_middle  # Never
+  - l_pinky_proximal  # Never
+  - l_pinky_proximal_abd  # Never
+  - l_pinky_tip_sensor_frame  # Never
+  l_middle_finger_proximal_abd:
+  - l_middle_finger_distal  # Default
+  - l_middle_finger_middle  # Adjacent
+  - l_middle_finger_tip_sensor_frame  # Never
+  - l_pinky_proximal  # Never
+  l_middle_finger_tip_sensor_frame:
+  - l_pinky_proximal  # Never
+  l_mount:
+  - l_index_finger_proximal  # Adjacent
+  - l_index_finger_proximal_abd  # Never
+  - l_middle_finger_proximal  # Adjacent
+  - l_middle_finger_proximal_abd  # Never
+  - l_pinky_proximal  # Adjacent
+  - l_pinky_proximal_abd  # Never
+  - l_ring_finger_proximal  # Adjacent
+  - l_ring_finger_proximal_abd  # Never
+  - l_thumb_proximal  # Adjacent
+  - l_thumb_proximal_abd  # Default
+  - l_wrist  # Adjacent
+  l_pinky_distal:
+  - l_pinky_tip_sensor_frame  # Adjacent
+  l_pinky_middle:
+  - l_pinky_distal  # Adjacent
+  - l_pinky_tip_sensor_frame  # Adjacent
+  l_pinky_proximal:
+  - l_pinky_middle  # Default
+  - l_pinky_proximal_abd  # Adjacent
+  l_pinky_proximal_abd:
+  - l_pinky_distal  # Default
+  - l_pinky_middle  # Adjacent
+  - l_pinky_tip_sensor_frame  # Never
+  l_ring_finger_distal:
+  - l_ring_finger_tip_sensor_frame  # Adjacent
+  l_ring_finger_middle:
+  - l_ring_finger_distal  # Adjacent
+  - l_ring_finger_tip_sensor_frame  # Adjacent
+  l_ring_finger_proximal:
+  - l_pinky_proximal  # Default
+  - l_ring_finger_middle  # Never
+  - l_ring_finger_proximal_abd  # Adjacent
+  l_ring_finger_proximal_abd:
+  - l_ring_finger_distal  # Default
+  - l_ring_finger_middle  # Adjacent
+  - l_ring_finger_tip_sensor_frame  # Never
+  l_thumb_distal:
+  - l_thumb_tip_sensor_frame  # Adjacent
+  l_thumb_middle:
+  - l_thumb_distal  # Adjacent
+  - l_thumb_tip_sensor_frame  # Adjacent
+  l_thumb_proximal:
+  - l_index_finger_proximal  # Never
+  - l_index_finger_proximal_abd  # Never
+  - l_middle_finger_proximal  # Never
+  - l_middle_finger_proximal_abd  # Never
+  - l_pinky_proximal  # Never
+  - l_pinky_proximal_abd  # Never
+  - l_ring_finger_proximal  # Never
+  - l_ring_finger_proximal_abd  # Never
+  - l_thumb_distal  # Never
+  - l_thumb_proximal_abd  # Adjacent
+  - l_thumb_tip_sensor_frame  # Never
+  l_thumb_proximal_abd:
+  - l_pinky_proximal  # Never
+  - l_ring_finger_proximal  # Never
+  - l_thumb_distal  # Default
+  - l_thumb_middle  # Adjacent
+  - l_thumb_tip_sensor_frame  # Never
+  l_wrist:
+  - l_index_finger_proximal  # Adjacent
+  - l_index_finger_proximal_abd  # Default
+  - l_middle_finger_proximal  # Adjacent
+  - l_middle_finger_proximal_abd  # Always
+  - l_pinky_proximal  # Adjacent
+  - l_pinky_proximal_abd  # Always
+  - l_ring_finger_proximal  # Adjacent
+  - l_ring_finger_proximal_abd  # Always
+  - l_thumb_middle  # Default
+  - l_thumb_proximal  # Adjacent
+  - l_thumb_proximal_abd  # Always

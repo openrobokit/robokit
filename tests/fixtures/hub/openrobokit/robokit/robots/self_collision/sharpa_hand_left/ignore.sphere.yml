@@ -1,0 +1,173 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  left_hand_C_MC:
+  - left_index_MCP_VL  # Adjacent
+  - left_index_MP  # Never
+  - left_index_PP  # Never
+  - left_middle_MCP_VL  # Adjacent
+  - left_middle_MP  # Never
+  - left_middle_PP  # Never
+  - left_pinky_MC  # Adjacent
+  - left_pinky_MCP_VL  # Never
+  - left_pinky_MP  # Never
+  - left_pinky_PP  # Never
+  - left_ring_MCP_VL  # Adjacent
+  - left_ring_MP  # Never
+  - left_ring_PP  # Never
+  - left_thumb_MC  # Always
+  left_index_DP:
+  - left_index_elastomer  # Adjacent
+  - left_middle_MCP_VL  # Never
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_pinky_PP  # Never
+  - left_ring_MCP_VL  # Never
+  - left_ring_PP  # Never
+  left_index_MCP_VL:
+  - left_index_DP  # Never
+  - left_index_MP  # Never
+  - left_index_PP  # Adjacent
+  - left_index_elastomer  # Never
+  - left_middle_DP  # Never
+  - left_middle_MCP_VL  # Never
+  - left_middle_MP  # Never
+  - left_middle_elastomer  # Never
+  - left_pinky_DP  # Never
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_pinky_MP  # Never
+  - left_pinky_PP  # Never
+  - left_pinky_elastomer  # Never
+  - left_ring_DP  # Never
+  - left_ring_MCP_VL  # Never
+  - left_ring_MP  # Never
+  - left_ring_PP  # Never
+  - left_ring_elastomer  # Never
+  left_index_MP:
+  - left_index_DP  # Adjacent
+  - left_index_elastomer  # Adjacent
+  - left_middle_MCP_VL  # Never
+  - left_middle_MP  # Default
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_pinky_PP  # Never
+  - left_ring_MCP_VL  # Never
+  left_index_PP:
+  - left_index_DP  # Never
+  - left_index_MP  # Adjacent
+  - left_index_elastomer  # Never
+  - left_middle_PP  # Default
+  - left_pinky_DP  # Never
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_pinky_PP  # Never
+  - left_pinky_elastomer  # Never
+  - left_ring_DP  # Never
+  - left_ring_MCP_VL  # Never
+  - left_ring_elastomer  # Never
+  left_index_elastomer:
+  - left_middle_MCP_VL  # Never
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_pinky_PP  # Never
+  - left_ring_MCP_VL  # Never
+  - left_ring_PP  # Never
+  left_middle_DP:
+  - left_middle_elastomer  # Adjacent
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_ring_MCP_VL  # Never
+  left_middle_MCP_VL:
+  - left_middle_DP  # Never
+  - left_middle_MP  # Never
+  - left_middle_PP  # Adjacent
+  - left_middle_elastomer  # Never
+  - left_pinky_DP  # Never
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_pinky_MP  # Never
+  - left_pinky_PP  # Never
+  - left_pinky_elastomer  # Never
+  - left_ring_DP  # Never
+  - left_ring_MCP_VL  # Never
+  - left_ring_MP  # Never
+  - left_ring_elastomer  # Never
+  left_middle_MP:
+  - left_middle_DP  # Adjacent
+  - left_middle_elastomer  # Adjacent
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_ring_MCP_VL  # Never
+  - left_ring_MP  # Default
+  left_middle_PP:
+  - left_middle_DP  # Never
+  - left_middle_MP  # Adjacent
+  - left_middle_elastomer  # Never
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_ring_PP  # Default
+  left_middle_elastomer:
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_ring_MCP_VL  # Never
+  left_pinky_DP:
+  - left_pinky_elastomer  # Adjacent
+  left_pinky_MC:
+  - left_pinky_MCP_VL  # Adjacent
+  - left_pinky_MP  # Never
+  left_pinky_MCP_VL:
+  - left_pinky_DP  # Never
+  - left_pinky_MP  # Never
+  - left_pinky_PP  # Adjacent
+  - left_pinky_elastomer  # Never
+  left_pinky_MP:
+  - left_pinky_DP  # Adjacent
+  - left_pinky_elastomer  # Adjacent
+  left_pinky_PP:
+  - left_pinky_DP  # Never
+  - left_pinky_MP  # Adjacent
+  - left_pinky_elastomer  # Never
+  left_ring_DP:
+  - left_pinky_MCP_VL  # Never
+  - left_ring_elastomer  # Adjacent
+  left_ring_MCP_VL:
+  - left_pinky_DP  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_pinky_MP  # Never
+  - left_pinky_elastomer  # Never
+  - left_ring_DP  # Never
+  - left_ring_MP  # Never
+  - left_ring_PP  # Adjacent
+  - left_ring_elastomer  # Never
+  left_ring_MP:
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_ring_DP  # Adjacent
+  - left_ring_elastomer  # Adjacent
+  left_ring_PP:
+  - left_pinky_PP  # Default
+  - left_ring_DP  # Never
+  - left_ring_MP  # Adjacent
+  - left_ring_elastomer  # Never
+  left_ring_elastomer:
+  - left_pinky_MCP_VL  # Never
+  left_thumb_DP:
+  - left_thumb_elastomer  # Adjacent
+  left_thumb_MC:
+  - left_index_MCP_VL  # Never
+  - left_index_PP  # Never
+  - left_middle_MCP_VL  # Never
+  - left_middle_PP  # Never
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_pinky_PP  # Never
+  - left_ring_MCP_VL  # Never
+  - left_ring_PP  # Never
+  - left_thumb_DP  # Never
+  - left_thumb_elastomer  # Never
+  left_thumb_PP:
+  - left_pinky_MC  # Never
+  - left_pinky_MCP_VL  # Never
+  - left_thumb_DP  # Adjacent
+  - left_thumb_elastomer  # Adjacent

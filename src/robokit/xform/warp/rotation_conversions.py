@@ -191,7 +191,7 @@ def quaternion_to_matrix_kernel(quat_wxyz: wp.array(dtype=wp.vec4), rot_mat: wp.
 
 @wp.func
 def quaternion_apply_func(quat_wxyz: wp.vec4, vector: wp.vec3):
-    # apply quaternion rotation: v' = v + 2 * w * (qv × v) + 2 * qv × (qv × v)
+    # apply quaternion rotation: v' = v + 2 * w * (qv x v) + 2 * qv x (qv x v)
     w = quat_wxyz[0]
     qv = wp.vec3(quat_wxyz[1], quat_wxyz[2], quat_wxyz[3])
     uv = wp.cross(qv, vector)
@@ -227,9 +227,12 @@ def quaternion_invert_kernel(
 
 @wp.func
 def quaternion_to_axis_angle_func(quat_wxyz: Any):
-    """Convert a quaternion (wxyz), float32 or float64, to an axis-angle vector."""
+    """Convert a quaternion (wxyz), float32 or float64, to an axis-angle vector, the shortest: |angle| <= pi."""
     w = quat_wxyz[0]
     xyz = wp.vector(quat_wxyz[1], quat_wxyz[2], quat_wxyz[3])
+    if w < type(w)(0.0):  # q and -q are one rotation
+        w = -w
+        xyz = -xyz
     norm = wp.length(xyz)
 
     half_angle = wp.atan2(norm, w)

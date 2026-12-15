@@ -1,12 +1,13 @@
 """Heterogeneous-scene fixtures: mesh scenes for the collision-IK test, primitives-only for the motion-plan test."""
 
-from typing import Tuple
+from dataclasses import dataclass, field
+from typing import List, Tuple
 
 import numpy as np
 import trimesh
 import warp as wp
 
-from robokit.geom import BoxGeom, CapsuleGeom, MeshGeom, PlaneGeom, SphereGeom, WarpScene
+from robokit.geom import WarpScene
 from robokit.robo import Robot
 
 
@@ -52,16 +53,15 @@ def build_multi_scene(device: str) -> WarpScene:
         for he, center in spec["boxes"]:
             box_he.append(he)
             box_centers.append(center)
-        for z in spec["planes"]:
-            plane_centers.append((0.0, 0.0, z))
+        plane_centers.extend((0.0, 0.0, z) for z in spec["planes"])
         meshes.extend(trimesh.creation.icosphere(radius=r).apply_translation(c) for r, c in spec["meshes"])
-    box_offsets = np.asarray(box_first + [len(box_he)], np.int32)
-    plane_offsets = np.asarray(plane_first + [len(plane_centers)], np.int32)
-    mesh_offsets = np.asarray(mesh_first + [len(meshes)], np.int32)
+    box_offsets = np.asarray([*box_first, len(box_he)], np.int32)
+    plane_offsets = np.asarray([*plane_first, len(plane_centers)], np.int32)
+    mesh_offsets = np.asarray([*mesh_first, len(meshes)], np.int32)
     scene = WarpScene(3, device)
-    scene.add(BoxGeom(np.asarray(box_he, np.float32), box_offsets, poses=_poses(box_centers, device)))
-    scene.add(PlaneGeom(plane_offsets, poses=_poses(plane_centers, device)))
-    scene.add(MeshGeom(meshes, mesh_offsets))
+    scene.add("box", box_he, box_offsets, poses=_poses(box_centers, device))
+    scene.add("plane", None, plane_offsets, poses=_poses(plane_centers, device))
+    scene.add("mesh", meshes, mesh_offsets)
     return scene
 
 
@@ -70,15 +70,12 @@ def build_single_scene(scene_id: int, device: str) -> WarpScene:
     spec = SCENE_SPECS[scene_id]
     box_he = np.asarray([he for he, _ in spec["boxes"]], np.float32)
     box_centers = [c for _, c in spec["boxes"]]
-    scene = WarpScene(1, device).add(
-        BoxGeom(box_he, np.array([0, len(box_centers)], np.int32), poses=_poses(box_centers, device))
-    )
+    scene = WarpScene(1, device).add("box", box_he, poses=_poses(box_centers, device))
     if spec["planes"]:
         plane_centers = [(0.0, 0.0, z) for z in spec["planes"]]
-        scene.add(PlaneGeom(np.array([0, len(plane_centers)], np.int32), poses=_poses(plane_centers, device)))
+        scene.add("plane", None, np.array([0, len(plane_centers)]), poses=_poses(plane_centers, device))
     if spec["meshes"]:
-        meshes = [trimesh.creation.icosphere(radius=r).apply_translation(c) for r, c in spec["meshes"]]
-        scene.add(MeshGeom(meshes, np.array([0, len(meshes)], np.int32)))
+        scene.add("mesh", [trimesh.creation.icosphere(radius=r).apply_translation(c) for r, c in spec["meshes"]])
     return scene
 
 
@@ -116,36 +113,34 @@ def sample_targets(robot: Robot, device: str) -> Tuple[np.ndarray, np.ndarray, n
     return start_q, np.stack(positions).astype(np.float32), np.stack(quaternions).astype(np.float32)
 
 
-# --- motion-plan heterogeneous scenes ---
-# Use typed geometry for boxes, spheres, planes, and capsules to test routing across their union.
+# --- motion-plan heterogeneous scenes: typed boxes, spheres, planes and capsules, to test routing across them ---
+@dataclass(frozen=True)
+class MpScenes:
+    """The motion-plan scenes: each query's scene and each scene's primitives."""
 
-MP_SCENE_IDS = [0, 0, 0, 1, 2, 2, 2, 2]  # per-query scene assignment (batch 8, unequal 3/1/4)
-# Primitive sizes: box (hx,hy,hz), sphere (r,), plane (), capsule (r,half_height); centers supply plane z.
-MP_SCENE_SPECS = [
-    [("box", (0.04, 0.05, 0.3), (0.45, 0.16, 0.3)), ("sphere", (0.1,), (0.45, -0.16, 0.35))],
-    [("capsule", (0.05, 0.2), (0.45, 0.0, 0.3))],
-    [
-        ("plane", (), (0.0, 0.0, -0.05)),
-        ("box", (0.05, 0.05, 0.25), (0.45, 0.0, 0.28)),
-        ("sphere", (0.09,), (0.4, 0.24, 0.42)),
-    ],
-]
-# shape -> geom constructor, given (sizes, offsets, poses); sizes is the per-element size list
-_MP_GEOM = {
-    "box": lambda sizes, offsets, poses: BoxGeom(np.asarray(sizes, np.float32), offsets, poses=poses),
-    "sphere": lambda sizes, offsets, poses: SphereGeom(np.asarray(sizes, np.float32)[:, 0], offsets, poses=poses),
-    "plane": lambda sizes, offsets, poses: PlaneGeom(offsets, poses=poses),
-    "capsule": lambda sizes, offsets, poses: CapsuleGeom(
-        np.asarray(sizes, np.float32)[:, 0], np.asarray(sizes, np.float32)[:, 1], offsets, poses=poses
-    ),
-}
+    ids: List[int] = field(default_factory=lambda: [0, 0, 0, 1, 2, 2, 2, 2])  # per query (batch 8, unequal 3/1/4)
+    # Primitive sizes: box (hx,hy,hz), sphere (r,), plane (), capsule (r,half_height); centers supply plane z.
+    specs: List[list] = field(
+        default_factory=lambda: [
+            [("box", (0.04, 0.05, 0.3), (0.45, 0.16, 0.3)), ("sphere", (0.1,), (0.45, -0.16, 0.35))],
+            [("capsule", (0.05, 0.2), (0.45, 0.0, 0.3))],
+            [
+                ("plane", (), (0.0, 0.0, -0.05)),
+                ("box", (0.05, 0.05, 0.25), (0.45, 0.0, 0.28)),
+                ("sphere", (0.09,), (0.4, 0.24, 0.42)),
+            ],
+        ]
+    )
+
+
+MP_SCENES = MpScenes()
 
 
 def build_mp_scene(specs: list, device: str) -> WarpScene:
-    """One WarpScene over the given specs: mixed box/sphere/plane/capsule, each shape its own typed geom."""
-    buckets = {shape: ([], [], []) for shape in _MP_GEOM}  # shape -> (sizes, centers, first_idx)
+    """One WarpScene over the given specs: mixed box/sphere/plane/capsule, each shape its own group."""
+    buckets = {shape: ([], [], []) for shape in ("box", "sphere", "plane", "capsule")}  # (sizes, centers, first_idx)
     for spec in specs:
-        for sizes, centers, first_idx in buckets.values():
+        for _sizes, centers, first_idx in buckets.values():
             first_idx.append(len(centers))
         for shape, size, center in spec:
             buckets[shape][0].append(size)
@@ -154,8 +149,8 @@ def build_mp_scene(specs: list, device: str) -> WarpScene:
     for shape, (sizes, centers, first_idx) in buckets.items():
         if not centers:
             continue
-        offsets = np.asarray(first_idx + [len(centers)], np.int32)
-        scene.add(_MP_GEOM[shape](sizes, offsets, _poses(centers, device)))
+        offsets = np.asarray([*first_idx, len(centers)], np.int32)
+        scene.add(shape, None if shape == "plane" else sizes, offsets, poses=_poses(centers, device))
     return scene
 
 
@@ -166,8 +161,8 @@ def sample_mp_problems(robot: Robot, device: str) -> Tuple[np.ndarray, np.ndarra
     ee = robot.spec.link_names.index(EE_LINK)
     num_links = robot.spec.num_links
     goal_q, positions, quaternions = [], [], []
-    for sid in MP_SCENE_IDS:
-        scene = build_mp_scene([MP_SCENE_SPECS[sid]], device)
+    for sid in MP_SCENES.ids:
+        scene = build_mp_scene([MP_SCENES.specs[sid]], device)
         while True:
             q = rng.uniform(limits[:, 0] * 0.6, limits[:, 1] * 0.6).astype(np.float32)
             if min_signed_dist(robot, scene, q, device) >= 0:  # collision-free

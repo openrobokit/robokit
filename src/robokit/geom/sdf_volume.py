@@ -6,6 +6,7 @@
 import hashlib
 import json
 import math
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
@@ -23,7 +24,7 @@ SDF_CACHE_DIR = Path.home() / ".robokit" / "sdf_cache"
 # --- volume ----------------------------------------------------------------
 @dataclass
 class SdfVolume:
-    """Signed-distance grid with mesh, XYZ, and calibrated-depth builders. XYZ updates add occupied cells. Depth fuses observations and may clear old samples along observed rays. Both refresh the same collision grid in place. Observation weights determine known/unknown status. Each update sets the unknown-space policy.
+    """Signed-distance grid built from meshes, XYZ points or calibrated depth, and refreshed in place by `update`.
 
     Example:
         >>> # xdoctest: +REQUIRES(env:ROBOKIT_CUDA_DOCS)
@@ -41,20 +42,25 @@ class SdfVolume:
 
     # --- persistence ---
     def save(self, path_stem: str) -> None:
-        """Save `.nvdb` + `.json`, plus `.fusion.npy` when observations are present."""
-        self.volume.save_to_nvdb(f"{path_stem}.nvdb", codec="zip")
+        """Save `.nvdb`, `.json` and, with observations, `.fusion.npy`, each written atomically with `.json` last."""
+        tmp = f".tmp{os.getpid()}"
+        self.volume.save_to_nvdb(f"{path_stem}.nvdb{tmp}", codec="zip")
+        os.replace(f"{path_stem}.nvdb{tmp}", f"{path_stem}.nvdb")
         if self._fusion is not None:
-            np.save(f"{path_stem}.fusion.npy", self._fusion.numpy())
-        meta = dict(
-            aabb_min=np.asarray(self.aabb_min).tolist(),
-            aabb_max=np.asarray(self.aabb_max).tolist(),
-            padding=float(self.padding),
-            fusion=self._fusion is not None,
-            unknown_is_occupied=bool(self._unknown_is_occupied.numpy()[0])
+            with open(f"{path_stem}.fusion.npy{tmp}", "wb") as f:
+                np.save(f, self._fusion.numpy())
+            os.replace(f"{path_stem}.fusion.npy{tmp}", f"{path_stem}.fusion.npy")
+        meta = {
+            "aabb_min": np.asarray(self.aabb_min).tolist(),
+            "aabb_max": np.asarray(self.aabb_max).tolist(),
+            "padding": float(self.padding),
+            "fusion": self._fusion is not None,
+            "unknown_is_occupied": bool(self._unknown_is_occupied.numpy()[0])
             if self._unknown_is_occupied is not None
             else False,
-        )
-        Path(f"{path_stem}.json").write_text(json.dumps(meta))
+        }
+        Path(f"{path_stem}.json{tmp}").write_text(json.dumps(meta))
+        os.replace(f"{path_stem}.json{tmp}", f"{path_stem}.json")
 
     @classmethod
     def load(cls, path_stem: str, device: str = "cuda:0") -> "SdfVolume":
@@ -244,14 +250,7 @@ class SdfVolume:
         depth_max: float = 3.0,
         unknown_is_occupied: bool = False,
     ) -> "SdfVolume":
-        """Fuse XYZ and/or depth into the existing collision grid on device.
-
-        Lifecycle:
-            1. Prepare inputs: validate parameters and array metadata; upload NumPy inputs if supplied.
-            2. Reset observations: clear fusion history when `reset=True`.
-            3. Fuse depth: average calibrated projective distances; observed free rays may clear old obstacles.
-            4. Mark points: add occupied cells after depth fusion, preserving unseen observations.
-            5. Refresh collision grid: classify observations and unknown space, then write the signed ESDF in place using approximate jump flooding with two refinement passes.
+        """Fuse depth, then XYZ points, into the collision grid on device and refresh its signed ESDF in place.
 
         Args:
             points: Optional `(N, 3)` NumPy XYZ samples or device Warp `vec3` array; invalid/outside points are ignored.
@@ -265,7 +264,7 @@ class SdfVolume:
             unknown_is_occupied: Treat unobserved cells and space outside the map as occupied until the next update.
 
         Returns:
-            `self`, retaining bounds, resolution and volume ID so captured collision queries remain valid. Options apply only to this call; an update without inputs refreshes the retained observations.
+            `self`, retaining bounds, resolution and volume ID so captured collision queries remain valid.
 
         Raises:
             ValueError: The volume lacks fusion history, or parameters or input array metadata are invalid.
@@ -307,7 +306,8 @@ class SdfVolume:
 
         # --- fuse depth ---
         if depth is not None:
-            assert intrinsics is not None and T_world_camera is not None
+            assert intrinsics is not None
+            assert T_world_camera is not None
             wp.launch(
                 _integrate_tsdf_kernel,
                 dim=self._fusion.shape,
@@ -362,7 +362,7 @@ def _distance_transform(
         jump //= 2
         jumps.append(jump)
     for seed in (1, 0):
-        for jump in [0] + jumps + [2, 1]:
+        for jump in [0, *jumps, 2, 1]:
             wp.launch(
                 _jfa_step_kernel, shape, [observations, unknown_is_occupied, seed, jump, sites, scratch], device=device
             )

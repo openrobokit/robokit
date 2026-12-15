@@ -7,23 +7,24 @@
 ::: robokit.opt.optimizer.Optimizer
 ::: robokit.opt.optimizer.OptimizerConfig
 
-::: robokit.opt.gd_optimizer.GDOptimizer
-::: robokit.opt.gd_optimizer.GDOptimizerConfig
+::: robokit.opt.gd.optimizer.GDOptimizer
+::: robokit.opt.gd.optimizer.GDOptimizerConfig
 
-::: robokit.opt.gd_optimizer.AnnealedGDOptimizer
-::: robokit.opt.gd_optimizer.AnnealedGDConfig
+::: robokit.opt.gd.optimizer.AnnealedGDOptimizer
+::: robokit.opt.gd.optimizer.AnnealedGDConfig
 
-::: robokit.opt.lbfgs_optimizer.LBFGSOptimizer
-::: robokit.opt.lbfgs_optimizer.LBFGSOptimizerConfig
+::: robokit.opt.lbfgs.optimizer.LBFGSOptimizer
+::: robokit.opt.lbfgs.optimizer.LBFGSOptimizerConfig
 
-::: robokit.opt.lm_optimizer.LMOptimizer
-::: robokit.opt.lm_optimizer.LMOptimizerConfig
+::: robokit.opt.lm.optimizer.LMOptimizer
+::: robokit.opt.lm.optimizer.LMOptimizerConfig
 
-`LMOptimizerConfig(linear_solver="cholesky")`, the default, solves each step
-exactly. Small systems factor in one tile; larger ones use the band implied by
-`SparseTask` sparsity patterns. `linear_solver="cg"` iterates matrix-free on
-whichever Jacobian the terms provide, sparse or dense, and never forms the
-normal matrix.
+::: robokit.opt.lstsq.lstsq
+::: robokit.opt.lstsq.lstsq_numpy
+::: robokit.opt.lstsq.lstsq_torch
+
+::: robokit.opt.qp.optimizer.QPOptimizer
+::: robokit.opt.qp.optimizer.QPOptimizerConfig
 
 ::: robokit.opt.population_solver.PopulationSolver
 ::: robokit.opt.population_solver.PopulationSolverConfig

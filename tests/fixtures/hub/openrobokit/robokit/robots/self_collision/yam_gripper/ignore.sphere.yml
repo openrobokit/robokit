@@ -1,0 +1,8 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 2000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  base:
+  - linear_module  # Adjacent
+  - linear_module_2  # Adjacent
+  linear_module:
+  - linear_module_2  # Default

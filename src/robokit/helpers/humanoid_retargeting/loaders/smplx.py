@@ -1,13 +1,13 @@
-"""Load AMASS-style SMPL-X motions as ordered transform arrays."""
+"""Load AMASS-style SMPL-X and SMPL+H motions as ordered transform arrays."""
 
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Sequence, Tuple
+from pathlib import Path
+from typing import Any, Dict, Literal, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
 from robokit.assets.body_models import get_body_models_dir
 from robokit.smplx import (
-    SMPLX_NUM_JOINTS,
     BodyModelSpec,
     BodyModelSpecTensors,
     BodyModelState,
@@ -15,13 +15,15 @@ from robokit.smplx import (
     body_fk_warp,
     body_lbs_warp,
     from_amass_dict,
+    load_smplh,
     load_smplx,
 )
 from robokit.utils.warp_utils import resolve_device
+from robokit.xform.numpy import matrix_to_quaternion, quaternion_raw_multiply
 
 
 _VALID_GENDERS = ("neutral", "male", "female")
-_spec_cache: Dict[Tuple[str, Gender], BodyModelSpec] = {}
+_spec_cache: Dict[Tuple[str, Gender, str, Optional[int]], BodyModelSpec] = {}
 
 
 def _coerce_gender(gender: str) -> Gender:
@@ -29,11 +31,14 @@ def _coerce_gender(gender: str) -> Gender:
     return gender  # type: ignore[return-value]
 
 
-def _get_spec(smplx_body_model_path: str, gender: Gender, num_betas: int = 10) -> BodyModelSpec:
-    key = (smplx_body_model_path, gender)
+def _get_spec(
+    smplx_body_model_path: str, gender: Gender, model: str = "smplx", num_betas: Optional[int] = None
+) -> BodyModelSpec:
+    key = (smplx_body_model_path, gender, model, num_betas)
     if key not in _spec_cache:
-        path = f"{smplx_body_model_path.rstrip('/')}/smplx/SMPLX_{gender.upper()}.npz"
-        _spec_cache[key] = load_smplx(path, gender=gender, num_betas=num_betas)
+        path = f"{smplx_body_model_path.rstrip('/')}/{model}/{model.upper()}_{gender.upper()}.npz"
+        load, default = (load_smplh, 16) if model == "smplh" else (load_smplx, 10)  # (AMASS's SMPL+H fits use 16)
+        _spec_cache[key] = load(path, gender=gender, num_betas=num_betas or default)
     return _spec_cache[key]
 
 
@@ -42,7 +47,7 @@ def _compute_tpose_height(spec: BodyModelSpec, betas_trimmed: Any, device: str) 
     betas_np = np.ascontiguousarray(np.asarray(betas_trimmed, dtype=np.float32).reshape(1, -1))
     tpose_state = BodyModelState(
         betas=betas_np,
-        full_pose_aa=np.zeros((1, SMPLX_NUM_JOINTS, 3), dtype=np.float32),
+        full_pose_aa=np.zeros((1, len(spec.joint_names), 3), dtype=np.float32),
         transl=np.zeros((1, 3), dtype=np.float32),
     )
     spec_tensors = BodyModelSpecTensors(spec=spec, device=device)
@@ -76,7 +81,7 @@ class SmplxMotion:
         # AMASS uses `mocap_framerate`; other sources use the underscored form; default to 60 fps.
         for key in ("mocap_frame_rate", "mocap_framerate"):
             if key in self.raw:
-                return float(self.raw[key].item())
+                return float(np.asarray(self.raw[key]).item())
         return 60.0
 
     @property
@@ -85,17 +90,27 @@ class SmplxMotion:
 
 
 def load_smplx_file(
-    smplx_file: str,
+    smplx_file: Union[str, Path, Dict[str, Any]],
     smplx_body_model_path: Optional[str] = None,
     device: Optional[str] = None,
     compute_vertices: bool = True,
+    model: Literal["smplx", "smplh"] = "smplx",
+    y_up: bool = False,  # a Y-up fit, floor anywhere (AIST++'s), to AMASS's Z-up with its feet on z = 0
+    num_betas: Optional[int] = None,  # the shape components the fit used; None: 10 (SMPL-X), 16 (SMPL+H)
 ) -> SmplxMotion:
-    """Load an AMASS-style SMPL-X NPZ using full GPU LBS, or FK only when `compute_vertices=False`."""
+    """Load an AMASS-style SMPL-X or SMPL+H NPZ (or its arrays) with GPU LBS, or FK only (`compute_vertices=False`).
+
+    >>> # xdoctest: +SKIP  (needs the SMPL+H models)
+    >>> clip = {"poses": np.zeros((2, 156)), "trans": np.zeros((2, 3)), "betas": np.zeros(16), "gender": "male"}
+    >>> load_smplx_file(clip, model="smplh", compute_vertices=False).T_world_joint_xyz_wxyz.shape
+    (2, 52, 7)
+    """
     smplx_body_model_path = smplx_body_model_path or str(get_body_models_dir())
     device = str(resolve_device(device))
-    raw = dict(np.load(smplx_file, allow_pickle=True))
-    gender = _coerce_gender(str(raw["gender"]) if "gender" in raw else "neutral")
-    spec = _get_spec(smplx_body_model_path, gender)
+    raw = dict(smplx_file) if isinstance(smplx_file, dict) else dict(np.load(smplx_file, allow_pickle=True))
+    gender = np.asarray(raw.get("gender", "neutral")).item()  # AMASS stores str or bytes
+    gender = _coerce_gender(gender.decode() if isinstance(gender, bytes) else str(gender))
+    spec = _get_spec(smplx_body_model_path, gender, model, num_betas)
 
     state = from_amass_dict(raw, spec)
 
@@ -107,6 +122,16 @@ def load_smplx_file(
     else:
         T_np = body_fk_warp(spec_tensors, state).numpy()
         vertices = np.empty((0, 0, 3), dtype=np.float32)
+    if (
+        y_up
+    ):  # rotate the world about x, then lift the lowest joints' 5th percentile to their rest height over the soles
+        R = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], dtype=np.float32)
+        q_wxyz = quaternion_raw_multiply(matrix_to_quaternion(R), T_np[..., 3:])
+        T_np = np.concatenate([T_np[..., :3] @ R.T, q_wxyz], axis=-1).astype(np.float32)
+        rest_z = (spec.J_regressor @ spec.v_template)[:, 1].min() - spec.v_template[:, 1].min()
+        lift = np.array([0.0, 0.0, rest_z - np.percentile(T_np[..., 2].min(axis=1), 5)], dtype=np.float32)
+        T_np[..., :3] += lift
+        vertices = vertices @ R.T + lift
     joints = T_np[..., :3].copy()
 
     human_height = _compute_tpose_height(spec, state.betas[0], device)

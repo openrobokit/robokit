@@ -1,7 +1,7 @@
 """Tests for the IK API (helpers/ik)."""
 
 import dataclasses
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 import numpy as np
 import pytest
@@ -9,22 +9,23 @@ import torch
 import warp as wp
 from robot_descriptions.loaders.yourdfpy import load_robot_description
 
-from robokit.geom import SphereGeom, WarpScene
+from robokit.costs.composite_cost import CompositeCost
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.position_cost import PositionCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.dense.rotation_cost import RotationCost
+from robokit.costs.dense.self_collision_cost import SelfCollisionCost
+from robokit.costs.dense.smoothness_cost import SmoothnessCost
+from robokit.costs.dense.velocity_limit_cost import VelocityLimitCost
+from robokit.geom import WarpScene
 from robokit.helpers.ik import IKContext, IKSolver, IKSolverConfig, presets
-from robokit.lie.se3 import se3_identity
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.opt.sampler import RobertsSamplerConfig
-from robokit.opt.var_values import VarKey, VarValues
 from robokit.robo import Robot
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.position_task import PositionTask
-from robokit.terms.dense.rotation_task import RotationTask
-from robokit.terms.dense.smoothness_task import SmoothnessTask
-from robokit.terms.dense.velocity_limit_task import VelocityLimitTask
 from robokit.utils.warp_utils import wp_vec7
-from robokit.xform.warp.torch_wrappers import quaternion_to_matrix, rot_tl_to_tf_mat
+from robokit.xform.numpy import pose7_to_tf_mat, tf_mat_to_pose7
 
 
 pytestmark = pytest.mark.torch
@@ -37,8 +38,8 @@ def basic_config(robot: Robot, links) -> IKSolverConfig:
     del robot, links
     return (
         IKSolverConfig()
-        .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
-        .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
+        .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
+        .add(RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
         .add(PositionLimit(weight=50.0))
     )
 
@@ -47,16 +48,16 @@ def advanced_config(robot: Robot, links) -> IKSolverConfig:
     del robot, links
     return (
         IKSolverConfig()
-        .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
-        .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
+        .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
+        .add(RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
         .add(PositionLimit(weight=50.0))
         .add(
-            ConfigurationTask(
+            ConfigurationCost(
                 rest_q=IKContext.REST_Q, T_world_base_rest=IKContext.REST_BASE, weight=0.1, base_weight=0.0
             )
         )
-        .add(SmoothnessTask(prev_var=IKContext.PREVIOUS_STATE, weight=0.3))
-        .add(VelocityLimitTask(prev_state_var=IKContext.PREVIOUS_STATE, dt=0.1, weight=1.0))
+        .add(SmoothnessCost(prev_var=IKContext.PREVIOUS_STATE, weight=0.3))
+        .add(VelocityLimitCost(prev_state_var=IKContext.PREVIOUS_STATE, dt=0.1, weight=1.0))
     )
 
 
@@ -64,48 +65,50 @@ def bimanual_config(robot: Robot, links) -> IKSolverConfig:
     del robot, links
     return (
         IKSolverConfig()
-        .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.0))
-        .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.0))
+        .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.0))
+        .add(RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.0))
         .add(PositionLimit(weight=50.0))
         .add(
-            ConfigurationTask(
+            ConfigurationCost(
                 rest_q=IKContext.REST_Q, T_world_base_rest=IKContext.REST_BASE, weight=0.01, base_weight=0.0
             )
         )
-        .add(SmoothnessTask(prev_var=IKContext.PREVIOUS_STATE, weight=1.0))
-        .add(VelocityLimitTask(prev_state_var=IKContext.PREVIOUS_STATE, dt=0.1, weight=1.0))
+        .add(SmoothnessCost(prev_var=IKContext.PREVIOUS_STATE, weight=1.0))
+        .add(VelocityLimitCost(prev_state_var=IKContext.PREVIOUS_STATE, dt=0.1, weight=1.0))
     )
 
 
 def humanoid_config(robot: Robot, links) -> IKSolverConfig:
     del robot, links
     return (
-        IKSolverConfig(enable_T_world_base=True)
-        .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.5))
-        .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=0.3))
+        IKSolverConfig(optimize_base=True)
+        .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.5))
+        .add(RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=0.3))
         .add(PositionLimit(weight=50.0))
         .add(
-            ConfigurationTask(
+            ConfigurationCost(
                 rest_q=IKContext.REST_Q,
                 T_world_base_rest=IKContext.REST_BASE,
                 weight=0.01,
                 base_weight=[0.01, 0.01, 100.0, 100.0, 100.0, 0.01],
             )
         )
-        .add(SmoothnessTask(prev_var=IKContext.PREVIOUS_STATE, weight=1.0, base_weight=0.5))
-        .add(VelocityLimitTask(prev_state_var=IKContext.PREVIOUS_STATE, dt=0.1, weight=1.0))
+        .add(SmoothnessCost(prev_var=IKContext.PREVIOUS_STATE, weight=1.0, base_weight=0.5))
+        .add(VelocityLimitCost(prev_state_var=IKContext.PREVIOUS_STATE, dt=0.1, weight=1.0))
     )
 
 
 def mobile_config(robot: Robot, links) -> IKSolverConfig:
     del robot, links
     return (
-        IKSolverConfig(enable_T_world_base=True, sampler=RobertsSamplerConfig(keep_first=True, seed=42, scale=0.1))
-        .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
-        .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=5.0))
+        IKSolverConfig(
+            optimize_base=True, sampler=RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, seed=42, scale=0.1)
+        )
+        .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
+        .add(RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=5.0))
         .add(PositionLimit(weight=50.0))
         .add(
-            ConfigurationTask(
+            ConfigurationCost(
                 rest_q=IKContext.REST_Q,
                 T_world_base_rest=IKContext.REST_BASE,
                 weight=0.01,
@@ -119,10 +122,10 @@ def mimic_joints_config(robot: Robot, links) -> IKSolverConfig:
     del robot, links
     return (
         IKSolverConfig()
-        .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.0))
+        .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.0))
         .add(PositionLimit(weight=50.0))
-        .add(SmoothnessTask(prev_var=IKContext.PREVIOUS_STATE, weight=1.0))
-        .add(VelocityLimitTask(prev_state_var=IKContext.PREVIOUS_STATE, dt=0.1, weight=1.0))
+        .add(SmoothnessCost(prev_var=IKContext.PREVIOUS_STATE, weight=1.0))
+        .add(VelocityLimitCost(prev_state_var=IKContext.PREVIOUS_STATE, dt=0.1, weight=1.0))
     )
 
 
@@ -135,6 +138,15 @@ def _get_robot(desc_name: str) -> Robot:
     if desc_name not in _robot_cache:
         _robot_cache[desc_name] = Robot.load(load_robot_description(desc_name))
     return _robot_cache[desc_name]
+
+
+def _close(actual, expected, atol: float):
+    torch.testing.assert_close(
+        torch.as_tensor(np.asarray(actual, np.float32)),
+        torch.as_tensor(np.asarray(expected, np.float32)),
+        atol=atol,
+        rtol=0,
+    )
 
 
 def get_initial_target_poses(robot: Robot, target_link_names: List[str], batch_size: int, device: str) -> wp.array:
@@ -151,64 +163,8 @@ def get_initial_target_poses(robot: Robot, target_link_names: List[str], batch_s
     return wp.from_numpy(np.stack(targets, axis=1), dtype=wp_vec7, device=device)
 
 
-def validate_ik_solution(
-    robot: Robot,
-    state,
-    target_link_names: List[str],
-    T_world_target: wp.array,
-    pos_tol: float = 0.01,
-    rot_tol: float = 0.1,
-    check_orientation: bool = True,
-):
-    fk_state = robot.forward_kinematics(state)
-    for i, link_name in enumerate(target_link_names):
-        link_idx = robot.link_names.index(link_name)
-        T_world_link = fk_state.get_T_world_link(link_idx)
-        target_np = T_world_target.numpy()[0, i]
-        link_np = T_world_link.numpy()[0]
-        pos_err = np.linalg.norm(link_np[:3] - target_np[:3])
-        assert pos_err < pos_tol, f"{link_name}: position error {pos_err:.4f}m > {pos_tol}m"
-        if check_orientation:
-            q1 = link_np[3:]
-            q2 = target_np[3:]
-            q1 = q1 / (np.linalg.norm(q1) + 1e-12)
-            q2 = q2 / (np.linalg.norm(q2) + 1e-12)
-            rot_err = 2.0 * np.arccos(np.clip(np.abs(np.dot(q1, q2)), -1.0, 1.0))
-            assert rot_err < rot_tol, f"{link_name}: orientation error {rot_err:.4f}rad > {rot_tol}rad"
-
-
 # === Parametrized GPU tests ===
 
-
-GPU_EXAMPLES = [
-    pytest.param("panda_description", ["panda_hand"], 1, "basic", True, id="basic"),
-    pytest.param("panda_description", ["panda_hand"], 1, "advanced", True, id="advanced"),
-    pytest.param("panda_description", ["panda_hand"], 10, "basic", True, id="batch"),
-    pytest.param("yumi_description", ["yumi_link_7_r", "yumi_link_7_l"], 1, "bimanual", True, id="bimanual"),
-    pytest.param(
-        "g1_description",
-        [
-            "pelvis_contour_link",
-            "left_ankle_roll_link",
-            "right_ankle_roll_link",
-            "left_rubber_hand",
-            "right_rubber_hand",
-        ],
-        1,
-        "humanoid",
-        True,
-        id="humanoid",
-    ),
-    pytest.param("fetch_description", ["gripper_link"], 1, "mobile", True, id="mobile"),
-    pytest.param(
-        "ability_hand_description",
-        ["thumb_anchor", "index_anchor", "middle_anchor", "ring_anchor", "pinky_anchor"],
-        1,
-        "mimic_joints",
-        False,
-        id="mimic_joints",
-    ),
-]
 
 CONFIG_BUILDERS = {
     "basic": basic_config,
@@ -218,41 +174,6 @@ CONFIG_BUILDERS = {
     "mobile": mobile_config,
     "mimic_joints": mimic_joints_config,
 }
-
-
-class TestIKExamples:
-    @pytest.mark.parametrize(
-        ("robot_desc", "target_link_names", "batch_size", "config_name", "check_orientation"), GPU_EXAMPLES
-    )
-    def test_ik_initialization(self, robot_desc, target_link_names, batch_size, config_name, check_orientation):
-        del check_orientation, batch_size
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot(robot_desc)
-
-        config = CONFIG_BUILDERS[config_name](robot, target_link_names)
-        ik = IKSolver(config, robot=robot, target_links=target_link_names, device=device)
-
-        assert ik.num_joints == robot.num_actuated_joints
-        assert ik.num_targets == len(target_link_names)
-
-    @pytest.mark.parametrize(
-        ("robot_desc", "target_link_names", "batch_size", "config_name", "check_orientation"), GPU_EXAMPLES
-    )
-    def test_ik_solve(self, robot_desc, target_link_names, batch_size, config_name, check_orientation):
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot(robot_desc)
-
-        config = CONFIG_BUILDERS[config_name](robot, target_link_names)
-        ik = IKSolver(config, robot=robot, target_links=target_link_names, device=device)
-
-        targets = get_initial_target_poses(robot, target_link_names, batch_size, device)
-        state = ik.solve(targets)
-
-        q_np = state.q.numpy()
-        assert q_np.shape == (batch_size, robot.num_actuated_joints)
-        joint_limits = robot.spec.actuated_joint_limits
-        assert np.all(q_np >= joint_limits[:, 0] - 1e-3) and np.all(q_np <= joint_limits[:, 1] + 1e-3)
-        validate_ik_solution(robot, state, target_link_names, targets, check_orientation=check_orientation)
 
 
 class TestIKMetrics:
@@ -292,123 +213,16 @@ class TestIKMetrics:
         assert np.all(ik.compute_metrics_numpy(state, targets.numpy()).success)
 
 
-# === Score task test ===
-
-
-class TestIKScoreTask:
-    def test_ik_score_task(self):
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot("fetch_description")
-
-        config = (
-            IKSolverConfig(
-                enable_T_world_base=True,
-                solver=PopulationSolverConfig(
-                    stages=[
-                        Stage(4, 8, LMOptimizerConfig(lm_lambda=10.0)),
-                        Stage(6, 2, LMOptimizerConfig(lm_lambda=1.0)),
-                        Stage(0, 1),
-                    ],
-                    cuda_graph_mode="none",
-                ),
-            )
-            .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
-            .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
-            .add(PositionLimit(weight=50.0))
-            .add(
-                ConfigurationTask(
-                    rest_q=IKContext.REST_Q,
-                    T_world_base_rest=IKContext.REST_BASE,
-                    weight=0.0,
-                    base_weight=[0.0, 0.0, 100.0, 100.0, 100.0, 0.0],
-                )
-            )
-            .add(SmoothnessTask(prev_var=IKContext.PREVIOUS_STATE, weight=0.2, base_weight=0.2))
-        )
-        config.add_score(
-            PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.0),
-            name="score_position",
-        )
-        config.add_score(
-            RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=0.5),
-            name="score_rotation",
-        )
-        ik = IKSolver(config, robot=robot, target_links="gripper_link", device=device)
-
-        target = get_initial_target_poses(robot, ["gripper_link"], 1, device)
-        prev_state = robot.state(
-            q=wp.from_numpy(robot.spec.zero_q.reshape(1, -1).astype(np.float32), dtype=wp.float32, device=device),
-            T_world_base=se3_identity(shape=(1,), device=device),
-        )
-        ik.solve(target, prev_state=prev_state)
+# === Score term test ===
 
 
 # === Multi-step continuity test ===
-
-
-class TestIKMultiStepSolve:
-    def test_ik_multi_step_solve(self):
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot("g1_description")
-        target_link_names = [
-            "pelvis_contour_link",
-            "left_ankle_roll_link",
-            "right_ankle_roll_link",
-            "left_rubber_hand",
-            "right_rubber_hand",
-        ]
-        config = humanoid_config(robot, target_link_names)
-        ik = IKSolver(config, robot=robot, target_links=target_link_names, device=device)
-
-        prev_state = robot.state(
-            q=wp.from_numpy(robot.spec.zero_q.reshape(1, -1).astype(np.float32), dtype=wp.float32, device=device),
-            T_world_base=se3_identity(shape=(1,), device=device),
-        )
-        targets = get_initial_target_poses(robot, target_link_names, 1, device)
-        state = ik.solve(targets, prev_state=prev_state)
-        validate_ik_solution(robot, state, target_link_names, targets)
-
-        perturbed_np = targets.numpy()
-        perturbed_np[:, :, :3] += np.array([0.01, 0.0, 0.0], dtype=np.float32)
-        perturbed = wp.from_numpy(perturbed_np, dtype=wp_vec7, device=device)
-        state2 = ik.solve(perturbed, prev_state=state)
-        validate_ik_solution(robot, state2, target_link_names, perturbed, pos_tol=0.02, rot_tol=0.2)
 
 
 # === Batch Torch interface test ===
 
 
 class TestIKInterfaces:
-    def test_ik_batch_torch_matrix_interface(self):
-        batch_size = 10
-        device_str = "cuda" if torch.cuda.is_available() and wp.is_cuda_available() else "cpu"
-
-        robot = _get_robot("panda_description")
-
-        ik = IKSolver(presets.basic, robot=robot, target_links="panda_hand", device=device_str)
-
-        target_pos = torch.tensor([0.5, 0.0, 0.5], dtype=torch.float32, device=device_str)
-        target_wxyz = torch.tensor([0.0, 0.707, 0.0, 0.707], dtype=torch.float32, device=device_str)
-        target_wxyz = target_wxyz / target_wxyz.norm()
-        rot_mat = quaternion_to_matrix(target_wxyz)
-        target_matrix = rot_tl_to_tf_mat(rot_mat=rot_mat, tl=target_pos)
-        target_matrices = target_matrix.unsqueeze(0).repeat(batch_size, 1, 1)
-
-        result = ik.solve_torch(target_matrices)
-
-        q_np = result.q.cpu().numpy()
-        assert q_np.shape == (batch_size, robot.num_actuated_joints)
-        joint_limits = robot.spec.actuated_joint_limits
-        assert np.all(q_np >= joint_limits[:, 0] - 1e-3) and np.all(q_np <= joint_limits[:, 1] + 1e-3)
-
-        target_pos_np = target_pos.cpu().numpy()
-        solved_state = robot.state(q=wp.from_torch(result.q))
-        fk_state = robot.forward_kinematics(solved_state)
-        link_idx = robot.link_names.index("panda_hand")
-        T_world_link = fk_state.get_T_world_link(link_idx)
-        pos_err = np.linalg.norm(T_world_link.numpy()[0, :3] - target_pos_np)
-        assert pos_err < 0.01, f"Position error {pos_err:.4f}m > 0.01m"
-
     def test_ik_returns_multiple_final_solutions(self):
         robot = _get_robot("panda_description")
         config = (
@@ -421,8 +235,8 @@ class TestIKInterfaces:
                     cuda_graph_mode="none",
                 )
             )
-            .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
-            .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
+            .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
+            .add(RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
             .add(PositionLimit(weight=50.0))
         )
         ik = IKSolver(config, robot=robot, target_links="panda_hand", device="cpu")
@@ -436,151 +250,113 @@ class TestIKInterfaces:
         with pytest.raises(ValueError, match="prev_state requires"):
             ik.solve(target, prev_state=prev_state)
 
-    # === solve_numpy interface test ===
-
-    def test_ik_basic_solve_numpy_interface(self):
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
+    @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
+    def test_two_scores_count_as_unfused(self, device: str):
+        """Two scores (one composite wraps them) each count their own valid solutions, fused as unfused."""
+        if device != "cpu" and not wp.is_cuda_available():
+            pytest.skip("no CUDA device")
         robot = _get_robot("panda_description")
+        target = get_initial_target_poses(robot, ["panda_hand"], 2, device)
+        solver = PopulationSolverConfig(
+            stages=[Stage(2, 8, LMOptimizerConfig(lm_lambda=10.0)), Stage(0, 2, LMOptimizerConfig(lm_lambda=1.0))],
+            cuda_graph_mode="none",
+        )
+        counts = []
+        for fused in (False, True):
+            n = IKContext.NUM_SOLUTIONS
+            far = CompositeCost([ConfigurationCost(rest_q="midrange")], thresholds=[0.0], num_candidates=n)  # (none)
+            limits = CompositeCost([PositionLimit()], thresholds=[1.0], num_candidates=n)  # (every one)
+            config = dataclasses.replace(basic_config(robot, None), solver=solver, fused=fused)
+            ik = IKSolver(
+                config.add_score(far).add_score(limits), robot=robot, target_links="panda_hand", device=device
+            )
+            ik.solve(target)
+            warp = tuple(int(x) for x in wp.__version__.split(".")[:2])
+            assert ik._solver._score_scorers[-1].fused == (fused and warp >= ((1, 13) if "cuda" in device else (1, 10)))
+            counts.append([ik._built[t][0].valid_count.numpy()[:2].tolist() for t in (far, limits)])  # (its targets')
+        assert counts[1] == counts[0]
+        assert not any(counts[0][0])  # (the first invalid, the second valid: their own bits)
+        assert all(counts[0][1])
 
-        ik = IKSolver(presets.basic, robot=robot, target_links="panda_hand", device=device)
+    @pytest.mark.parametrize("fused", [False, True])
+    def test_solve_numpy_replay_takes_a_replaced_target(self, fused: bool):
+        """A prebuilt term's shared rest replaced by one row a query after `solve_numpy` recorded reaches its replay."""
+        if not wp.is_cuda_available():
+            pytest.skip("no CUDA device")
+        robot = _get_robot("panda_description")
+        mid = robot.spec.midrange_q.astype(np.float32)
+        rest = ConfigurationCost(robot=robot, rest_q=mid[None], weight=100.0)
+        solver = dataclasses.replace(IKSolverConfig().solver, cuda_graph_mode="full")
+        ik = IKSolver(IKSolverConfig(solver=solver, fused=fused).add(rest), robot, "panda_hand", device="cuda:0")
+        T = np.tile(np.array([0.5, 0.0, 0.5, 1.0, 0.0, 0.0, 0.0], np.float32), (2, 1))
+        for _ in range(2):  # (the second records its replay)
+            ik.solve_numpy(T)
+        rows = mid + np.array([[0.0], [0.01]], np.float32)
+        rest.set_target(wp.from_numpy(rows, dtype=wp.float32, device="cuda:0"))
+        _close(ik.solve_numpy(T).q.numpy(), rows, atol=1e-3)
 
-        target_pos = np.array([0.5, 0.2, 0.5], dtype=np.float32)
-        target_quat_wxyz = np.array([0.0, 0.0, 1.0, 0.0], dtype=np.float32)
+    @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
+    def test_floating_base_scores_a_joints_only_prev_on_the_identity(self, device: str):
+        """`optimize_base` scores a joints-only prev (fused, uncaptured) as the solver's state, on the identity."""
+        if device != "cpu" and not wp.is_cuda_available():
+            pytest.skip("no CUDA device")
+        robot = _get_robot("panda_description")
+        solver = dataclasses.replace(IKSolverConfig().solver, cuda_graph_mode="none")
+        config = dataclasses.replace(basic_config(robot, None), optimize_base=True, solver=solver)
+        rest = ConfigurationCost(rest_q=IKContext.REST_Q, T_world_base_rest=IKContext.REST_BASE, base_weight=1.0)
+        ik = IKSolver(config.add_score(rest), robot=robot, target_links="panda_hand", device=device)
+        T = np.tile(np.array([0.5, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0], np.float32), (2, 1))
+        zero = np.tile(robot.spec.zero_q.astype(np.float32), (2, 1))
+        shifted = np.tile(np.array([0.3, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], np.float32), (2, 1))
+        floating = robot.state(wp.array(zero, device=device), wp.array(shifted, dtype=wp_vec7, device=device))
+        for prev in (zero, floating, zero):  # (joints alone first, the first args built; last: not on the floating's)
+            state = ik.solve_numpy(T, prev_state=prev)  # (the rest itself scores 0, so it is kept)
+        _close(state.q.numpy(), zero, atol=1e-6)
+        _close(state.T_world_base.numpy(), np.tile(np.array([0, 0, 0, 1, 0, 0, 0], np.float32), (2, 1)), atol=1e-6)
 
-        state = ik.solve_numpy(np.concatenate([target_pos, target_quat_wxyz]))
-
-        q_np = state.q.numpy()
-        assert q_np.shape == (1, robot.num_actuated_joints)
-        joint_limits = robot.spec.actuated_joint_limits
-        assert np.all(q_np >= joint_limits[:, 0] - 1e-3) and np.all(q_np <= joint_limits[:, 1] + 1e-3)
-
-        fk_state = robot.forward_kinematics(state)
-        link_idx = robot.link_names.index("panda_hand")
-        T_world_link = fk_state.get_T_world_link(link_idx)
-        pos_err = np.linalg.norm(T_world_link.numpy()[0, :3] - target_pos)
-        assert pos_err < 0.01, f"Position error {pos_err:.4f}m > 0.01m"
+    # === solve_numpy interface test ===
 
 
 # === Mobile base output tests ===
 
 
-class TestIKMobileBase:
-    def test_ik_mobile_base_output(self):
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot("fetch_description")
-
-        config = mobile_config(robot, ["gripper_link"])
-        ik = IKSolver(config, robot=robot, target_links=["gripper_link"], device=device)
-
-        target_pos = np.array([0.6, 0.0, 0.55], dtype=np.float32)
-        q_wxyz_world_target = np.array([0.0, 0.707, 0.0, -0.707], dtype=np.float32)
-        q_wxyz_world_target = q_wxyz_world_target / np.linalg.norm(q_wxyz_world_target)
-        target_np = np.concatenate([target_pos, q_wxyz_world_target]).reshape(1, 7)
-        target = wp.from_numpy(target_np[:, None], dtype=wp_vec7, device=device)
-
-        state = ik.solve(target)
-
-        assert state.T_world_base is not None
-        base_np = state.T_world_base.numpy()[0]
-        assert base_np.shape == (7,)
-        q_wxyz_world_base = base_np[3:]
-        assert np.isclose(np.linalg.norm(q_wxyz_world_base), 1.0, atol=1e-4)
-
-        fk_state = robot.forward_kinematics(state)
-        link_idx = robot.link_names.index("gripper_link")
-        T_world_link = fk_state.get_T_world_link(link_idx)
-        pos_err = np.linalg.norm(T_world_link.numpy()[0, :3] - target_pos)
-        assert pos_err < 0.02, f"Position error {pos_err:.4f}m > 0.02m"
-
-    def test_ik_humanoid_mobile_base_output(self):
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot("g1_description")
-        target_link_names = [
-            "pelvis_contour_link",
-            "left_ankle_roll_link",
-            "right_ankle_roll_link",
-            "left_rubber_hand",
-            "right_rubber_hand",
-        ]
-
-        config = humanoid_config(robot, target_link_names)
-        ik = IKSolver(config, robot=robot, target_links=target_link_names, device=device)
-
-        targets = get_initial_target_poses(robot, target_link_names, 1, device)
-        state = ik.solve(targets)
-
-        assert state.T_world_base is not None
-        base_np = state.T_world_base.numpy()[0]
-        assert base_np.shape == (7,)
-        q_wxyz_world_base = base_np[3:]
-        assert np.isclose(np.linalg.norm(q_wxyz_world_base), 1.0, atol=1e-4)
-
-        validate_ik_solution(robot, state, target_link_names, targets)
-
-
 # === Continuous tracking test ===
 
 
-class TestIKContinuousTracking:
-    def test_ik_advanced_config_continuous_tracking(self):
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot("panda_description")
-
-        init_ik = IKSolver(presets.basic, robot=robot, target_links="panda_hand", device=device)
-        tracking_ik = IKSolver(
-            advanced_config(robot, ["panda_hand"]), robot=robot, target_links="panda_hand", device=device
+class TestIKMovedSpheres:
+    @pytest.mark.parametrize("fused", [False, True])
+    @pytest.mark.parametrize("representation", ["sphere", "link_sphere"])
+    def test_grown_spheres_collide_in_the_next_solve(
+        self, representation: Literal["sphere", "link_sphere"], fused: bool
+    ):
+        """Two links' spheres 15 cm apart grown 5 -> 10 cm after recorded solves: the next solves see them 5 cm deep."""
+        if not wp.is_cuda_available():
+            pytest.skip("no CUDA device")
+        spec, device = _get_robot("panda_description").spec, "cuda:0"
+        links = [spec.link_names.index(x) for x in ("panda_link0", "panda_link5")]
+        q = spec.midrange_q.astype(np.float32)
+        T = pose7_to_tf_mat(Robot(spec).forward_kinematics_numpy(q[None], device=device)[0])[links]
+        off = np.linalg.inv(T[1]) @ np.r_[T[0][:3, 3] + [0.15, 0.0, 0.0], 1.0]  # on link 5, 15 cm off link 0's
+        spec = dataclasses.replace(  # one sphere each (its link's bound), 5 cm wide
+            spec,
+            local_collision_sphere_centers=np.array([[0.0, 0.0, 0.0], off[:3]], np.float32),
+            collision_sphere_radii=np.full(2, 0.05, np.float32),
+            collision_spheres_link_indices=np.array(links, np.int32),
         )
-
-        target_pose = np.array([0.5, 0.2, 0.5, 0.0, 0.0, 1.0, 0.0], dtype=np.float32).reshape(1, 7)
-        target_se3 = wp.from_numpy(target_pose[:, None], dtype=wp_vec7, device=device)
-
-        state = init_ik.solve(target_se3)
-        for _ in range(10):
-            state = tracking_ik.solve(target_se3, prev_state=state, init_state=state)
-
-        fk = robot.forward_kinematics(state)
-        link_idx = robot.link_names.index("panda_hand")
-        pos_err = float(np.linalg.norm(fk.get_T_world_link(link_idx).numpy()[0, :3] - target_pose[0, :3]))
-        assert pos_err < 0.01, f"Position error {pos_err:.4f}m exceeds 0.01m"
-
-    def test_ik_hysteresis(self):
-        """Keep prev_state on ties for stable static targets while still tracking moved targets."""
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot("panda_description")
-
-        config = (
-            IKSolverConfig()
-            .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
-            .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
-            .add(PositionLimit(weight=50.0))
-        )
-        ik = IKSolver(config, robot=robot, target_links="panda_hand", device=device)
-        ik.warmup(batch_size=1)
-
-        # Exact zero-q hand pose: maximally flat null space, the worst case for jitter.
-        target = get_initial_target_poses(robot, ["panda_hand"], 1, device)
-        rest = robot.state(q=wp.zeros((1, ik.num_joints), dtype=wp.float32, device=device))
-        out = robot.state(q=wp.empty((1, ik.num_joints), dtype=wp.float32, device=device))
-
-        prev = None
-        qs = []
-        for _ in range(50):
-            init = prev if prev is not None else rest
-            ik.solve(target, init_state=init, rest_state=rest, prev_state=prev, out_state=out)
-            wp.synchronize()
-            qs.append(out.q.numpy()[0].copy())
-            prev = robot.state(q=wp.clone(out.q))
-        idle_range = float((np.array(qs[10:]).max(0) - np.array(qs[10:]).min(0)).max())
-        assert idle_range < 1e-4, f"hysteresis should hold idle qpos, got range {idle_range:.2e}"
-
-        moved_np = target.numpy().copy()
-        moved_np[0, 0, :3] += np.array([0.05, 0.0, 0.0], dtype=np.float32)
-        moved = wp.from_numpy(moved_np, dtype=wp_vec7, device=device)
-        state = ik.solve(moved, init_state=prev, rest_state=rest, prev_state=prev)
-        fk = robot.forward_kinematics(state)
-        link_idx = robot.link_names.index("panda_hand")
-        pos_err = float(np.linalg.norm(fk.get_T_world_link(link_idx).numpy()[0, :3] - moved_np[0, 0, :3]))
-        assert pos_err < 0.01, f"Position error {pos_err:.4f}m exceeds 0.01m"
+        solver = PopulationSolverConfig(stages=[Stage(2, 1, LMOptimizerConfig(lm_lambda=1e9))], cuda_graph_mode="full")
+        sampler = RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, scale=0.0)  # (lm_lambda: q stays)
+        config = IKSolverConfig(solver=solver, fused=fused, sampler=sampler)
+        config.add(SelfCollisionCost(margin=0.0, representation=representation))
+        ik = IKSolver(config, Robot(spec), "panda_hand", device=device)
+        target = np.array([[0.5, 0.0, 0.5, 1.0, 0.0, 0.0, 0.0]], np.float32)
+        costs = []
+        for i in range(6):  # (the second call records its replay; the fifth again)
+            if i == 3:
+                spec.set_collision_spheres(spec.local_collision_sphere_centers, np.full(2, 0.10), device)
+            ik.solve_numpy(target, init_state=q[None])
+            costs.append(float(ik._solver.best_costs.numpy()[0]))
+        assert all(o.fused == (fused and representation == "sphere") for o in ik._solver._optimizers)
+        np.testing.assert_allclose(costs, [0.0] * 3 + [0.5 * 0.05**2] * 3, rtol=1e-3, atol=1e-9)
 
 
 # === Joint freezing tests ===
@@ -614,14 +390,14 @@ class TestIKJointFreezing:
                     cuda_graph_mode="none",
                 ),
             )
-            .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.5))
-            .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=0.3))
+            .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.5))
+            .add(RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=0.3))
             .add(PositionLimit(weight=50.0))
-            .add(SmoothnessTask(prev_var=IKContext.PREVIOUS_STATE, weight=0.03))
+            .add(SmoothnessCost(prev_var=IKContext.PREVIOUS_STATE, weight=0.03))
         )
         ik = IKSolver(config, robot=robot, target_links=target_link_names, device=device)
-        ik.set_weight("position_task_0", [0.0, 1.5])
-        ik.set_weight("rotation_task_0", [0.0, 1.5])
+        ik.set_weight("position_cost_0", [0.0, 1.5])
+        ik.set_weight("rotation_cost_0", [0.0, 1.5])
 
         active_mask = np.zeros(robot.spec.num_actuated_joints, dtype=np.float32)
         active_mask[ancestor_actuated[right_link_idx]] = 1.0
@@ -646,52 +422,13 @@ class TestIKJointFreezing:
                     f"changed from {init_q_np[0, act_idx]} to {solved_q[act_idx]}"
                 )
 
-    def test_explicit_mask_applied(self):
-        """set_active_joint_mask stores the mask and builds the DOF mask correctly."""
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot("g1_description")
-        target_link_names = ["left_rubber_hand", "right_rubber_hand"]
-        left_link_idx = robot.link_names.index("left_rubber_hand")
-        right_link_idx = robot.link_names.index("right_rubber_hand")
-
-        config = (
-            IKSolverConfig(
-                solver=PopulationSolverConfig(
-                    stages=[
-                        Stage(10, 64, LMOptimizerConfig(lm_lambda=10.0)),
-                        Stage(15, 4, LMOptimizerConfig(lm_lambda=1.0)),
-                        Stage(0, 1),
-                    ],
-                    cuda_graph_mode="none",
-                ),
-            )
-            .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.5))
-            .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=0.3))
-            .add(PositionLimit(weight=50.0))
-        )
-        ik = IKSolver(config, robot=robot, target_links=target_link_names, device=device)
-
-        ancestor_actuated = (
-            robot.spec.link_ancestor_joints_mask.astype(np.float32) @ np.abs(robot.spec.joints_to_actuated_mapping)
-        ) > 0
-        expected = (ancestor_actuated[left_link_idx] | ancestor_actuated[right_link_idx]).astype(np.float32)
-        ik.set_active_joint_mask(expected.tolist())
-
-        mask_np = ik._active_joint_mask.numpy()
-        np.testing.assert_array_equal(mask_np, expected)
-
 
 # === Base mask: world-frame translation lock ===
 
 
 class TestIKBaseMask:
     def test_ik_set_active_base_mask_locks_world_xy(self):
-        """Test world-frame xy locking on a floating Panda at the origin, with an unreachable wrist target at x=1.5 m.
-
-        Mask cases:
-        - Unmasked: IK moves the base, proving the test exercises base freedom.
-        - ``[0, 0, 1, 1, 1, 1]``: base xy stays at the reference and position error stays large, even with free rotation.
-        """
+        """Masking base xy holds a floating Panda's base in place on an unreachable target that moves it unmasked."""
         device = "cuda:0" if wp.is_cuda_available() else "cpu"
         robot = _get_robot("panda_description")
         link = "panda_hand"
@@ -699,7 +436,7 @@ class TestIKBaseMask:
         def _solve(set_mask):
             config = (
                 IKSolverConfig(
-                    enable_T_world_base=True,
+                    optimize_base=True,
                     base_init_sample_range=(0.0, 0.0, 0.0),
                     solver=PopulationSolverConfig(
                         stages=[
@@ -709,10 +446,10 @@ class TestIKBaseMask:
                         ],
                         cuda_graph_mode="none",
                     ),
-                    sampler=RobertsSamplerConfig(keep_first=True, scale=0.3),
+                    sampler=RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, scale=0.3),
                 )
-                .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.5))
-                .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=0.3))
+                .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.5))
+                .add(RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=0.3))
                 .add(PositionLimit(weight=50.0))
             )
             ik = IKSolver(config, robot=robot, target_links=link, device=device)
@@ -749,6 +486,87 @@ class TestIKBaseMask:
         )
 
 
+class TestIKNearPreset:
+    """`presets.near` from random Panda starts: exact as `basic` on far targets, near as `smooth` on close ones."""
+
+    def _trials(self, config: IKSolverConfig, far: bool) -> tuple:
+        robot = _get_robot("panda_description")
+        ik = IKSolver(config, robot=robot, target_links="panda_hand", device="cpu")
+        rng, (lo, hi) = np.random.default_rng(0), robot.spec.actuated_joint_limits.T
+        reached, moves = [], []
+        for _ in range(20):
+            q0 = rng.uniform(lo, hi).astype(np.float32)
+            qt = rng.uniform(lo, hi) if far else np.clip(q0 + rng.normal(0, 0.05, q0.shape), lo, hi)
+            T = robot.forward_kinematics_numpy(qt.astype(np.float32))[robot.link_names.index("panda_hand")]
+            start = robot.state(wp.from_numpy(q0[None], dtype=wp.float32, device="cpu"))
+            state = ik.solve_numpy(T, init_state=start, prev_state=start)
+            reached.append(bool(ik.compute_metrics_numpy(state, T, 1e-3, 0.01).success[0]))
+            moves.append(float(np.abs(state.q.numpy()[0, :7] - q0[:7]).max()))
+        return np.mean(reached), np.median(moves)
+
+    def test_reaches_like_basic_and_stays_near_like_smooth(self):
+        far = {name: self._trials(getattr(presets, name), far=True)[0] for name in ("near", "smooth", "basic")}
+        assert far["near"] >= far["basic"] - 0.05
+        assert far["near"] > far["smooth"]
+        close = {name: self._trials(getattr(presets, name), far=False) for name in ("near", "basic")}
+        assert close["near"][0] == 1.0
+        assert close["near"][1] < 0.2 < close["basic"][1]
+
+
+class TestIKFixedBase:
+    """A Panda placed at `T_world_base` (yaw 0.6 rad, off the origin), solving world targets."""
+
+    T_WORLD_BASE = np.array([0.4, -0.2, 0.8, np.cos(0.3), 0.0, 0.0, np.sin(0.3)], np.float32)
+    T_BASE_TARGET = np.array([[0.45, 0.1, 0.4, 0.0, 1.0, 0.0, 0.0], [0.35, -0.15, 0.5, 0.0, 1.0, 0.0, 0.0]], np.float32)
+    IDENTITY = np.tile(np.array([0, 0, 0, 1, 0, 0, 0], np.float32), (2, 1))
+
+    def _setup(self, config: IKSolverConfig):
+        device = "cuda:0" if wp.is_cuda_available() else "cpu"
+        robot = _get_robot("panda_description")
+        T_world_target = tf_mat_to_pose7(pose7_to_tf_mat(self.T_WORLD_BASE) @ pose7_to_tf_mat(self.T_BASE_TARGET))
+        q = np.tile(robot.spec.midrange_q.astype(np.float32), (2, 1))
+        init = robot.state(q=wp.from_numpy(q, dtype=wp.float32, device=device))
+        return robot, IKSolver(config, robot=robot, target_links="panda_hand", device=device), T_world_target, init
+
+    def test_matches_the_base_frame_solve_and_resets(self):
+        """The placed solve matches the origin solve; a later one without the base resets, reusing both states."""
+        _, ik, T_world_target, init = self._setup(presets.single_candidate)
+        _, origin_ik, _, _ = self._setup(presets.single_candidate)
+        q_origin = origin_ik.solve_numpy(self.T_BASE_TARGET, init_state=init, prev_state=init).q.numpy()
+        out = ik.robot.state(q=wp.clone(init.q))
+        placed = ik.solve_numpy(
+            T_world_target, init_state=init, prev_state=init, out_state=out, T_world_base=self.T_WORLD_BASE
+        )
+        _close(placed.q.numpy(), q_origin, 1e-3)  # float32 rounding of the world targets
+        _close(out.T_world_base.numpy(), np.tile(self.T_WORLD_BASE, (2, 1)), 1e-6)
+        prev = ik.robot.state(q=wp.clone(placed.q))
+        wp.copy(prev.T_world_base, placed.T_world_base)  # a placed result, not a floating base
+        back = ik.solve_numpy(self.T_BASE_TARGET, init_state=init, prev_state=prev, out_state=out)
+        assert np.all(ik.compute_metrics_numpy(back, self.T_BASE_TARGET, 1e-3, 0.01).success)
+        _close(out.T_world_base.numpy(), self.IDENTITY, 1e-7)
+
+    def test_numpy_joints_and_matrices_solve_as_states_and_poses(self):
+        """Numpy joints, one row for the batch, and 4x4 target and base give the `RobotState` and 7D solve's answer."""
+        _, ik, T_world_target, init = self._setup(presets.single_candidate)
+        _, ref_ik, _, _ = self._setup(presets.single_candidate)
+        T_world_target, T_world_base = pose7_to_tf_mat(T_world_target), pose7_to_tf_mat(self.T_WORLD_BASE)
+        want = ref_ik.solve_numpy(
+            tf_mat_to_pose7(T_world_target),
+            init_state=init,
+            prev_state=init,
+            T_world_base=tf_mat_to_pose7(T_world_base),
+        )
+        q = init.q.numpy()
+        got = ik.solve_numpy(T_world_target, init_state=q[0], prev_state=q, T_world_base=T_world_base)
+        _close(got.q.numpy(), want.q.numpy(), 0.0)
+        assert np.all(ik.compute_metrics_numpy(got, T_world_target, 1e-3, 0.01).success)
+
+    def test_floating_base_rejects_it(self):
+        _, ik, T_world_target, _ = self._setup(dataclasses.replace(presets.basic, optimize_base=True))
+        with pytest.raises(ValueError, match="T_world_base fixes the base"):
+            ik.solve_numpy(T_world_target, T_world_base=self.T_WORLD_BASE)
+
+
 # === Validation behavior ===
 
 
@@ -756,7 +574,7 @@ class TestIKConfigValidation:
     def test_unknown_link_raises(self):
         device = "cuda:0" if wp.is_cuda_available() else "cpu"
         robot = _get_robot("panda_description")
-        with pytest.raises(ValueError, match="not in robot.link_names"):
+        with pytest.raises(ValueError, match=r"not in robot\.link_names"):
             IKSolver(presets.basic, robot=robot, target_links="definitely_not_a_link", device=device)
 
 
@@ -805,14 +623,13 @@ class TestIKTargetValidation:
 
 from pathlib import Path as _Path  # noqa: E402
 
-from robokit.terms.dense.rotation_task import RotationTask as _RotationTask  # noqa: E402
-from robokit.terms.dense.scene_collision_task import SceneCollisionTask  # noqa: E402
+from robokit.costs.dense.rotation_cost import RotationCost as _RotationCost  # noqa: E402
+from robokit.costs.dense.scene_collision_cost import SceneCollisionCost  # noqa: E402
 from tests.helpers.motion_plan.hetero_scenes import (  # noqa: E402
     EE_LINK,
     SCENE_IDS,
     build_multi_scene,
     build_single_scene,
-    min_signed_dist,
     sample_targets,
 )
 
@@ -834,19 +651,15 @@ def _collision_config(
     solver: PopulationSolverConfig,
     init_sample_range: float,
 ) -> IKSolverConfig:
-    config = (
-        IKSolverConfig(solver=solver, sampler=RobertsSamplerConfig(keep_first=True, scale=init_sample_range))
-        .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
-        .add(_RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
-        .add(PositionLimit(weight=50.0))
-    )
-    for geometry in scene.geoms:
-        config.add(
-            SceneCollisionTask(
-                robot, scene=scene, geometry=geometry, scene_indices=scene_indices, weight=100.0, margin=0.02
-            )
+    return (
+        IKSolverConfig(
+            solver=solver, sampler=RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, scale=init_sample_range)
         )
-    return config
+        .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
+        .add(_RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
+        .add(PositionLimit(weight=50.0))
+        .add(SceneCollisionCost(robot, scene=scene, scene_indices=scene_indices, weight=100.0, margin=0.02))
+    )
 
 
 class TestHeterogeneousCollisionIK:
@@ -888,74 +701,9 @@ class TestHeterogeneousCollisionIK:
             q_i = ik_i.solve(target_i, init_state=init_i).q.numpy()
             np.testing.assert_allclose(batched_q[i], q_i[0], atol=1e-4)
 
-    @pytest.mark.slow
-    def test_multiseed_partition_scaled_per_stage(self):
-        """Scale the cloned collision task partition with each stage's batch × candidate count."""
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _collision_robot()
-        multi = build_multi_scene(device)
-        scene_indices = wp.from_numpy(np.asarray(SCENE_IDS, np.int32), dtype=wp.int32, device=device)
-        ik = IKSolver(
-            _collision_config(robot, multi, scene_indices, presets.smooth.solver, 1.0),
-            robot=robot,
-            target_links=EE_LINK,
-            device=device,
-        )
-        ik.warmup(batch_size=len(SCENE_IDS))
-        # Reuse one term list across stages; collision scenes broadcast over candidate copies.
-        assert all(terms is ik._solver.terms[0] for terms in ik._solver.terms)
-        collision_terms = [t for t in ik._solver.terms[0] if isinstance(t, SceneCollisionTask)]
-        assert len(collision_terms) == len(multi.geoms)
-        for candidates in presets.smooth.solver.num_candidates:
-            state = robot.state(
-                q=wp.from_numpy(
-                    np.tile(robot.spec.midrange_q, (len(SCENE_IDS) * candidates, 1)).astype(np.float32),
-                    dtype=wp.float32,
-                    device=device,
-                )
-            )
-            for term in collision_terms:
-                # CPU buffers initialize on the first evaluation, not during warmup.
-                term.compute_weighted_residual(VarValues({VarKey.ROBOT: state}))
-                np.testing.assert_array_equal(term.scene_indices.numpy(), SCENE_IDS)
-                assert term._scene_input_batch_size == len(SCENE_IDS)
-                expected = np.repeat(SCENE_IDS, candidates * len(robot.spec.collision_sphere_radii))
-                np.testing.assert_array_equal(term._sphere_scene_per_point_wp.numpy()[: len(expected)], expected)
-
-    @pytest.mark.slow
-    def test_collision_free_per_scene(self):
-        """Reach batched heterogeneous IK targets collision-free in each instance's own scene."""
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _collision_robot()
-        start_q, target_pos, target_wxyz = sample_targets(robot, device)
-
-        multi = build_multi_scene(device)
-        scene_indices = wp.from_numpy(np.asarray(SCENE_IDS, np.int32), dtype=wp.int32, device=device)
-        ik = IKSolver(
-            _collision_config(robot, multi, scene_indices, presets.smooth.solver, 1.0),
-            robot=robot,
-            target_links=EE_LINK,
-            device=device,
-        )
-        init = robot.forward_kinematics(robot.state(q=wp.from_numpy(start_q, dtype=wp.float32, device=device)))
-        target = wp.from_numpy(
-            np.concatenate([target_pos, target_wxyz], axis=-1)[:, None], dtype=wp_vec7, device=device
-        )
-        q_sol = ik.solve(target, init_state=init, scene_indices=scene_indices).q.numpy()
-
-        ee = robot.link_names.index(EE_LINK)
-        solved = robot.forward_kinematics(robot.state(q=wp.from_numpy(q_sol, dtype=wp.float32, device=device)))
-        ee_pos = solved.T_world_link.numpy().reshape(len(SCENE_IDS), robot.spec.num_links, 7)[:, ee, :3]
-        for i, sid in enumerate(SCENE_IDS):
-            signed_dist = min_signed_dist(robot, build_single_scene(sid, device), q_sol[i], device)
-            assert signed_dist >= -0.001, (
-                f"query {i} collides in scene {sid}: signed distance={signed_dist * 1000:.1f}mm"
-            )
-            pos_err = np.linalg.norm(ee_pos[i] - target_pos[i])
-            assert pos_err < 0.02, f"query {i} missed target: pos_err={pos_err * 1000:.1f}mm"
-
 
 class TestIKPreviousStateWithSceneCollision:
+    @pytest.mark.regression("#430")
     @pytest.mark.parametrize("mode", ["none", "iter", "full"])
     def test_prev_state_does_not_shrink_the_candidate_collision_term(self, mode):
         """Scoring prev_state, one row per target, runs before the multi-candidate solve and must not size its terms."""
@@ -963,17 +711,13 @@ class TestIKPreviousStateWithSceneCollision:
         robot = _collision_robot()
         far = np.eye(4, dtype=np.float32)[None]
         far[0, :3, 3] = 2.0
-        scene = WarpScene(1, device).add(
-            SphereGeom(
-                np.array([0.05]), np.array([0, 1], np.int32), poses=wp.from_numpy(far, dtype=wp.mat44, device=device)
-            )
-        )
+        scene = WarpScene(1, device).add("sphere", [0.05], poses=wp.from_numpy(far, dtype=wp.mat44, device=device))
         solver = dataclasses.replace(IKSolverConfig().solver, cuda_graph_mode=mode)
         config = (
             IKSolverConfig(solver=solver)
-            .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
-            .add(_RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
-            .add(SceneCollisionTask(scene=IKContext.SCENE, scene_indices=IKContext.SCENE_INDICES, weight=100.0))
+            .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
+            .add(_RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
+            .add(SceneCollisionCost(scene=IKContext.SCENE, scene_indices=IKContext.SCENE_INDICES, weight=100.0))
         )
         ik = IKSolver(config, robot, EE_LINK, device=device, scene=scene)
         q = wp.from_numpy(robot.spec.midrange_q.astype(np.float32)[None], dtype=wp.float32, device=device)

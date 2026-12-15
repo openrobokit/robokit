@@ -1,7 +1,7 @@
 # /// script
 # dependencies = [
 #   "robokit[pt-cu126]",
-#   "warp-lang==1.10.1",
+#   "warp-lang==1.13.0",
 #   "robometrics @ git+https://github.com/fishbotics/robometrics.git",
 #   "trimesh",
 #   "tabulate",
@@ -10,6 +10,7 @@
 #   "robot_descriptions",
 #   "yourdfpy",
 #   "scipy",
+#   "pin",
 #   "nvidia-curobo==0.7.8+pt2.9.1cu126",
 #   "torch==2.9.1",
 # ]
@@ -29,289 +30,60 @@
 # torch = { index = "pytorch-cu126" }
 # nvidia-curobo = { index = "torch-packages-builder" }
 # ///
-"""The motion-plan benchmark: RoboKit vs cuRobo on robometrics, one neutral judge, one results.csv.
-
-Protocol (fair):
-- Both methods plan with cuRobo's Panda spheres (`curobo_collision_spheres.yaml`); fingers locked at the judged opening (0.04 motion_benchmaker / 0.025 mpinets, matching cuRobo's lock_joints).
-- RoboKit: public `offline_pose_lbfgs` preset, four candidates, with built-in collision retry timed inside the solve; it plans and retimes under the judge's acceleration limit (15) and a jerk limit of 150, below the judge's 500.
-- cuRobo: official benchmark settings (20 attempts, graph fallback, TF32).
-- Judge: cuRobo's own success test for EVERY method, on the returned trajectories: cuRobo FK + spheres (franka.yml + spheres/franka_mesh.yml, buffer 0); every frame free of world collision (OBB world), self-collision, joint limits (+0.2 rad as curobo_benchmark.py; sr_strict: none), velocity / acceleration 15 / jerk 500 on cuRobo's 5-point derivatives; reach 5 mm, sin(angle/2) 0.05, all on cuRobo's own 25 ms linear interpolation of the plan, as MotionGen decides. Motion time drops cuRobo's padded still frames; jerk is cuRobo's central stencil (both match cuRobo exactly). One row per config in results.csv, mean +/- std over --runs.
+"""Benchmark RoboKit against cuRobo motion planning on robometrics, judging both with cuRobo's own success test.
 
 Usage:
     uv run scripts/benchmark/motion_plan/benchmark.py --config robokit-primitive --gpu 0
     uv run scripts/benchmark/motion_plan/benchmark.py            # all configs, serial
 """
 
-import csv
-import fcntl
 import hashlib
 import importlib.metadata
 import json
 import os
 import socket
-import subprocess
 import sys
-import xml.etree.ElementTree as ET
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
-from io import StringIO
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
-import trimesh
 import tyro
 import warp as wp
-import yourdfpy
 
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
-from robokit.assets import fetch
-from robokit.geom import BoxGeom, MeshGeom, WarpScene
+from robokit.assets import RUNS_DIR
+from robokit.assets.datasets.robometrics import obstacles_to_warp_meshes
+from robokit.assets.robots.arms import franka_panda
+from robokit.geom import WarpScene
 from robokit.helpers.motion_plan import MotionPlanEvaluator, MotionPlanResult
 from robokit.helpers.motion_plan import MotionPlanMetrics as LibMotionPlanMetrics
 from robokit.robo import Robot
+from robokit.utils.benchmark_utils import run_info, write_csv
 from robokit.utils.warp_utils import wp_device_type, wp_vec7
 
 
 wp.config.quiet = True
 wp.config.verify_cuda = False
 
-np.random.seed(2)
+np.random.seed(2)  # noqa: NPY002  (third-party code draws from NumPy's global state)
 
 RESULTS_DIR = Path(__file__).parent
-RESULTS_CSV = "results.csv"
 
 
-def run_info() -> str:
-    """Where the numbers came from: card, CPU, commit and date. Timings mean nothing without them."""
-    gpu = subprocess.run(
-        [
-            "nvidia-smi",
-            "--id=" + os.environ.get("CUDA_VISIBLE_DEVICES", "0").split(",")[0],
-            "--query-gpu=name,uuid",
-            "--format=csv,noheader",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.splitlines()
-    cpu = [line for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")]
-    commit = subprocess.run(
-        ["git", "-C", str(Path(__file__).parent), "rev-parse", "--short", "HEAD"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return (
-        f"gpu={gpu[0].strip() if gpu else 'unknown'}"
-        f" | cpu={cpu[0].split(':', 1)[1].strip() if cpu else 'unknown'}"
-        f" | commit={commit.stdout.strip() or 'unknown'}"
-        f" | date={datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
-    )
-
-
-RUN_SHARD_DIR = Path(__file__).parent / "outputs"  # per-run judged rows and plans; also shards runs across GPUs
+RUN_SHARD_DIR = RUNS_DIR / "benchmark/motion_plan"  # per-run judged rows and plans; also shards runs across GPUs
 
 
 # --- robot loading ----------------------------------------------------------
-def load_panda_urdf_fixed(finger_q: float = 0.0) -> yourdfpy.URDF:
-    """finger_q locks each (prismatic) finger joint at that opening, matching cuRobo's lock_joints."""
-    urdf_path = (fetch(["robots/**"]) / "robots") / "robot_description" / "arms" / "franka_panda" / "panda_v2.urdf"
-    franka_root = urdf_path.parent / "franka_description"
-    xml_tree = ET.parse(urdf_path)
-    for mesh in xml_tree.findall(".//mesh"):
-        filename = mesh.get("filename")
-        assert filename is not None
-        mesh_path = franka_root.parent / filename
-        if not mesh_path.exists():
-            mesh_name = Path(filename).stem
-            matches = sorted(franka_root.glob(f"meshes/**/*{mesh_name}.*"))
-            assert matches
-            mesh_path = matches[0]
-        mesh.set("filename", str(mesh_path))
-    for joint in xml_tree.findall('.//joint[@type="prismatic"]'):
-        joint.set("type", "fixed")
-        origin = joint.find("origin")
-        axis = joint.find("axis")
-        if finger_q and origin is not None and axis is not None:
-            # ponytail: assumes origin rpy=0 (true for panda fingers); offset origin along the joint axis.
-            xyz = np.fromstring(origin.get("xyz", "0 0 0"), sep=" ")
-            xyz += finger_q * np.fromstring(axis.get("xyz", "1 0 0"), sep=" ")
-            origin.set("xyz", " ".join(f"{v:.6f}" for v in xyz))
-        for tag in ("axis", "limit", "dynamics", "mimic"):
-            child = joint.find(tag)
-            if child is not None:
-                joint.remove(child)
-    xml_str = ET.tostring(xml_tree.getroot(), encoding="unicode")
-    fixed_urdf = yourdfpy.URDF.load(StringIO(xml_str))
-    assert fixed_urdf.validate()
-    return fixed_urdf
-
-
 def load_collision_robot() -> Robot:
     """Load a Panda Robot with collision spheres for post-hoc collision evaluation."""
     return Robot.load(
-        load_panda_urdf_fixed(),
+        franka_panda.fixed_finger_urdf(),
         load_collision_spheres=True,
-        collision_spheres_path=(fetch(["robots/**"]) / "robots")
-        / "collision_spheres"
-        / "franka_panda"
-        / "collision_spheres.yaml",
+        collision_spheres_path=franka_panda.COLLISION_SPHERE_PATH,
     )
-
-
-# --- obstacle scenes --------------------------------------------------------
-def obb_to_trimesh(dims: List[float], pose: List[float]) -> trimesh.Trimesh:
-    """Convert an OBB cuboid dict (dims = full extents, pose = 7D wxyz) to a trimesh box."""
-    box = trimesh.creation.box(extents=dims)
-    mat = trimesh.transformations.quaternion_matrix(pose[3:7])
-    mat[:3, 3] = pose[:3]
-    box.apply_transform(mat)
-    return box
-
-
-def cylinder_to_trimesh(radius: float, height: float, pose: List[float]) -> trimesh.Trimesh:
-    """Convert a cylinder obstacle dict to a trimesh cylinder."""
-    cyl = trimesh.creation.cylinder(radius=radius, height=height, sections=16)
-    mat = trimesh.transformations.quaternion_matrix(pose[3:7])
-    mat[:3, 3] = pose[:3]
-    cyl.apply_transform(mat)
-    return cyl
-
-
-def mesh_to_trimesh(mesh_dict: dict) -> trimesh.Trimesh:
-    """Convert a mesh obstacle dict to trimesh (for mpinets scenes)."""
-    mesh = trimesh.Trimesh(
-        vertices=np.array(mesh_dict["vertices"], dtype=np.float64),
-        faces=np.array(mesh_dict["faces"], dtype=np.int32),
-    )
-    if "pose" in mesh_dict:
-        pose = mesh_dict["pose"]
-        mat = trimesh.transformations.quaternion_matrix(pose[3:7])
-        mat[:3, 3] = pose[:3]
-        mesh.apply_transform(mat)
-    return mesh
-
-
-def obstacles_to_warp_meshes(obstacles: dict, device: wp_device_type, obb: bool = False) -> List[wp.Mesh]:
-    """Convert robometrics obstacles to wp.Mesh; obb=True uses bounding boxes (cuRobo convention)."""
-    trimeshes: list[trimesh.Trimesh] = []
-    for cuboid in obstacles.get("cuboid", {}).values():
-        trimeshes.append(obb_to_trimesh(cuboid["dims"], cuboid["pose"]))
-    for cyl in obstacles.get("cylinder", {}).values():
-        trimeshes.append(cylinder_to_trimesh(cyl["radius"], cyl["height"], cyl["pose"]))
-    for mesh_obs in obstacles.get("mesh", {}).values():
-        trimeshes.append(mesh_to_trimesh(mesh_obs))
-    if obb:
-        trimeshes = [m.bounding_box_oriented.to_mesh() for m in trimeshes]
-
-    return [
-        wp.Mesh(
-            points=wp.array(np.array(m.vertices, dtype=np.float32), dtype=wp.vec3, device=device),
-            indices=wp.array(np.ravel(np.array(m.faces, dtype=np.int32)), dtype=int, device=device),
-        )
-        for m in trimeshes
-    ]
-
-
-def obstacles_to_box_data(obstacles: dict) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Convert primitive obstacles to box data (half_extents, poses, offsets); cylinders->boxes, meshes invalid."""
-    if obstacles.get("mesh"):
-        raise ValueError("Primitive collision does not support mesh obstacles.")
-    half_extents_list: list[np.ndarray] = []
-    fwd_poses_list: list[np.ndarray] = []
-    for kind, key in (("cuboid", "dims"), ("cylinder", None)):
-        for obs in obstacles.get(kind, {}).values():
-            offset = np.eye(4)
-            if key:
-                dims = obs[key]
-                half_extents_list.append(np.array(dims, dtype=np.float32) / 2.0)
-            else:  # cuRobo's cylinder box (Cylinder.get_cuboid): the oriented bounding box of its trimesh cylinder
-                box = trimesh.creation.cylinder(radius=obs["radius"], height=obs["height"]).bounding_box_oriented
-                half_extents_list.append(np.array(box.primitive.extents, dtype=np.float32) / 2.0)
-                offset = box.primitive.transform
-            pose = obs["pose"]
-            mat = trimesh.transformations.quaternion_matrix(pose[3:7])
-            mat[:3, 3] = pose[:3]
-            fwd_poses_list.append((mat @ offset).astype(np.float32))
-
-    n = len(half_extents_list)
-    half_extents = np.stack(half_extents_list).astype(np.float32) if n > 0 else np.zeros((0, 3), dtype=np.float32)
-    fwd_poses = np.stack(fwd_poses_list).astype(np.float32) if n > 0 else np.zeros((0, 4, 4), dtype=np.float32)
-    return half_extents, fwd_poses, np.array([0, n], dtype=np.int32)
-
-
-_BOX_CAPACITY = 512  # persistent scene capacity across benchmark problems
-
-
-def merge_warp_meshes(meshes: List[wp.Mesh], device: wp_device_type) -> wp.Mesh:
-    """Concatenate wp.Mesh objects into one (faces offset by running vertex count)."""
-    verts: List[np.ndarray] = []
-    faces: List[np.ndarray] = []
-    offset = 0
-    for m in meshes:
-        v = np.asarray(m.points.numpy(), dtype=np.float32)
-        f = np.asarray(m.indices.numpy(), dtype=np.int32).reshape(-1, 3)
-        verts.append(v)
-        faces.append(f + offset)
-        offset += len(v)
-    return wp.Mesh(
-        points=wp.array(np.concatenate(verts, axis=0).astype(np.float32), dtype=wp.vec3, device=device),
-        indices=wp.array(np.concatenate(faces, axis=0).astype(np.int32).reshape(-1), dtype=int, device=device),
-    )
-
-
-def build_obstacle_scene(
-    obstacles: dict, device: wp_device_type, use_box_collision: bool
-) -> Tuple[WarpScene, List[wp.Mesh]]:
-    """Build one optimization geom plus exact metric meshes."""
-    meshes = obstacles_to_warp_meshes(obstacles, device)
-    scene = WarpScene(1, device)
-    if use_box_collision:
-        half, fwd, scene_offsets = obstacles_to_box_data(obstacles)
-        if len(half) == 0:
-            box = BoxGeom(
-                np.zeros((1, 3), dtype=np.float32),
-                np.array([0, 1], dtype=np.int32),
-                poses=wp.from_numpy(np.eye(4, dtype=np.float32)[None], dtype=wp.mat44, device=device),
-                capacity=_BOX_CAPACITY,
-            )
-            scene.add(box)
-            box.update(half, scene_offsets, poses=wp.from_numpy(fwd, dtype=wp.mat44, device=device))
-        else:
-            scene.add(
-                BoxGeom(
-                    half,
-                    scene_offsets,
-                    poses=wp.from_numpy(fwd, dtype=wp.mat44, device=device),
-                    capacity=_BOX_CAPACITY,
-                )
-            )
-    elif len(meshes) > 0:
-        scene.add(
-            MeshGeom([merge_warp_meshes(meshes, device)], np.array([0, 1], dtype=np.int32), enable_sdf=True, capacity=1)
-        )
-    return scene, meshes
-
-
-def update_obstacle_scene(scene: WarpScene, obstacles: dict, device: wp_device_type) -> List[wp.Mesh]:
-    """Update the scene's single geom and return exact metric meshes."""
-    meshes = obstacles_to_warp_meshes(obstacles, device)
-    if not scene.geoms:
-        if meshes:
-            raise ValueError("Cannot add obstacles to a scene built empty.")
-        return meshes
-    geom = scene.geoms[0]
-    if isinstance(geom, BoxGeom):
-        half, fwd, scene_offsets = obstacles_to_box_data(obstacles)
-        geom.update(half, scene_offsets, poses=wp.from_numpy(fwd, dtype=wp.mat44, device=device))
-    else:
-        assert isinstance(geom, MeshGeom)
-        merged = [merge_warp_meshes(meshes, device)] if meshes else []
-        geom.update(merged, np.array([0, len(merged)], dtype=np.int32))
-    return meshes
 
 
 # --- penetration + metrics --------------------------------------------------
@@ -329,7 +101,7 @@ def evaluate_q_traj(
     """Score one trajectory with the library evaluator: reach, penetration (mm), and combined success."""
     scene = WarpScene(1, device)
     if scene_meshes:
-        scene.add(MeshGeom(scene_meshes, np.array([0, len(scene_meshes)], dtype=np.int32)))
+        scene.add("mesh", scene_meshes)
     evaluator = MotionPlanEvaluator(robot, ee_link_index, q_traj.shape[0], device=str(device), scene=scene)
     return evaluator.compute_metrics(
         robot.state(q=wp.from_numpy(q_traj[None].astype(np.float32), dtype=wp.float32, device=device)),
@@ -375,30 +147,46 @@ class MotionPlanMetrics:
     motion_time: float = 0.0
     num_frames: int = 0
     max_penetration_mm: float = 0.0
-    dt: float = 0.0
+    frame_time: Union[float, List[float]] = 0.0  # the frames' uniform step, or each frame's time (s)
 
 
-def trajectory_derivatives(q: np.ndarray, dt: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Five-point joint velocity, acceleration and jerk, holding the endpoints.
+def frame_times(q: np.ndarray, time: Union[float, List[float], np.ndarray]) -> np.ndarray:
+    """Each frame's time (s): `time` itself, or a uniform step's multiples."""
+    if np.ndim(time) == 0 and not (np.isfinite(time) and float(time) > 0):
+        raise ValueError("Trajectory dt must be positive and finite.")
+    return np.arange(len(q)) * float(time) if np.ndim(time) == 0 else np.asarray(time, np.float64)
+
+
+def trajectory_derivatives(
+    q: np.ndarray, time: Union[float, List[float], np.ndarray]
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Joint velocity, acceleration and jerk of the quartic through each frame and two neighbors a side, ends held.
 
     >>> v, a, j = trajectory_derivatives(np.zeros((5, 2)), 0.1)
     >>> float(np.abs(v).max() + np.abs(a).max() + np.abs(j).max())
     0.0
+    >>> q = np.array([0.0, 0.5, 2.0, 4.5, 8.0])[:, None]  # 4 t^2 at these times
+    >>> v, a, _ = trajectory_derivatives(q, [0.0, 0.25 * 2**0.5, 0.5 * 2**0.5, 0.75 * 2**0.5, 2**0.5])
+    >>> round(float(v[2, 0]) / 0.5**0.5, 6), round(float(a[2, 0]), 6)  # 8 t and 8 at t = 0.5**0.5
+    (8.0, 8.0)
     """
-    if not np.isfinite(dt) or dt <= 0:
-        raise ValueError("Trajectory dt must be positive and finite.")
-    p = np.pad(q, ((2, 2), (0, 0)), mode="edge")
-    velocity = (p[:-4] - 8 * p[1:-3] + 8 * p[3:-1] - p[4:]) / (12 * dt)
-    acceleration = (-p[:-4] + 16 * p[1:-3] - 30 * p[2:-2] + 16 * p[3:-1] - p[4:]) / (12 * dt**2)
-    jerk = (-0.5 * p[:-4] + p[1:-3] - p[3:-1] + 0.5 * p[4:]) / dt**3
-    return velocity, acceleration, jerk
+    t = frame_times(q, time)
+    if len(t) > 1 and not (np.isfinite(t).all() and (np.diff(t) > 0).all()):
+        raise ValueError("Trajectory times must be finite and strictly increasing.")
+    first, last = (t[1] - t[0], t[-1] - t[-2]) if len(t) > 1 else (1.0, 1.0)
+    p = np.pad(np.asarray(q, np.float64), ((2, 2), (0, 0)), mode="edge")
+    t = np.concatenate([t[0] - np.array([2 * first, first]), t, t[-1] + np.array([last, 2 * last])])
+    window = np.stack([t[k : k + len(q)] for k in range(5)], 1) - t[2 : 2 + len(q), None]  # (frames, 5)
+    rows = np.stack([p[k : k + len(q)] for k in range(5)], 1) - p[2 : 2 + len(q), None]  # (frames, 5, dofs)
+    coefficients = np.linalg.solve(np.vander(window.reshape(-1), 5, increasing=True).reshape(-1, 5, 5), rows)
+    return coefficients[:, 1], 2.0 * coefficients[:, 2], 6.0 * coefficients[:, 3]
 
 
 def motion_plan_metrics_from_q_traj(
     q_traj: np.ndarray,
     goal_position: np.ndarray,
     goal_wxyz: np.ndarray,
-    dt: float,
+    time: Union[float, List[float], np.ndarray],
     solve_time: float,
     robot: Robot,
     ee_link_index: int,
@@ -408,7 +196,7 @@ def motion_plan_metrics_from_q_traj(
     pos_tol: float = 0.005,
     ori_tol: float = 0.05,
 ) -> MotionPlanMetrics:
-    """Compute MotionPlanMetrics from a joint trajectory; include_last judges the final frame too."""
+    """MotionPlanMetrics of a joint trajectory at `time` (a step or frame times); include_last judges its last frame."""
     scored = evaluate_q_traj(
         q_traj,
         robot,
@@ -423,8 +211,8 @@ def motion_plan_metrics_from_q_traj(
     diffs = np.diff(q_traj, axis=0)
     path_length = float(np.sum(np.linalg.norm(diffs, axis=-1)))
     moving = np.flatnonzero(np.linalg.norm(diffs, axis=-1) > 1.0e-6)  # cuRobo pads still frames at both ends
-    q_move = q_traj[moving[0] : moving[-1] + 2] if moving.size else q_traj[:1]
-    _, _, jerk = trajectory_derivatives(q_traj, dt)
+    times = frame_times(q_traj, time)
+    _, _, jerk = trajectory_derivatives(q_traj, times)
 
     return MotionPlanMetrics(
         success=bool(scored.success.numpy()[0]),
@@ -433,9 +221,9 @@ def motion_plan_metrics_from_q_traj(
         orientation_error=float(scored.orientation_error_rad.numpy()[0]),
         cspace_path_length=path_length,
         max_jerk=float(np.max(np.abs(jerk))) if jerk.size > 0 else 0.0,
-        motion_time=(q_move.shape[0] - 1) * dt,
+        motion_time=float(times[moving[-1] + 1] - times[moving[0]]) if moving.size else 0.0,
         num_frames=q_traj.shape[0],
-        dt=dt,
+        frame_time=time if np.ndim(time) == 0 else times.tolist(),
         max_penetration_mm=float(
             np.max(
                 scored.penetration_mm.numpy()[0, 1:] if include_last else scored.penetration_mm.numpy()[0, 1:-1],
@@ -451,7 +239,7 @@ def motion_plan_metrics_from_robot_q_traj(
     ee_link_index: int,
     goal_position: np.ndarray,
     goal_wxyz: np.ndarray,
-    dt: float,
+    time: Union[float, List[float], np.ndarray],
     solve_time: float,
     scene_meshes: List[wp.Mesh],
     device: wp_device_type,
@@ -461,7 +249,7 @@ def motion_plan_metrics_from_robot_q_traj(
         q_traj=q_traj,
         goal_position=goal_position,
         goal_wxyz=goal_wxyz,
-        dt=dt,
+        time=time,
         solve_time=solve_time,
         robot=robot,
         ee_link_index=ee_link_index,
@@ -482,15 +270,13 @@ def motion_plan_metrics_from_result(
     device: wp_device_type,
     batch_index: int = 0,
 ) -> MotionPlanMetrics:
-    q_traj = result.q_traj[batch_index]
-    dt = float(result.motion_time[batch_index]) / float(q_traj.shape[0] - 1)
     return motion_plan_metrics_from_robot_q_traj(
-        q_traj=q_traj,
+        q_traj=result.q_traj[batch_index],
         robot=robot,
         ee_link_index=ee_link_index,
         goal_position=goal_position,
         goal_wxyz=goal_wxyz,
-        dt=dt,
+        time=result.time_traj[batch_index],
         solve_time=solve_time,
         scene_meshes=scene_meshes,
         device=device,
@@ -545,42 +331,40 @@ def judge_trajectory(
     obstacles: dict,
     device: str,
     goal7: Optional[np.ndarray] = None,
-    dt: Optional[float] = None,
+    time: Optional[Union[float, List[float]]] = None,
+    dynamics: Optional[Tuple[object, object]] = None,
 ) -> dict:
-    """Apply cuRobo world/self-collision, joint/dynamic-limit, and goal checks; with dt, interpolate at 25 ms."""
+    """cuRobo's collision, limit and goal checks (`time`: a step or frame times, every 25 ms; `dynamics`: effort)."""
     import torch
 
     q = torch.from_numpy(q_traj.astype(np.float32)).to(device)
     limits = judge.kinematics.get_joint_limits()
     dynamics_ok = True
-    if dt:
-        from curobo.types.state import JointState
-        from curobo.util.trajectory import InterpolateType, get_batch_interpolated_trajectory
-
+    if time is not None and (np.ndim(time) > 0 or time):
         held = q_traj.astype(np.float64)
-        vel, acc, jerk = trajectory_derivatives(held, dt)
-        to = judge.tensor_args.to_device
-        raw = JointState(
-            position=to(held[None]), velocity=to(vel[None]), acceleration=to(acc[None]), jerk=to(jerk[None])
-        )
-        dense, _, _ = get_batch_interpolated_trajectory(
-            raw, to([dt]), 0.025, kind=InterpolateType.LINEAR_CUDA, tensor_args=judge.tensor_args, optimize_dt=False
-        )
-        # cuRobo's interpolation grid can stop short of the last waypoint (its plans hold it), so check it explicitly
-        q = torch.cat([dense.position[0], q[-1:]])
-        dynamics_ok = all(
-            bool(((x >= b[0]) & (x <= b[1])).all())
-            for x, b in (
-                (dense.velocity[0], limits.velocity),
-                (dense.acceleration[0], limits.acceleration),
-                (dense.jerk[0], limits.jerk),
+        times = frame_times(held, time)
+        vel, acc, jerk = trajectory_derivatives(held, times)
+        # the states linear in time every 25 ms or a little less, evenly to the last frame, as the planner checks
+        grid = np.linspace(0.0, times[-1], int(np.ceil(times[-1] / 0.025)) + 1)
+        dense = [
+            np.stack([np.interp(grid, times, x[:, d]) for d in range(x.shape[1])], 1) for x in (held, vel, acc, jerk)
+        ]
+        q = torch.from_numpy(dense[0].astype(np.float32)).to(device)
+        if dynamics is not None:
+            import pinocchio as pin
+
+            model, data = dynamics
+            torque = max(
+                float(np.max(np.abs(pin.rnea(model, data, *row)) / model.effortLimit)) for row in zip(*dense[:3])
             )
-        )
+            dynamics_torque_ratio = torque
+        dynamics_ok = all(
+            bool(((x >= b[0].cpu().numpy()) & (x <= b[1].cpu().numpy())).all())
+            for x, b in zip(dense[1:], (limits.velocity, limits.acceleration, limits.jerk))
+        ) and (dynamics is None or dynamics_torque_ratio <= 1.0)
     if id(obstacles) not in _JUDGE_GEOMETRY:
         meshes = obstacles_to_warp_meshes(obstacles, device)
-        scene = (
-            WarpScene(1, device).add(MeshGeom(meshes, np.array([0, len(meshes)], dtype=np.int32))) if meshes else None
-        )
+        scene = WarpScene(1, device).add("mesh", meshes) if meshes else None
         _JUDGE_GEOMETRY[id(obstacles)] = (obstacles, _problem_obbs(obstacles), scene)
     _, (t, R, half), scene = _JUDGE_GEOMETRY[id(obstacles)]
     state = judge.kinematics.get_state(q)
@@ -592,8 +376,10 @@ def judge_trajectory(
         "within_curobo_limits": bool(((q >= lower - 0.2) & (q <= upper + 0.2)).all()),
         "dynamics_ok": dynamics_ok,
     }
-    if dt:
+    if time is not None and (np.ndim(time) > 0 or time):
         out.update(velocity=float(np.abs(vel).mean()), acceleration=float(np.abs(acc).max()))
+        if dynamics is not None:
+            out["torque_ratio"] = dynamics_torque_ratio
     if goal7 is not None:
         gw, gx, gy, gz = goal7[3:].astype(np.float64)
         cw, cx, cy, cz = state.ee_quaternion[-1].cpu().numpy().astype(np.float64)
@@ -622,61 +408,84 @@ def judge_trajectory(
 
 
 # --- configs ----------------------------------------------------------------
-# A config may add a "plugin" module for variants kept outside this file: prepare(cfg, datasets) -> datasets, solve(planner, problems, spec, cfg) -> (metrics, paths, extras), score(extra, q, jerk) -> passed, finish(cfg).
+# A config may add a "plugin" module (`prepare`, `solve`, `score`, `finish`) for variants kept outside this file.
 CONFIGS = {
     "robokit-primitive": {"backend": "robokit"},
     "curobo-primitive": {"backend": "curobo"},
+    # cuRobo >= 0.9 C++ runtime plans saved by its cpp_runtime/benchmarks/run_benchmarks.py in --native-dir
+    "curobo-native-0kg": {"backend": "curobo_native", "payload": "0kg"},
+    "curobo-native-3kg": {"backend": "curobo_native", "payload": "3kg"},
 }
 
-CSV_METRICS = [  # (csv column, aggregate key, format); every column gets a _std twin across runs
-    ("reach_percent", "reach", ".2f"),
-    (
-        "success_percent",
-        "sr",
-        ".2f",
-    ),  # cuRobo's success test: reached, no frame in world / self collision, limits +0.2 rad
-    ("success_strict_percent", "sr_strict", ".2f"),  # same, with zero joint-limit tolerance
-    ("time_mean_s", "time_mean", ".4f"),
-    ("time_p98_s", "time_p98", ".4f"),
-    ("motion_s", "motion", ".3f"),
-    ("path_rad", "path", ".3f"),
-    ("jerk", "jerk", ".1f"),
-]
-STATISTICS = ("mean", "case_std", "median", "p75", "p95", "p98")
-DISTRIBUTIONS = [
-    ("time", "s", ".4f"),
-    ("time_success", "s", ".4f"),
-    ("time_native", "s", ".4f"),
-    ("motion", "s", ".3f"),
-    ("path", "rad", ".3f"),
-    ("jerk", "", ".1f"),
-    ("velocity", "rad_s", ".3f"),
-    ("acceleration", "rad_s2", ".3f"),
-    ("position_error", "mm", ".4f"),
-    ("rotation_error", "", ".6f"),
-    ("jerk_rms", "rad_s3", ".3f"),
-]
-for metric, unit, fmt in DISTRIBUTIONS:
-    for statistic in STATISTICS:
+
+@dataclass(frozen=True)
+class ResultsCsv:
+    """The results csv: its file name and columns."""
+
+    name: str = "results.csv"
+    # (csv column, aggregate key, format); every column gets a _std twin across runs
+    metrics: List[Tuple[str, str, str]] = field(
+        default_factory=lambda: [
+            ("reach_percent", "reach", ".2f"),
+            (
+                "success_percent",
+                "sr",
+                ".2f",
+            ),  # cuRobo's success test: reached, no frame in world / self collision, limits +0.2 rad
+            ("success_strict_percent", "sr_strict", ".2f"),  # same, with zero joint-limit tolerance
+            ("time_mean_s", "time_mean", ".4f"),
+            ("time_p98_s", "time_p98", ".4f"),
+            ("motion_s", "motion", ".3f"),
+            ("path_rad", "path", ".3f"),
+            ("jerk", "jerk", ".1f"),
+        ]
+    )
+    statistics: Tuple[str, ...] = ("mean", "case_std", "median", "p75", "p95", "p98")
+    distributions: List[Tuple[str, str, str]] = field(
+        default_factory=lambda: [
+            ("time", "s", ".4f"),
+            ("time_success", "s", ".4f"),
+            ("time_native", "s", ".4f"),
+            ("motion", "s", ".3f"),
+            ("path", "rad", ".3f"),
+            ("jerk", "", ".1f"),
+            ("velocity", "rad_s", ".3f"),
+            ("acceleration", "rad_s2", ".3f"),
+            ("position_error", "mm", ".4f"),
+            ("rotation_error", "", ".6f"),
+            ("jerk_rms", "rad_s3", ".3f"),
+        ]
+    )
+    headers: List[str] = field(default_factory=lambda: ["config", "split", "runs", "n"])
+
+
+RESULTS_CSV = ResultsCsv()
+for metric, unit, fmt in RESULTS_CSV.distributions:
+    for statistic in RESULTS_CSV.statistics:
         key = metric if statistic == "mean" and not metric.startswith("time") else f"{metric}_{statistic}"
-        if key not in {key for _, key, _ in CSV_METRICS}:
-            CSV_METRICS.append((f"{metric}_{statistic}_{unit}".rstrip("_"), key, fmt))
-CSV_HEADERS = ["config", "split", "runs", "n"] + [c + s for c, _, _ in CSV_METRICS for s in ("", "_std", "_ci95")]
+        if key not in {key for _, key, _ in RESULTS_CSV.metrics}:
+            RESULTS_CSV.metrics.append((f"{metric}_{statistic}_{unit}".rstrip("_"), key, fmt))
+RESULTS_CSV.headers.extend(c + s for c, _, _ in RESULTS_CSV.metrics for s in ("", "_std", "_ci95"))
 
 
 @dataclass
 class Config:
-    config: str = ""  # one of CONFIGS; empty = all, serial
+    config: str = ""  # one of CONFIGS; empty = all, serial (curobo-native-* only with --native-dir)
     gpu: int = 0
     runs: int = 5
     warmup_count: int = 3
     curobo_trajopt_candidates: int = 4
     curobo_num_timesteps: int = 32  # cuRobo's own trajopt horizon
-    run_id: int = -1  # >=0: execute ONE run, shard to outputs/, aggregate when all --runs shards exist
+    run_id: int = (
+        -1
+    )  # >=0: execute ONE run, shard to ~/.robokit/runs/benchmark/motion_plan/, aggregate when all --runs shards exist
     sample_per_split: int = 0  # 100 gives a fixed 200-case screening set; 0 keeps the full datasets
     seed: int = 2
     output_dir: Optional[Path] = None  # isolate each experiment, including its raw rows
     aggregate_only: bool = False  # recompute CSV from saved runs on CPU; no planners or datasets loaded
+    preset: str = "pose_lbfgs"  # robokit configs: the motion_plan preset to plan with
+    payload_urdf_dir: Optional[Path] = None  # judge joint torques with cuRobo's exported payload URDFs found here
+    native_dir: Optional[Path] = None  # curobo-native-*: the output directory of cuRobo's run_benchmarks.py
 
 
 def load_datasets(sample_per_split: int = 0) -> List[Tuple[str, dict]]:
@@ -705,7 +514,7 @@ def load_datasets(sample_per_split: int = 0) -> List[Tuple[str, dict]]:
             shuffled = [rng.permutation(len(problems)).tolist() for problems in scenes.values()]
             selected = {scene: set() for scene in scenes}
             for _ in range(sample_per_split):
-                for (scene, keep), indices in zip(selected.items(), shuffled):
+                for keep, indices in zip(selected.values(), shuffled):
                     if indices and sum(map(len, selected.values())) < sample_per_split:
                         keep.add(indices.pop())
             for scene, keep in selected.items():
@@ -731,13 +540,45 @@ def run_config_once(cfg: Config, name: str, datasets: List[Tuple[str, dict]]) ->
             from scripts.benchmark.motion_plan import robokit_motion_plan as rk
 
             finger_q = 0.025 if mpinets else 0.04
-            planner = rk.load_planner(device=device, finger_q=finger_q)
+            urdf = None if cfg.payload_urdf_dir is None else cfg.payload_urdf_dir / f"dynamics_{dataset_name}_1.urdf"
+            planner = rk.load_planner(device=device, finger_q=finger_q, preset=cfg.preset, payload_urdf=urdf)
             if plugin is not None:
                 metrics, trajs, extras = plugin.solve(planner, flat, spec, cfg)
             else:
                 metrics = rk.benchmark_scene(
                     planner, flat, warmup_count=cfg.warmup_count, use_box_collision=True, traj_sink=trajs
                 )
+        elif spec["backend"] == "curobo_native":  # judge saved native plans: positions at their uniform dt
+            assert cfg.native_dir is not None, "curobo-native-* needs --native-dir"
+            stem = cfg.native_dir / f"{dataset_name}_{spec['payload']}.jsonl"
+            states = np.fromfile(f"{stem}.states.f32", dtype=np.float32)
+            identities = json.loads((cfg.native_dir / f"{dataset_name}_problems.json").read_text())
+            native = {}
+            for line in stem.read_text().splitlines():
+                record = json.loads(line)
+                identity = identities[record["index"]]
+                native[f"{dataset_name}/{identity['scene']}/{identity['problem']}"] = record
+            for p in flat:
+                record = native.get(p["case"])
+                if record is None:  # not planned by this (possibly partial) native run
+                    metrics.append(MotionPlanMetrics(skip=True))
+                    trajs.append(None)
+                    continue
+                m = MotionPlanMetrics(total_time=record["plan_time_s"], native_time=record["plan_time_s"])
+                m.native_success = bool(record["success"])
+                q = None
+                if record["success"]:
+                    steps, dof = record["steps"], 7
+                    q = states[record["state_offset"] : record["state_offset"] + steps * dof].reshape(steps, dof)
+                    q = q.astype(np.float64)
+                    diffs = np.linalg.norm(np.diff(q, axis=0), axis=-1)
+                    moving = np.flatnonzero(diffs > 1.0e-6)
+                    m.frame_time = record["dt"]
+                    m.motion_time = ((moving[-1] + 1 - moving[0]) if moving.size else 0) * m.frame_time
+                    m.cspace_path_length = float(diffs.sum())
+                    m.max_jerk = float(np.abs(trajectory_derivatives(q, m.frame_time)[2]).max())
+                metrics.append(m)
+                trajs.append(q)
         else:
             from scripts.benchmark.motion_plan import curobo_motion_plan as cu
 
@@ -757,13 +598,16 @@ def run_config_once(cfg: Config, name: str, datasets: List[Tuple[str, dict]]) ->
                 )
 
         judge = load_judge_robot(mpinets)
+        dynamics = None
+        if cfg.payload_urdf_dir is not None:  # cuRobo's 3 kg benchmark model: payload at the hand, URDF effort limits
+            import pinocchio as pin
+
+            model = pin.buildModelFromUrdf(str(cfg.payload_urdf_dir / f"dynamics_{dataset_name}_1.urdf"))
+            dynamics = (model, model.createData())
         judge_device = "cuda:0" if str(device).startswith("cuda") else str(device)
-        assert len(metrics) == len(flat) and len(trajs) == len(flat) and len(extras) == len(flat), (
-            len(metrics),
-            len(trajs),
-            len(extras),
-            len(flat),
-        )
+        assert len(metrics) == len(flat), (len(metrics), len(flat))
+        assert len(trajs) == len(flat), (len(trajs), len(flat))
+        assert len(extras) == len(flat), (len(extras), len(flat))
         for p, m, tr, extra in zip(flat, metrics, trajs, extras):
             if m.skip or tr is None:
                 if not m.skip:
@@ -778,10 +622,10 @@ def run_config_once(cfg: Config, name: str, datasets: List[Tuple[str, dict]]) ->
                     rows.append({"split": dataset_name, "case": p["case"], **fail, **extra})
                 continue
             goal7 = np.concatenate([p["goal_pose"]["position_xyz"], p["goal_pose"]["quaternion_wxyz"]])
-            j = judge_trajectory(judge, np.asarray(tr), p["obstacles"], judge_device, goal7, m.dt)
+            j = judge_trajectory(judge, np.asarray(tr), p["obstacles"], judge_device, goal7, m.frame_time, dynamics)
             reach = j["pos_err_mm"] <= 5.0 and j["rot_err"] <= 0.05  # the judge's position / rotation thresholds
             world_mm = j["obb_mm"]
-            _, _, jerk = trajectory_derivatives(np.asarray(tr, dtype=np.float64), m.dt)
+            _, _, jerk = trajectory_derivatives(np.asarray(tr, dtype=np.float64), m.frame_time)
             extra["jerk_rms"] = float(np.sqrt(np.mean(jerk**2)))
             feasible = reach and world_mm <= 0.0 and not j["self_collision"] and j["dynamics_ok"]
             if plugin is not None:
@@ -808,7 +652,7 @@ def run_config_once(cfg: Config, name: str, datasets: List[Tuple[str, dict]]) ->
                     **extra,
                 }
             )
-            rows[-1].update(q=np.asarray(tr).tolist(), dt=m.dt)  # the plan itself, for inspect_cases.py
+            rows[-1].update(q=np.asarray(tr).tolist(), frame_time=m.frame_time)  # the plan itself, for inspect_cases.py
         print(f"  [{name}] {dataset_name}: n={len(flat)}")
     return rows
 
@@ -821,10 +665,14 @@ def summarize(runs: List[List[dict]], split: str) -> dict:
         ok = [r for r in rows if r["success"]]  # motion metrics over successes, as curobo_benchmark.py
         for row in ok:
             if "jerk_rms" not in row and "q" in row:
-                jerk = trajectory_derivatives(np.asarray(row["q"], dtype=np.float64), row["dt"])[2]
+                jerk = trajectory_derivatives(
+                    np.asarray(row["q"], dtype=np.float64), row.get("frame_time", row.get("dt"))
+                )[2]
                 row["jerk_rms"] = float(np.sqrt(np.mean(jerk**2)))
             if "velocity" not in row or "acceleration" not in row:
-                velocity, acceleration, _ = trajectory_derivatives(np.asarray(row["q"], dtype=np.float64), row["dt"])
+                velocity, acceleration, _ = trajectory_derivatives(
+                    np.asarray(row["q"], dtype=np.float64), row.get("frame_time", row.get("dt"))
+                )
                 row.update(velocity=float(np.abs(velocity).mean()), acceleration=float(np.abs(acceleration).max()))
             if "position_error" not in row:
                 row["position_error"] = row["judge"]["pos_err_mm"]
@@ -835,7 +683,7 @@ def summarize(runs: List[List[dict]], split: str) -> dict:
             "sr": len(ok) / len(rows) * 100.0,
             "sr_strict": float(np.mean([r["success_strict"] for r in rows])) * 100.0,
         }
-        for metric, _, _ in DISTRIBUTIONS:
+        for metric, _, _ in RESULTS_CSV.distributions:
             if metric == "time_native":
                 values = [
                     r["native_time"] for r in rows if r.get("native_success") and r.get("native_time") is not None
@@ -848,9 +696,9 @@ def summarize(runs: List[List[dict]], split: str) -> dict:
             statistics = (
                 [np.mean(values), np.std(values), np.median(values), *np.percentile(values, [75, 95, 98])]
                 if values
-                else [np.nan] * len(STATISTICS)
+                else [np.nan] * len(RESULTS_CSV.statistics)
             )
-            for statistic, value in zip(STATISTICS, statistics):
+            for statistic, value in zip(RESULTS_CSV.statistics, statistics):
                 key = metric if statistic == "mean" and not metric.startswith("time") else f"{metric}_{statistic}"
                 data[key] = float(value)
         return data
@@ -869,40 +717,32 @@ def summarize(runs: List[List[dict]], split: str) -> dict:
     return agg
 
 
-def update_results_csv(name: str, cfg: Config, runs: List[List[dict]], hardware: Optional[str] = None) -> dict:
-    """Write this config's per-split + overall rows to its csv under a lock; returns the overall aggregate."""
-    results_csv = (cfg.output_dir or RESULTS_DIR) / RESULTS_CSV
-    results_csv.parent.mkdir(parents=True, exist_ok=True)
-    splits = sorted({r["split"] for run in runs for r in run}) + ["overall"]
+def update_results_csv(name: str, cfg: Config, runs: List[List[dict]], saved: Optional[dict] = None) -> dict:
+    """Save this config's per-split + overall rows; returns the overall aggregate; `saved`: the runs' saved metadata."""
+    splits = [*sorted({r["split"] for run in runs for r in run}), "overall"]
     aggs = {split: summarize(runs, split) for split in splits}
-    with open(results_csv.parent / ".results.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        rows: Dict[tuple, List[str]] = {}
-        if results_csv.exists():
-            with open(results_csv) as f:
-                for row in csv.DictReader(line for line in f if not line.startswith("#")):
-                    rows[(row["config"], row["split"])] = [row.get(h, "") for h in CSV_HEADERS]
-        for split, agg in aggs.items():
-            rows[(name, split)] = [name, split, str(len(runs)), str(agg["n"])] + [
-                f"{agg[key + s]:{fmt}}" for _, key, fmt in CSV_METRICS for s in ("", "_std", "_ci95")
-            ]
-        with open(results_csv, "w", newline="") as f:
-            f.write(f"# {hardware or run_info()}\n")
-            writer = csv.writer(f, lineterminator="\n")
-            writer.writerow(CSV_HEADERS)
-            for key in sorted(rows, key=lambda k: (list(CONFIGS).index(k[0]), k[1])):
-                writer.writerow(rows[key])
-        fcntl.flock(lock, fcntl.LOCK_UN)
+    config = saved["config"] if saved else asdict(cfg)
+    keys = ["seed", "warmup_count", "sample_per_split"]
+    if CONFIGS[name].get("backend") == "curobo":
+        keys += ["curobo_trajopt_candidates", "curobo_num_timesteps"]
+    settings = {k: config.get(k, "unknown") for k in keys}
+    hardware = {}  # empty: `write_csv` stamps this machine
+    if saved:  # where the saved runs ran; older runs saved "gpu=<name>, <uuid> | cpu=... | commit=... | date=..."
+        info = saved["hardware"]
+        info = dict(part.partition("=")[::2] for part in info.split(" | ")) if isinstance(info, str) else info
+        hardware = {k: info.get(k) or "unknown" for k in ("gpu", "cpu", "commit", "date")}
+        hardware["gpu"] = hardware["gpu"].split(",")[0]
+    rows = []
+    for split, agg in aggs.items():
+        values = [name, split, len(runs), agg["n"]]
+        values += [f"{agg[key + s]:{fmt}}" for _, key, fmt in RESULTS_CSV.metrics for s in ("", "_std", "_ci95")]
+        rows.append({**dict(zip(RESULTS_CSV.headers, values)), **settings, **hardware})
+    write_csv((cfg.output_dir or RESULTS_DIR) / RESULTS_CSV.name, rows, key=["config", "split"])
     return aggs["overall"]
 
 
 def run_config(cfg: Config, name: str) -> None:
-    """Run all benchmark repetitions in-process by default, or shard them across GPUs with `--run-id`.
-
-    Sharded execution:
-    1. Run repetition k with `--run-id k` and save judged rows in outputs/.
-    2. Aggregate after all `--runs` shards exist.
-    """
+    """Run all benchmark repetitions in-process, or one per `--run-id` shard and aggregate once all shards exist."""
     if cfg.sample_per_split < 0 or cfg.runs < 1 or cfg.run_id >= cfg.runs:
         raise ValueError("Require sample_per_split >= 0, runs >= 1, and run_id < runs.")
     if cfg.sample_per_split and cfg.output_dir is None:
@@ -926,7 +766,7 @@ def run_config(cfg: Config, name: str) -> None:
         dataset_hash = hashlib.sha256(json.dumps(datasets, sort_keys=True).encode()).hexdigest()
         shard_dir.mkdir(parents=True, exist_ok=True)
         for run_id in [cfg.run_id] if cfg.run_id >= 0 else range(cfg.runs):
-            np.random.seed(cfg.seed + run_id)
+            np.random.seed(cfg.seed + run_id)  # noqa: NPY002  (third-party code draws from NumPy's global state)
             torch.manual_seed(cfg.seed + run_id)
             print(f"=== {name} (run {run_id + 1}/{cfg.runs}) ===", flush=True)
             rows = run_config_once(cfg, name, datasets)
@@ -954,7 +794,7 @@ def run_config(cfg: Config, name: str) -> None:
             raise FileNotFoundError(f"Missing saved runs: {[str(p) for p in shards if not p.exists()]}")
         print(f"{name}: shard {cfg.run_id} done ({sum(p.exists() for p in shards)}/{cfg.runs})")
         return
-    hardware = None
+    saved = None
     if cfg.aggregate_only:
         metadatas = [json.loads((shard_dir / f"{name}.run{k}.meta.json").read_text()) for k in range(cfg.runs)]
         for k, meta in enumerate(metadatas):
@@ -964,18 +804,16 @@ def run_config(cfg: Config, name: str) -> None:
                 raise ValueError("Saved runs do not match the requested seed, runs or sample_per_split.")
         if any(len({meta[key] for meta in metadatas}) != 1 for key in ("source_sha256", "dataset_sha256")):
             raise ValueError("Saved runs have different source or dataset hashes.")
-        results_csv = (cfg.output_dir or RESULTS_DIR) / RESULTS_CSV
-        header = results_csv.read_text().partition("\n")[0] if results_csv.exists() else ""
-        hardware = header[2:] if header.startswith("# ") else metadatas[0]["hardware"]
+        saved = metadatas[0]
     runs = [json.loads(p.read_text()) for p in shards]
     if any([r["case"] for r in run] != [r["case"] for r in runs[0]] for run in runs[1:]):
         raise ValueError("Saved runs contain different cases or ordering.")
-    agg = update_results_csv(name, cfg, runs, hardware)
+    agg = update_results_csv(name, cfg, runs, saved)
     if plugin is not None:
         plugin.finish(cfg)
     print(
         f"{name}: reach={agg['reach']:.2f}% sr={agg['sr']:.2f}+/-{agg['sr_std']:.2f}% strict={agg['sr_strict']:.2f}% "
-        f"time={agg['time_mean']:.4f}s -> {RESULTS_CSV}"
+        f"time={agg['time_mean']:.4f}s -> {RESULTS_CSV.name}"
     )
 
 
@@ -983,7 +821,7 @@ def main() -> None:
     cfg = tyro.cli(Config)
     if not cfg.aggregate_only:
         wp.init()
-    names = [cfg.config] if cfg.config else list(CONFIGS)
+    names = [cfg.config] if cfg.config else [n for n in CONFIGS if cfg.native_dir or "native" not in n]
     for name in names:
         assert name in CONFIGS, f"unknown config '{name}' (choose from {list(CONFIGS)})"
         run_config(cfg, name)

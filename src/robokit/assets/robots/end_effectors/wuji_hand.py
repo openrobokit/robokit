@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Dict
 
 from robokit.assets import fetch
-from robokit.utils.ee_coord_utils import HandCoordinateSpec
+from robokit.assets.robots.end_effectors import hand_axes
 
 
 _DIR = fetch(
@@ -33,8 +33,8 @@ CAPSULE_SELF_COLLISION_IGNORE_PATH_RIGHT: Path = _DIR / "robots/self_collision/w
 CAPSULE_SELF_COLLISION_IGNORE_PATH_LEFT: Path = _DIR / "robots/self_collision/wuji_hand_left/ignore.capsule.yml"
 MOUNT_LINK_NAME_RIGHT: str = "right_palm_link"
 MOUNT_LINK_NAME_LEFT: str = "left_palm_link"
-EE_COORD_SPEC_RIGHT = HandCoordinateSpec(palm_forward_axis="x", four_fingers_up_axis="z")
-EE_COORD_SPEC_LEFT = HandCoordinateSpec(palm_forward_axis="x", four_fingers_up_axis="z")
+EE_COORD_SPEC_RIGHT = hand_axes.WUJI_HAND_RIGHT
+EE_COORD_SPEC_LEFT = hand_axes.WUJI_HAND_LEFT
 MOUNT_COORD_SPEC_RIGHT = EE_COORD_SPEC_RIGHT.mount_spec
 MOUNT_COORD_SPEC_LEFT = EE_COORD_SPEC_LEFT.mount_spec
 # finger 1 is the thumb; joints 1-4 run from the palm out, and the thumb's first joint cannot reach 0

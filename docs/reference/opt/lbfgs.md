@@ -1,7 +1,7 @@
 # LBFGSOptimizer
 
 Implements batched [L-BFGS](https://en.wikipedia.org/wiki/Limited-memory_BFGS)
-on manifold-valued variables. Source: `src/robokit/opt/lbfgs_optimizer.py`.
+on manifold-valued variables. Source: `src/robokit/opt/lbfgs/optimizer.py`.
 
 ## Overview
 

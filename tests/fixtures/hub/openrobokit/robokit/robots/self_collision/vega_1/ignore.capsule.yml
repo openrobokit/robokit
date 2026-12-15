@@ -1,0 +1,123 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  B_wheel_l2:
+  - L_arm_l1  # Never
+  - L_arm_l2  # Never
+  - L_arm_l3  # Never
+  - L_wheel_l2  # Never
+  - R_arm_l1  # Never
+  - R_arm_l2  # Never
+  - R_arm_l3  # Never
+  - R_wheel_l2  # Never
+  - head_l1  # Never
+  - head_l2  # Never
+  - head_l3  # Never
+  - torso_l2  # Never
+  L_arm_l1:
+  - L_arm_l2  # Adjacent
+  - L_arm_l3  # Never
+  - R_arm_l1  # Never
+  - R_arm_l2  # Never
+  - R_arm_l3  # Never
+  - R_arm_l4  # Never
+  L_arm_l2:
+  - L_arm_l3  # Adjacent
+  - L_arm_l4  # Always
+  - R_arm_l1  # Never
+  - R_arm_l2  # Never
+  - R_arm_l3  # Never
+  L_arm_l3:
+  - L_arm_l4  # Adjacent
+  - L_arm_l6  # Never
+  - L_arm_l7  # Never
+  - L_arm_l8  # Never
+  - R_arm_l1  # Never
+  - R_arm_l2  # Never
+  L_arm_l4:
+  - L_arm_l5  # Adjacent
+  - L_arm_l6  # Always
+  - L_arm_l8  # Never
+  L_arm_l5:
+  - L_arm_l6  # Adjacent
+  - L_arm_l7  # Always
+  L_arm_l6:
+  - L_arm_l7  # Adjacent
+  - L_arm_l8  # Adjacent
+  L_arm_l7:
+  - L_arm_l8  # Adjacent
+  L_wheel_l2:
+  - R_arm_l1  # Never
+  - R_arm_l2  # Never
+  - R_arm_l3  # Never
+  - R_arm_l4  # Never
+  - head_l3  # Never
+  - torso_l1  # Never
+  - torso_l2  # Never
+  R_arm_l1:
+  - R_arm_l2  # Adjacent
+  - R_arm_l3  # Never
+  R_arm_l2:
+  - R_arm_l3  # Adjacent
+  - R_arm_l4  # Always
+  R_arm_l3:
+  - R_arm_l4  # Adjacent
+  - R_arm_l6  # Never
+  - R_arm_l7  # Never
+  - R_arm_l8  # Never
+  R_arm_l4:
+  - R_arm_l5  # Adjacent
+  - R_arm_l6  # Always
+  - R_arm_l8  # Never
+  R_arm_l5:
+  - R_arm_l6  # Adjacent
+  - R_arm_l7  # Always
+  R_arm_l6:
+  - R_arm_l7  # Adjacent
+  - R_arm_l8  # Adjacent
+  R_arm_l7:
+  - R_arm_l8  # Adjacent
+  R_wheel_l2:
+  - L_arm_l1  # Never
+  - L_arm_l2  # Never
+  - L_arm_l3  # Never
+  - L_arm_l4  # Never
+  - L_wheel_l2  # Never
+  - head_l2  # Never
+  - torso_l1  # Never
+  - torso_l2  # Never
+  base:
+  - B_wheel_l2  # Always
+  - L_wheel_l2  # Always
+  - R_wheel_l2  # Always
+  - torso_l1  # Adjacent
+  - torso_l2  # Default
+  - torso_l3  # Default
+  head_l1:
+  - L_arm_l1  # Never
+  - R_arm_l1  # Never
+  - head_l2  # Adjacent
+  - head_l3  # Always
+  head_l2:
+  - L_arm_l1  # Never
+  - R_arm_l1  # Never
+  - head_l3  # Adjacent
+  head_l3:
+  - L_arm_l1  # Never
+  - R_arm_l1  # Never
+  torso_l1:
+  - torso_l2  # Adjacent
+  - torso_l3  # Default
+  torso_l2:
+  - L_arm_l1  # Never
+  - R_arm_l1  # Never
+  - head_l1  # Never
+  - torso_l3  # Adjacent
+  torso_l3:
+  - L_arm_l1  # Adjacent
+  - L_arm_l2  # Always
+  - R_arm_l1  # Adjacent
+  - R_arm_l2  # Always
+  - head_l1  # Adjacent
+  - head_l2  # Always
+  - head_l3  # Always

@@ -1,0 +1,116 @@
+# allegro's URDF ignored pairs (allegro_hand) on SPIDER's MJCF bodies
+self_collision_ignore:
+  right_ff_base:
+  - right_ff_distal
+  - right_ff_medial
+  - right_ff_proximal
+  - right_mf_base
+  - right_mf_distal
+  - right_mf_medial
+  - right_mf_proximal
+  - right_palm
+  - right_rf_base
+  - right_rf_distal
+  - right_rf_medial
+  - right_rf_proximal
+  - right_th_base
+  - right_th_medial
+  - right_th_proximal
+  right_ff_distal:
+  - right_ff_medial
+  - right_ff_proximal
+  - right_mf_base
+  - right_palm
+  - right_rf_base
+  - right_rf_proximal
+  - right_th_base
+  - right_th_proximal
+  right_ff_medial:
+  - right_ff_proximal
+  - right_mf_base
+  - right_palm
+  - right_rf_base
+  - right_rf_proximal
+  - right_th_base
+  - right_th_proximal
+  right_ff_proximal:
+  - right_mf_base
+  - right_palm
+  - right_rf_base
+  - right_rf_distal
+  - right_rf_medial
+  - right_rf_proximal
+  - right_th_base
+  - right_th_medial
+  - right_th_proximal
+  right_mf_base:
+  - right_mf_distal
+  - right_mf_medial
+  - right_mf_proximal
+  - right_palm
+  - right_rf_base
+  - right_rf_distal
+  - right_rf_medial
+  - right_rf_proximal
+  - right_th_base
+  - right_th_distal
+  - right_th_medial
+  - right_th_proximal
+  right_mf_distal:
+  - right_mf_medial
+  - right_mf_proximal
+  - right_palm
+  - right_rf_base
+  - right_th_base
+  - right_th_proximal
+  right_mf_medial:
+  - right_mf_proximal
+  - right_palm
+  - right_rf_base
+  - right_th_base
+  - right_th_proximal
+  right_mf_proximal:
+  - right_palm
+  - right_rf_base
+  - right_th_base
+  - right_th_medial
+  - right_th_proximal
+  right_palm:
+  - right_rf_base
+  - right_rf_distal
+  - right_rf_medial
+  - right_rf_proximal
+  - right_th_base
+  - right_th_proximal
+  right_rf_base:
+  - right_rf_distal
+  - right_rf_medial
+  - right_rf_proximal
+  - right_th_base
+  - right_th_distal
+  - right_th_medial
+  - right_th_proximal
+  right_rf_distal:
+  - right_rf_medial
+  - right_rf_proximal
+  - right_th_base
+  - right_th_proximal
+  right_rf_medial:
+  - right_rf_proximal
+  - right_th_base
+  - right_th_medial
+  - right_th_proximal
+  right_rf_proximal:
+  - right_th_base
+  - right_th_distal
+  - right_th_medial
+  - right_th_proximal
+  right_th_base:
+  - right_th_distal
+  - right_th_medial
+  - right_th_proximal
+  right_th_distal:
+  - right_th_medial
+  - right_th_proximal
+  right_th_medial:
+  - right_th_proximal

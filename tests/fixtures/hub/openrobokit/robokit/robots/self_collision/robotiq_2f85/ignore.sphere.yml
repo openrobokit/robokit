@@ -1,0 +1,43 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  left_inner_finger:
+  - right_outer_finger  # Never
+  - right_outer_knuckle  # Never
+  left_inner_knuckle:
+  - left_inner_finger  # Adjacent
+  - right_outer_finger  # Never
+  - right_outer_knuckle  # Never
+  left_outer_finger:
+  - left_inner_finger  # Default
+  - left_inner_knuckle  # Never
+  - right_inner_finger  # Never
+  - right_inner_knuckle  # Never
+  - right_outer_finger  # Never
+  - right_outer_knuckle  # Never
+  left_outer_knuckle:
+  - left_inner_finger  # Never
+  - left_inner_knuckle  # Default
+  - left_outer_finger  # Adjacent
+  - right_inner_finger  # Never
+  - right_inner_knuckle  # Never
+  - right_outer_finger  # Never
+  - right_outer_knuckle  # Never
+  right_inner_finger:
+  - right_outer_finger  # Default
+  - right_outer_knuckle  # Never
+  right_inner_knuckle:
+  - right_inner_finger  # Adjacent
+  - right_outer_finger  # Never
+  - right_outer_knuckle  # Default
+  right_outer_knuckle:
+  - right_outer_finger  # Adjacent
+  robotiq_85_base_link:
+  - left_inner_finger  # Never
+  - left_inner_knuckle  # Adjacent
+  - left_outer_finger  # Adjacent
+  - left_outer_knuckle  # Adjacent
+  - right_inner_finger  # Never
+  - right_inner_knuckle  # Adjacent
+  - right_outer_finger  # Adjacent
+  - right_outer_knuckle  # Adjacent

@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Dict
 
-from robokit.assets import fetch
+from robokit.assets import fetch, with_links
 from robokit.utils.ee_coord_utils import MountCoordinateSpec
 
 
@@ -15,6 +15,10 @@ _DIR = fetch(
     ]
 )
 URDF_PATH: Path = _DIR / "robots/robot_description/humanoids/tienkung_lite/tienkung_lite.urdf"
+URDF_HANDS_PATH: Path = with_links(
+    URDF_PATH,
+    {"left_hand_link": ("elbow_l_link", (0.0, 0.0, -0.3174)), "right_hand_link": ("elbow_r_link", (0.0, 0.0, -0.3174))},
+)  # its forearms' ends
 COLLISION_SPHERE_FULL_BODY_PATH: Path = _DIR / "robots/collision_spheres/tienkung_lite/full_body.yaml"
 CAPSULE_SELF_COLLISION_IGNORE_PATH: Path = _DIR / "robots/self_collision/tienkung_lite/ignore.capsule.yml"
 SPHERE_SELF_COLLISION_IGNORE_PATH: Path = _DIR / "robots/self_collision/tienkung_lite/ignore.sphere.yml"

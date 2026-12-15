@@ -1,0 +1,16 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  base_link_inertia:
+  - shoulder_link  # Adjacent
+  forearm_link:
+  - wrist_1_link  # Adjacent
+  shoulder_link:
+  - upper_arm_link  # Adjacent
+  upper_arm_link:
+  - forearm_link  # Adjacent
+  wrist_1_link:
+  - wrist_2_link  # Adjacent
+  - wrist_3_link  # Never
+  wrist_2_link:
+  - wrist_3_link  # Adjacent

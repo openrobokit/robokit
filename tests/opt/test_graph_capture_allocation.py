@@ -1,9 +1,4 @@
-"""Guard against MotionPlanner CUDA-graph memory leaks (#246) and frees during capture.
-
-Regressions:
-- Rebuilds must release graph memory, which torch/warp allocators do not track.
-- GC during capture must not free a dropped planner's SDF volumes and invalidate that capture.
-"""
+"""Check that `SegmentMotionPlanner` rebuilds free CUDA graph memory and that garbage collection never breaks it."""
 
 import ctypes
 import gc
@@ -16,9 +11,9 @@ import pytest
 import trimesh
 import warp as wp
 
-from robokit.geom import BoxGeom, MeshGeom, WarpScene
-from robokit.helpers.motion_plan import MotionPlanner, presets
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.geom import WarpScene
+from robokit.helpers.motion_plan import PlanState, SegmentMotionPlanner, presets
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.utils.warp_utils import wp_vec7
 
@@ -30,8 +25,9 @@ _WARP_VERSION = tuple(int(x) for x in wp.__version__.split(".")[:2])
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(_WARP_VERSION < (1, 9), reason="warp < 1.9 cannot capture the MotionPlanner solve at all")
+@pytest.mark.skipif(_WARP_VERSION < (1, 9), reason="warp < 1.9 cannot capture the SegmentMotionPlanner solve at all")
 class TestMotionPlannerGraphMemory:
+    @pytest.mark.regression("#247")
     def test_repeated_construction_does_not_grow_graph_memory(self, panda_robot_with_collision):
         if not wp.get_cuda_device_count():
             pytest.skip("CUDA device required")  # CI runners are CPU-only
@@ -51,15 +47,9 @@ class TestMotionPlannerGraphMemory:
         samples = []
         for _ in range(4):
             # Create a fresh planner per changed scene to reproduce the caller pattern that leaked.
-            scene = WarpScene(1, device).add(
-                MeshGeom(
-                    [box],
-                    np.array([0, 1], dtype=np.int32),
-                    poses=wp.from_numpy(pose, dtype=wp.mat44, device=device),
-                )
-            )
-            planner = MotionPlanner(
-                presets.offline_joint_lbfgs,
+            scene = WarpScene(1, device).add("mesh", [box], poses=wp.from_numpy(pose, dtype=wp.mat44, device=device))
+            planner = SegmentMotionPlanner(
+                presets.joint_lbfgs,
                 robot,
                 "panda_hand",
                 scene=scene,
@@ -67,7 +57,7 @@ class TestMotionPlannerGraphMemory:
             )
             start_q = (mid + rng.uniform(-1, 1, (batch, mid.shape[0])) * span).astype(np.float32)
             target_q = (mid + rng.uniform(-1, 1, (batch, mid.shape[0])) * span).astype(np.float32)
-            planner.solve_offline_numpy([start_q, target_q])  # launches the graph
+            planner.solve_numpy(start_q, target_q=target_q)  # launches the graph
             wp.synchronize_device(device)
             value = ctypes.c_size_t(0)
             attr = _CU_GRAPH_MEM_ATTR_USED_MEM_CURRENT
@@ -79,7 +69,7 @@ class TestMotionPlannerGraphMemory:
 
     @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
     @pytest.mark.parametrize("reuse_scene", [False, True])
-    @pytest.mark.parametrize("preset_name", ["offline_pose_lbfgs", "online_pose_lbfgs", "online_pose_mppi"])
+    @pytest.mark.parametrize("preset_name", ["pose_lbfgs", "pose_lbfgs_fast", "pose_mppi"])
     def test_reused_scene_releases_discarded_planners(
         self, panda_robot_with_collision, device: str, reuse_scene: bool, preset_name: str
     ):
@@ -116,12 +106,10 @@ class TestMotionPlannerGraphMemory:
         graph_bytes = []
         for cycle in range(4):
             if not reuse_scene or cycle == 0:
-                scene = WarpScene(1, device).add(BoxGeom(np.full((1, 3), 0.01, np.float32), np.array([0, 1], np.int32)))
-            planner = MotionPlanner(config, robot, "panda_hand", scene=scene, device=device)
-            if preset_name.startswith("offline"):
-                planner.solve_offline([start.q, target])
-            else:
-                planner.solve_online(start, T_world_target=target)
+                scene = WarpScene(1, device).add("box", np.full((1, 3), 0.01))
+            planner = SegmentMotionPlanner(config, robot, "panda_hand", scene=scene, device=device)
+            state = None if preset_name == "pose_lbfgs" else PlanState()  # the fast presets plan warm-started
+            planner.solve(start.q, T_world_target=target, state=state)
             wp.synchronize_device(device)
             refs = [
                 weakref.ref(planner),
@@ -168,9 +156,12 @@ class TestMotionPlannerGraphMemory:
             return out
 
         for i in range(2):  # rebuilding drops the first planner and its SDF scene before the second one captures
-            scene = WarpScene(1, device).add(MeshGeom([box], np.array([0, 1], dtype=np.int32), enable_sdf=True))
-            planner = MotionPlanner(presets.offline_joint_lbfgs, robot, "panda_hand", scene=scene, device=str(device))
+            scene = WarpScene(1, device).add("mesh", [box], enable_sdf=True)
+            config = replace(presets.joint_lbfgs, goal_ik=replace(presets.joint_lbfgs.goal_ik, fused=False))
+            planner = SegmentMotionPlanner(
+                config, robot, "panda_hand", scene=scene, device=str(device)
+            )  # (an SDF mesh)
             if i == 1:
                 monkeypatch.setattr(wp.ScopedCapture, "__enter__", enter_then_collect)
-            planner.solve_offline_numpy([start_q, target_q])
+            planner.solve_numpy(start_q, target_q=target_q)
             wp.synchronize_device(device)

@@ -1,0 +1,34 @@
+<mujoco model="flexible">
+  <compiler angle="radian"/>
+
+  <worldbody>
+    <body name="gripper" pos="0.0007004 -2.45649e-07 0.0021481" quat="2e-06 0 2e-06 -1">
+      <inertial pos="0 0 0" mass="0.455645" diaginertia="0.0003 0.0003 0.0002"/>
+      <geom size="0.01 0.01 0.01" quat="0 0.707107 0.707107 0" type="box" contype="0" conaffinity="0" rgba="0.74902 0.74902 0.74902 1"/>
+      <site name="tcp_site" quat="0 1 0 0" rgba="1 0 0 1"/>
+      <site name="grasp_site" pos="0 0 -0.1" quat="0 1 0 0" rgba="0 1 0 1"/>
+      <body name="linear_module" pos="-0.02615 0.04395 -0.0547" quat="0.707107 -0.707107 0 0">
+        <inertial pos="0.0206066 0.0299426 -0.0504181" quat="0.764844 0.232608 -0.418301 0.431197" mass="0.120713" diaginertia="9.73585e-05 9.07567e-05 4.0415e-05"/>
+        <joint name="joint7" type="slide" range="0 0.048" actuatorfrcrange="-10 10" axis="0 0 -1"/>
+        <geom size="0.01 0.01 0.01" pos="0.00406876 0.0123 -0.0209218" quat="0.499998 -0.5 -0.5 -0.500002" type="box" rgba="0.87451 0.447059 0.317647 1"/>
+        <geom size="0.01 0.01 0.01" pos="0.006 0.00575867 -0.0451883" quat="0.499998 -0.5 -0.5 -0.500002" type="box" rgba="0.980392 0.796078 0.262745 1"/>
+      </body>
+      <body name="linear_module_2" pos="0.02615 -0.04395 -0.0547" quat="0 0 0.707107 -0.707107">
+        <inertial pos="0.0206066 0.0299426 -0.0504181" quat="0.764844 0.232608 -0.418301 0.431197" mass="0.120713" diaginertia="9.73585e-05 9.07567e-05 4.0415e-05"/>
+        <joint name="joint8" type="slide" range="0 0.048" actuatorfrcrange="-10 10" axis="0 0 -1"/>
+        <geom size="0.01 0.01 0.01" pos="0.006 0.00575867 -0.0451883" quat="0.499998 -0.5 -0.5 -0.500002" type="box" rgba="0.980392 0.796078 0.262745 1"/>
+        <geom size="0.01 0.01 0.01" pos="0.00406876 0.0123 -0.0209218" quat="0.499998 -0.5 -0.5 -0.500002" type="box" rgba="0.87451 0.447059 0.317647 1"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude body1="gripper" body2="linear_module"/>
+    <exclude body1="gripper" body2="linear_module_2"/>
+    <exclude body1="linear_module" body2="linear_module_2"/>
+  </contact>
+
+  <equality>
+    <joint joint1="joint7" joint2="joint8"/>
+  </equality>
+</mujoco>

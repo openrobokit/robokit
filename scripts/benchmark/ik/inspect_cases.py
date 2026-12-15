@@ -10,12 +10,9 @@
 # robokit = { path = "../../..", editable = true }
 # torch = { index = "pytorch-cu126" }
 # ///
-"""Inspect saved IK results, failures first, without solving.
+"""Show saved IK solutions from RoboKit, cuRobo and PyRoKi beside their targets, failures first, without solving again.
 
-Displays:
-- Target: sampled joint configuration (uncolored) and its FK target frame.
-- Solutions: saved joints and errors, with RoboKit blue, cuRobo orange, and PyRoKi purple.
-
+Usage:
     uv run scripts/benchmark/ik/inspect_cases.py --batch-size 10
 """
 
@@ -31,6 +28,7 @@ from viser.extras import ViserUrdf
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
+from robokit.assets import RUNS_DIR
 from scripts.benchmark.ik.helper import IKBenchmarkHelper, load_panda_urdf_fixed
 from scripts.benchmark.ik.robokit_ik import RoboKitWarpIKBenchmarkHelper
 
@@ -43,9 +41,7 @@ COLORS = {
 
 
 def main(batch_size: int = 10) -> None:
-    solved = {
-        p.name.split(".")[0]: np.load(p) for p in (Path(__file__).parent / "outputs").glob(f"*.batch{batch_size}.npz")
-    }
+    solved = {p.name.split(".")[0]: np.load(p) for p in (RUNS_DIR / "benchmark/ik").glob(f"*.batch{batch_size}.npz")}
     num_runs = next(iter(solved.values()))["q"].shape[0] if solved else 5  # 5: run_benchmark.py's default
     helper = RoboKitWarpIKBenchmarkHelper(batch_size=batch_size)
     problems = []

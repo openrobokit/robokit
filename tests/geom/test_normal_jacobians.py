@@ -6,7 +6,7 @@ import torch
 import trimesh
 import warp as wp
 
-from robokit.geom import BoxGeom, CapsuleGeom, MeshGeom, PlaneGeom, SphereGeom, VolumeGeom, WarpScene
+from robokit.geom import WarpScene
 from robokit.geom.sdf_volume import SdfVolume
 
 
@@ -36,28 +36,28 @@ class TestNormalJacobians:
         transform[:3, :3] = rotation
         transform[:3, 3] = [0.3, -0.2, 0.1]
         scale = 1.7
-        kwargs = dict(
-            scene_offsets=np.array([0, 1], np.int32),
-            poses=wp.from_numpy(transform[None], dtype=wp.mat44, device=device),
-            scales=wp.array([scale], dtype=wp.float32, device=device),
-        )
         if kind == "sphere":
-            geom = SphereGeom(np.array([0.3], np.float32), **kwargs)
+            size = [0.3]
             point = np.array([0.4, 0.5, 0.6])
             vector, active = point, np.eye(3)
         elif kind == "box":
-            geom = BoxGeom(np.array([[0.2, 0.3, 0.4]], np.float32), **kwargs)
+            size = [[0.2, 0.3, 0.4]]
             point = np.array([0.5, 0.6, 0.1])
             vector, active = np.array([0.3, 0.3, 0.0]), np.diag([1.0, 1.0, 0.0])
         elif kind == "capsule":
-            geom = CapsuleGeom(np.array([0.2], np.float32), np.array([0.4], np.float32), **kwargs)
+            size = [[0.2, 0.4]]
             point = np.array([0.5, 0.6, 0.1])
             vector, active = np.array([0.5, 0.6, 0.0]), np.diag([1.0, 1.0, 0.0])
         else:
-            geom = PlaneGeom(**kwargs)
+            size = None
             point = np.array([0.5, 0.6, 0.1])
             vector, active = np.array([0.0, 0.0, 1.0]), np.zeros((3, 3))
-        scene = WarpScene(1, device).add(geom)
+        scene = WarpScene(1, device).add(
+            kind,
+            size,
+            poses=wp.from_numpy(transform[None], dtype=wp.mat44, device=device),
+            scales=wp.array([scale], dtype=wp.float32, device=device),
+        )
         points = (rotation @ (scale * point) + transform[:3, 3])[None]
         normal = vector / np.linalg.norm(vector)
         expected = (
@@ -67,13 +67,6 @@ class TestNormalJacobians:
         torch.testing.assert_close(
             torch.tensor(jacobian[0]), torch.tensor(expected, dtype=torch.float32), atol=2e-6, rtol=2e-6
         )
-        standalone_jacobian = wp.empty(1, dtype=wp.mat33, device=device)
-        geom.query_sdf(
-            wp.from_numpy(points.astype(np.float32), dtype=wp.vec3, device=device),
-            scene_indices=wp.zeros(1, dtype=wp.int32, device=device),
-            out_normal_jacobians=standalone_jacobian,
-        )
-        torch.testing.assert_close(torch.tensor(standalone_jacobian.numpy()), torch.tensor(jacobian))
         # Validate query derivatives independently of the closed-form reference, away from branch switches.
         numerical = np.zeros((3, 3), np.float32)
         for axis in range(3):
@@ -85,8 +78,7 @@ class TestNormalJacobians:
         torch.testing.assert_close(torch.tensor(jacobian[0]), torch.tensor(numerical), atol=8e-5, rtol=8e-4)
 
     def test_mesh_and_closest_geometry_switch(self, device: str) -> None:
-        scene = WarpScene(1, device).add(SphereGeom(np.array([0.3]), np.array([0, 1], np.int32)))
-        scene.add(MeshGeom([trimesh.creation.box((1, 1, 1))], np.array([0, 1], np.int32)))
+        scene = WarpScene(1, device).add("sphere", [0.3]).add("mesh", [trimesh.creation.box((1, 1, 1))])
         _, jacobian = self._query(scene, np.array([[0.1, 0.0, 0.0], [0.49, 0.2, 0.3], [0.5, 0.5, 0.5]]))
         # Box has the minimum signed distance at all three points, even though sphere ran first.
         torch.testing.assert_close(torch.tensor(jacobian), torch.zeros((3, 3, 3)))
@@ -99,7 +91,7 @@ class TestNormalJacobians:
         jacobian.fill_(wp.mat33(7.0))
         scene.query_sdf(points, scene_indices=indices, out_normal_jacobians=jacobian)
         torch.testing.assert_close(torch.tensor(jacobian.numpy()), torch.zeros((1, 3, 3)))
-        scene.add(SphereGeom(np.array([0.3]), np.array([0, 1], np.int32)))
+        scene.add("sphere", [0.3])
         jacobian.fill_(wp.mat33(7.0))
         scene.query_sdf(points, scene_indices=indices, query_mask=indices, out_normal_jacobians=jacobian)
         torch.testing.assert_close(torch.tensor(jacobian.numpy()), torch.zeros((1, 3, 3)))
@@ -107,9 +99,8 @@ class TestNormalJacobians:
             scene.query_sdf(points, scene_indices=indices, distance_only=True, out_normal_jacobians=jacobian)
 
     @pytest.mark.parametrize("transformed", [False, True])
-    def test_voxel_trilinear_derivative_and_outside_aabb(self, device: str, transformed: bool) -> None:
-        if device == "cpu":
-            pytest.skip("NanoVDB requires CUDA")
+    def test_voxel_trilinear_derivative_and_outside_aabb(self, volume_device: str, transformed: bool) -> None:
+        device = volume_device
         x, y, z = np.indices((8, 8, 8), dtype=np.float32)
         values = x + 2 * y + 3 * z + 0.1 * x * y + 0.2 * x * z + 0.3 * y * z + 0.05 * x * y * z
         spacing = 0.04
@@ -126,11 +117,11 @@ class TestNormalJacobians:
             scale = 1.6
             transform = np.eye(4, dtype=np.float32)
             transform[:3, :3], transform[:3, 3] = rotation, translation
-            kwargs = dict(
-                poses=wp.from_numpy(transform[None], dtype=wp.mat44, device=device),
-                scales=wp.array([scale], dtype=wp.float32, device=device),
-            )
-        scene = WarpScene(1, device).add(VolumeGeom([sdf], np.array([0, 1], np.int32), **kwargs))
+            kwargs = {
+                "poses": wp.from_numpy(transform[None], dtype=wp.mat44, device=device),
+                "scales": wp.array([scale], dtype=wp.float32, device=device),
+            }
+        scene = WarpScene(1, device).add("volume", [sdf], **kwargs)
         index = np.array([2.2, 3.3, 1.4])
         x, y, z = index
         gradient = np.array(
@@ -167,18 +158,13 @@ class TestNormalJacobians:
             torch.tensor(jacobian[0]), torch.tensor(expected, dtype=torch.float32), atol=2e-6, rtol=2e-6
         )
 
-    def test_hybrid_selects_voxel_or_frozen_mesh_derivative(self, device: str) -> None:
-        if device == "cpu":
-            pytest.skip("NanoVDB requires CUDA")
-        mesh = MeshGeom(
-            [trimesh.creation.icosphere(subdivisions=2, radius=0.08)],
-            np.array([0, 1], np.int32),
-            enable_sdf=True,
-            sdf_voxel_size=0.01,
-            sdf_padding=0.08,
-        )
-        hybrid = WarpScene(1, device).add(mesh)
-        voxel = WarpScene(1, device).add(VolumeGeom(list(mesh.volumes), np.array([0, 1], np.int32)))
+    @pytest.mark.usefixtures("sdf_cache")
+    def test_hybrid_selects_voxel_or_frozen_mesh_derivative(self, volume_device: str) -> None:
+        device = volume_device
+        sphere = trimesh.creation.icosphere(subdivisions=2, radius=0.08)
+        hybrid = WarpScene(1, device).add("mesh", [sphere], enable_sdf=True, sdf_voxel_size=0.01, sdf_padding=0.08)
+        baked = SdfVolume.from_mesh(sphere, 0.01, padding=0.08, device=device, cache=True)  # the mesh's baked SDF
+        voxel = WarpScene(1, device).add("volume", [baked])
         points = np.array([[0.083, 0.003, 0.001], [0.141, 0.123, 0.054]])
         _, jacobian = self._query(hybrid, points)
         _, voxel_jacobian = self._query(voxel, points)
@@ -189,15 +175,15 @@ class TestNormalJacobians:
     def test_normal_jacobians_replay_in_cuda_graph(self, device: str) -> None:
         if device == "cpu":
             pytest.skip("CUDA graph required")
-        scene = WarpScene(1, device).add(SphereGeom(np.array([0.3]), np.array([0, 1], np.int32)))
+        scene = WarpScene(1, device).add("sphere", [0.3])
         points = wp.array([[1, 0, 0]], dtype=wp.vec3, device=device)
-        kwargs = dict(
-            scene_indices=wp.zeros(1, dtype=wp.int32, device=device),
-            out_signed_dists=wp.empty(1, dtype=wp.float32, device=device),
-            out_normals=wp.empty(1, dtype=wp.vec3, device=device),
-            out_closest_points=wp.empty(1, dtype=wp.vec3, device=device),
-            out_normal_jacobians=wp.empty(1, dtype=wp.mat33, device=device),
-        )
+        kwargs = {
+            "scene_indices": wp.zeros(1, dtype=wp.int32, device=device),
+            "out_signed_dists": wp.empty(1, dtype=wp.float32, device=device),
+            "out_normals": wp.empty(1, dtype=wp.vec3, device=device),
+            "out_closest_points": wp.empty(1, dtype=wp.vec3, device=device),
+            "out_normal_jacobians": wp.empty(1, dtype=wp.mat33, device=device),
+        }
         scene.query_sdf(points, **kwargs)
         with wp.ScopedCapture(device=device) as capture:
             scene.query_sdf(points, **kwargs)

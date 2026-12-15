@@ -1,0 +1,88 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  index_L1:
+  - index_L2  # Adjacent
+  - middle_L1  # Always
+  - pinky_L1  # Never
+  - pinky_L2  # Never
+  - ring_L1  # Never
+  - ring_L2  # Never
+  index_L2:
+  - middle_L2  # Default
+  - pinky_L1  # Never
+  - pinky_L2  # Never
+  - ring_L1  # Never
+  - ring_L2  # Never
+  link1:
+  - link2  # Adjacent
+  - link3  # Never
+  - link4  # Never
+  link2:
+  - link3  # Adjacent
+  link3:
+  - link4  # Adjacent
+  - link5  # Never
+  - link6  # Never
+  - middle_L1  # Never
+  - pinky_L1  # Never
+  - ring_L1  # Never
+  - thumb_L1  # Never
+  - thumb_L2  # Never
+  - thumb_base  # Never
+  link4:
+  - link5  # Adjacent
+  - link6  # Never
+  - thumb_L1  # Never
+  link5:
+  - index_L1  # Never
+  - link6  # Adjacent
+  - middle_L1  # Never
+  - middle_L2  # Never
+  - pinky_L1  # Never
+  - ring_L1  # Never
+  - ring_L2  # Never
+  link6:
+  - index_L1  # Never
+  - index_L2  # Never
+  - middle_L1  # Never
+  - middle_L2  # Never
+  - pinky_L1  # Never
+  - pinky_L2  # Never
+  - ring_L1  # Never
+  - ring_L2  # Never
+  - thumb_L1  # Never
+  - thumb_L2  # Never
+  - thumb_base  # Adjacent
+  middle_L1:
+  - middle_L2  # Adjacent
+  - pinky_L1  # Never
+  - pinky_L2  # Never
+  - ring_L1  # Always
+  middle_L2:
+  - pinky_L1  # Never
+  - pinky_L2  # Never
+  - ring_L2  # Default
+  pinky_L1:
+  - pinky_L2  # Adjacent
+  ring_L1:
+  - pinky_L1  # Default
+  - ring_L2  # Adjacent
+  ring_L2:
+  - pinky_L2  # Default
+  thumb_L1:
+  - index_L1  # Never
+  - index_L2  # Never
+  - middle_L1  # Never
+  - middle_L2  # Never
+  - pinky_L1  # Never
+  - pinky_L2  # Never
+  - ring_L1  # Never
+  - ring_L2  # Never
+  - thumb_L2  # Adjacent
+  thumb_base:
+  - index_L1  # Adjacent
+  - middle_L1  # Adjacent
+  - pinky_L1  # Adjacent
+  - ring_L1  # Adjacent
+  - thumb_L1  # Adjacent

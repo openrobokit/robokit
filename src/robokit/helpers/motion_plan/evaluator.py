@@ -20,9 +20,9 @@ ArrayT = TypeVar("ArrayT")
 class MotionPlanMetrics(Generic[ArrayT]):
     """Endpoint metrics with omitted outputs allocated and inapplicable fields set to None.
 
-    Metric definitions:
-    - ``q_error``: Euclidean norm in native joint coordinates, mixing units for robots with prismatic joints.
-    - Success: endpoint reach and interior-frame world penetration only.
+    Attributes:
+        success: Endpoint reach and interior-frame world penetration only.
+        q_error: Euclidean norm in native joint coordinates, mixing units for prismatic joints.
     """
 
     success: Optional[ArrayT]
@@ -110,7 +110,7 @@ def _compute_penetration_kernel(
     penetration_mm: wp.array2d(dtype=wp.float32),
 ):
     """Deepest sphere-into-scene overlap per frame; base-link spheres never move, so skip them."""
-    batch, frame = wp.tid()  # pyright: ignore
+    batch, frame = wp.tid()  # pyright: ignore[reportAssignmentType, reportGeneralTypeIssues]
     worst = float(0.0)
     for sphere in range(radii.shape[0]):
         if has_floating_base != 0 or link_indices[sphere] > 0:
@@ -146,7 +146,7 @@ class MotionPlanEvaluator:
         self.scene = scene
         self.device = wp.get_device(device)
         self._batch_size: Optional[int] = None
-        self._sphere_buffers: Optional[Tuple[wp.array, wp.array, wp.array, wp.array]] = None
+        self._sphere_buffers: Optional[Tuple[wp.array, wp.array]] = None
 
     def warmup(self, batch_size: int):
         """Allocate batch-shaped evaluation buffers once."""
@@ -163,17 +163,8 @@ class MotionPlanEvaluator:
             self._sphere_buffers = (
                 wp.empty(count, dtype=wp.float32, device=self.device),
                 wp.zeros(count, dtype=wp.int32, device=self.device),
-                wp.from_numpy(
-                    self.robot.spec.local_collision_sphere_radii.astype(np.float32),
-                    dtype=wp.float32,
-                    device=self.device,
-                ),
-                wp.from_numpy(
-                    self.robot.spec.collision_spheres_link_indices.astype(np.int32),
-                    dtype=wp.int32,
-                    device=self.device,
-                ),
             )
+            self.robot.spec.get_tensors(str(self.device))  # (its live sphere tensors, built outside any capture)
 
     def compute_metrics(
         self,
@@ -188,16 +179,10 @@ class MotionPlanEvaluator:
         penetration_threshold_mm: float = 5.0,
         out: Optional[MotionPlanMetrics[wp.array]] = None,
     ) -> MotionPlanMetrics[wp.array]:
-        """Evaluate trajectories independently of cost weights, refreshing state FK and filling ``out`` or new buffers.
+        """Score trajectories independently of cost weights, checking collisions on interior frames only.
 
-        Goal-dependent outputs:
-        - Pose goal: position/orientation errors.
-        - Joint goal: ``q_error``.
-        - No goal: penetration only, with success=None.
-
-        Collision-check scope:
-        - Check interior frames only, excluding start and goal.
-        - Check collision success only, without certifying other task constraints.
+        Returns:
+            `out` or new buffers: pose errors for a pose goal, `q_error` for a joint goal, else only penetration.
         """
         if T_world_target is not None and target_q is not None:
             raise ValueError("Provide at most one of T_world_target or target_q.")
@@ -276,9 +261,10 @@ class MotionPlanEvaluator:
         state.invalidate()
         self.robot.forward_kinematics(state)
         if self.scene is not None and self._sphere_buffers is not None:
-            signed_dists, query_scene_indices, radii, link_indices = self._sphere_buffers
+            signed_dists, query_scene_indices = self._sphere_buffers
+            spheres = self.robot.spec.get_tensors(str(self.device))  # (`set_collision_spheres` moves them in place)
             self.robot.transform_collision_spheres(state)
-            num_spheres = radii.shape[0]
+            num_spheres = spheres.collision_sphere_radii.shape[0]
             centers = state.collision_sphere_centers_world.reshape((batch_size * self.num_frames * num_spheres,))
             if scene_indices is None:
                 query_scene_indices.zero_()
@@ -297,8 +283,8 @@ class MotionPlanEvaluator:
                 dim=(batch_size, self.num_frames),
                 inputs=[
                     signed_dists.reshape((batch_size, self.num_frames, num_spheres)),
-                    radii,
-                    link_indices,
+                    spheres.collision_sphere_radii,
+                    spheres.collision_spheres_link_indices,
                     int(state.has_floating_base),
                     metrics.penetration_mm,
                 ],

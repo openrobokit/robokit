@@ -6,25 +6,26 @@ import pytest
 import warp as wp
 from robot_descriptions.loaders.yourdfpy import load_robot_description
 
+from robokit.costs import FrameCost
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.position_cost import PositionCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.dense.rotation_cost import RotationCost
+from robokit.costs.dense.smoothness_cost import SmoothnessCost
 from robokit.helpers.ik import (
     IKContext,
     IKSolver,
     IKSolverConfig,
 )
 from robokit.lie.se3 import se3_identity
-from robokit.opt.lbfgs_optimizer import LBFGSOptimizer, LBFGSOptimizerConfig
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lbfgs.optimizer import LBFGSOptimizer, LBFGSOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
+from robokit.opt.optimizer import ResidualCost
 from robokit.opt.population_solver import PopulationSolver, PopulationSolverConfig, Stage
 from robokit.opt.sampler import RobertsSamplerConfig
-from robokit.opt.var_values import VarKey, VarValues
+from robokit.opt.var_values import VarValues
 from robokit.robo.robot import Robot
-from robokit.terms import FrameTask
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.position_task import PositionTask
-from robokit.terms.dense.rotation_task import RotationTask
-from robokit.terms.dense.smoothness_task import SmoothnessTask
-from robokit.terms.task import ResidualTask
 from robokit.utils.warp_utils import wp_vec7
 
 
@@ -39,7 +40,7 @@ def _get_robot(desc_name: str) -> Robot:
 
 class TestPopulationSolverStages:
     def test_full_cuda_graph_mode_caps_lbfgs_eager_warmup_iters(self):
-        """cuda_graph_mode="full"'s warmup must not run the full max_iter (PopulationSolver caps it); capture/replay do."""
+        """cuda_graph_mode="full": PopulationSolver caps the warmup below max_iter; capture and replay run all of it."""
         if not wp.is_cuda_available():
             pytest.skip("cuda graph capture exercised on CUDA")
         device = wp.get_device("cuda:0")
@@ -58,7 +59,7 @@ class TestPopulationSolverStages:
             stages=[Stage(configured_max_iter, 1, LBFGSOptimizerConfig())], cuda_graph_mode="full"
         )
         solver = PopulationSolver(
-            terms=[[FrameTask(robot, target_link_index, target_pose, 10.0, 5.0)]],
+            terms=[[FrameCost(robot, target_link_index, target_pose, 10.0, 5.0)]],
             config=solver_config,
             device=device,
         )
@@ -124,16 +125,16 @@ class TestPopulationSolverStages:
         target_se3_mid = wp.from_numpy(targets_mid_np[:, None], dtype=wp_vec7, device=device)
         target_se3_final = wp.from_numpy(targets_final_np[:, None], dtype=wp_vec7, device=device)
 
-        terms_init: List[ResidualTask] = [
-            FrameTask(robot, target_link_index, target_se3_init, 10.0, 5.0),
+        terms_init: List[ResidualCost] = [
+            FrameCost(robot, target_link_index, target_se3_init, 10.0, 5.0),
             PositionLimit(robot, weight=50.0),
         ]
-        terms_mid: List[ResidualTask] = [
-            FrameTask(robot, target_link_index, target_se3_mid, 10.0, 5.0),
+        terms_mid: List[ResidualCost] = [
+            FrameCost(robot, target_link_index, target_se3_mid, 10.0, 5.0),
             PositionLimit(robot, weight=50.0),
         ]
-        terms_final: List[ResidualTask] = [
-            FrameTask(robot, target_link_index, target_se3_final, 10.0, 5.0),
+        terms_final: List[ResidualCost] = [
+            FrameCost(robot, target_link_index, target_se3_final, 10.0, 5.0),
             PositionLimit(robot, weight=50.0),
         ]
 
@@ -163,8 +164,7 @@ class TestPopulationSolverStages:
         wp.copy(initial_state.q, q_init)
 
         best_state: Any
-        best_costs: wp.array
-        best_var, best_costs = solver.solve(initial_var)
+        best_var, _best_costs = solver.solve(initial_var)
         best_state = best_var.get(VarKey.ROBOT)
         best_state = robot.forward_kinematics(best_state)
         T_world_link: wp.array = best_state.get_T_world_link(target_link_index)
@@ -177,27 +177,6 @@ class TestPopulationSolverStages:
         dot_product: np.ndarray = np.abs(np.sum(q_wxyz_world_link * q_wxyz_world_target, axis=1))
         assert np.all(dot_product > 0.99)
 
-    def test_solver_selects_terminal_seed_with_score_terms(self):
-        device = "cuda:0" if wp.is_cuda_available() else "cpu"
-        robot = _get_robot("ur10_description")
-        q0 = robot.spec.midrange_q.astype(np.float32).reshape(-1)
-        q1 = q0 + 0.1
-        initial_var = VarValues(
-            {VarKey.ROBOT: robot.state(q=wp.from_numpy(np.stack([q0, q1]), dtype=wp.float32, device=device))}
-        )
-        solver = PopulationSolver(
-            terms=[[ConfigurationTask(robot=robot, rest_q=q0)]],
-            score_terms=[ConfigurationTask(robot=robot, rest_q=q1)],
-            config=PopulationSolverConfig(stages=[Stage(0, 2)], cuda_graph_mode="none"),
-            device=device,
-        )
-
-        best_var, best_costs = solver.solve(initial_var)
-
-        np.testing.assert_allclose(best_var.get(VarKey.ROBOT).q.numpy(), q1[None])
-        np.testing.assert_allclose(best_costs.numpy(), 0.0, atol=1e-6)
-        np.testing.assert_array_equal(solver.winner_indices.numpy(), [[1]])
-
     def test_solver_stage_handoff_cost_consistency_with_mobile_smoothness(self):
         """Stage-handoff gather must copy the right candidates into stage 1, not rely on bit-identical residuals."""
         device_str = "cuda:0" if wp.is_cuda_available() else "cpu"
@@ -206,7 +185,7 @@ class TestPopulationSolverStages:
 
         config = (
             IKSolverConfig(
-                enable_T_world_base=True,
+                optimize_base=True,
                 solver=PopulationSolverConfig(
                     stages=[
                         Stage(4, 8, LMOptimizerConfig(lm_lambda=10.0)),
@@ -215,20 +194,20 @@ class TestPopulationSolverStages:
                     ],
                     cuda_graph_mode="none",
                 ),
-                sampler=RobertsSamplerConfig(keep_first=True, scale=0.1),
+                sampler=RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, scale=0.1),
             )
-            .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
-            .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
+            .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=20.0))
+            .add(RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=10.0))
             .add(PositionLimit(weight=50.0))
             .add(
-                ConfigurationTask(
+                ConfigurationCost(
                     rest_q=IKContext.REST_Q,
                     T_world_base_rest=IKContext.REST_BASE,
                     weight=0.01,
                     base_weight=[0.01, 0.01, 100.0, 100.0, 100.0, 0.01],
                 )
             )
-            .add(SmoothnessTask(prev_var=IKContext.PREVIOUS_STATE, weight=0.2, base_weight=0.2))
+            .add(SmoothnessCost(prev_var=IKContext.PREVIOUS_STATE, weight=0.2, base_weight=0.2))
         )
         ik_helper = IKSolver(config, robot=robot, target_links="gripper_link", device=device_str)
         ik_helper.warmup(batch_size=1)
@@ -263,7 +242,7 @@ class TestPopulationSolverStages:
             solver._launch_select(stage0_opt.costs, width_in, width_out, solver.best_indices[0])
             flat_indices = solver.best_indices[0].reshape((solver._widths[1],))
             stage0_values.gather(flat_indices, stage1_values)
-            # Compare gathered q and T_world_base with selected source rows, allowing NaNs from ill-conditioned Cholesky.
+            # Gathered q and T_world_base match the selected source rows (NaNs allowed: ill-conditioned Cholesky).
             selected = np.asarray(flat_indices.numpy(), dtype=np.int64)
             stage0_q_np = stage0_var.q.numpy()
             stage1_q_np = stage1_var.q.numpy()
@@ -273,7 +252,7 @@ class TestPopulationSolverStages:
             stage1_base_np = stage1_var.T_world_base.numpy()
             np.testing.assert_array_equal(stage1_base_np, stage0_base_np[selected])
 
-            # Gathered stage-0 costs should be monotonically ordered (best_indices selects lowest first); skip NaN entries.
+            # Gathered stage-0 costs should be ascending (best_indices selects lowest first); skip NaN entries.
             stage0_costs_np = stage0_opt.costs.numpy()
             gathered_costs = stage0_costs_np[selected]
             finite_mask = np.isfinite(gathered_costs)

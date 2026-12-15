@@ -7,7 +7,12 @@ import yaml
 import yourdfpy
 
 from robokit.robo import Robot
-from robokit.utils.assembly_utils import assemble_mjcf, assemble_urdf, compute_mount_transform, merge_collision_spheres
+from robokit.utils.assembly_utils import (
+    assemble_mjcf,
+    assemble_urdf,
+    compute_mount_transform,
+    merge_self_collision_ignore,
+)
 from robokit.utils.ee_coord_utils import MountCoordinateSpec
 
 
@@ -96,7 +101,8 @@ class TestRobotAssembly:
         base = MountCoordinateSpec("-x", "y", mount_point_xyz=(0.3, 0.2, -0.1))
         ee = MountCoordinateSpec("z", "x", mount_point_xyz=(-0.2, 0.1, 0.4))
         T_mount_ee = compute_mount_transform(base, ee, auto_mount_point=auto_mount_point)
-        assert ee.mount_point_xyz is not None and base.mount_point_xyz is not None
+        assert ee.mount_point_xyz is not None
+        assert base.mount_point_xyz is not None
         np.testing.assert_allclose(T_mount_ee @ [*ee.mount_point_xyz, 1], [*base.mount_point_xyz, 1], atol=1e-7)
         np.testing.assert_allclose(T_mount_ee[:3, :3] @ [0, 0, 1], [-1, 0, 0], atol=1e-7)
 
@@ -175,11 +181,16 @@ class TestRobotAssembly:
                 )
                 np.testing.assert_allclose(T_mount_ee[:3, 3], [0, 0, expected_z], atol=1e-7)
 
-    def test_merge_collision_spheres(self, tmp_path: Path) -> None:
-        base = tmp_path / "base.yaml"
-        ee = tmp_path / "ee.yaml"
-        base.write_text("collision_spheres:\n  arm: [{center: [0, 0, 0], radius: 1}]\n")
-        ee.write_text("collision_spheres:\n  finger: [{center: [1, 0, 0], radius: 0.1}]\n")
-        output = merge_collision_spheres(tmp_path / "assembly.yaml", [(base, ""), (ee, "right_")])
+    def test_merge_self_collision_ignore(self, tmp_path: Path) -> None:
+        """Each copy's pairs get its prefix; pairs across copies stay checked."""
+        arm = tmp_path / "arm.yml"
+        arm.write_text("self_collision_ignore:\n  hand: [finger]\n  link0: [link1]\n")
+        output = merge_self_collision_ignore(tmp_path / "two.yml", [(arm, ""), (arm, "b_")])
         assert output is not None
-        assert set(yaml.safe_load(output.read_text())["collision_spheres"]) == {"arm", "right_finger"}
+        assert yaml.safe_load(output.read_text())["self_collision_ignore"] == {
+            "hand": ["finger"],
+            "link0": ["link1"],
+            "b_hand": ["b_finger"],
+            "b_link0": ["b_link1"],
+        }
+        assert merge_self_collision_ignore(tmp_path / "none.yml", []) is None

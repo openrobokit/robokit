@@ -1,7 +1,12 @@
 """Franka Emika Panda assets."""
 
+import xml.etree.ElementTree as ET
+from io import StringIO
 from pathlib import Path
 from typing import Dict
+
+import numpy as np
+import yourdfpy
 
 from robokit.assets import fetch
 from robokit.utils.ee_coord_utils import GripperCoordinateSpec, MountCoordinateSpec
@@ -55,3 +60,38 @@ MJ_CAPSULE_SELF_COLLISION_IGNORE_PATH: Path = _DIR / "robots/self_collision/fran
 MJCF_MOUNT_LINK_NAME: str = "attachment"
 MJCF_MOUNT_COORD_SPEC = MountCoordinateSpec(outward_axis="z", right_axis="x")
 MJCF_REST_Q: Dict[str, float] = {name[len("panda_") :]: value for name, value in ARM_REST_Q.items()}
+
+
+def fixed_finger_urdf(finger_q: float = 0.0) -> yourdfpy.URDF:
+    """`URDF_PATH` with resolved mesh paths and each finger fixed `finger_q` (m) open.
+
+    Example:
+        >>> urdf = fixed_finger_urdf(0.04)
+        >>> len(urdf.actuated_joint_names), urdf.joint_map["panda_finger_joint1"].type
+        (7, 'fixed')
+    """
+    franka_root = URDF_PATH.parent / "franka_description"
+    xml_tree = ET.parse(URDF_PATH)
+    for mesh in xml_tree.findall(".//mesh"):
+        filename = mesh.get("filename")
+        assert filename is not None
+        mesh_path = franka_root.parent / filename
+        if not mesh_path.exists():
+            matches = sorted(franka_root.glob(f"meshes/**/*{Path(filename).stem}.*"))
+            assert matches
+            mesh_path = matches[0]
+        mesh.set("filename", str(mesh_path))
+    for joint in xml_tree.findall('.//joint[@type="prismatic"]'):
+        joint.set("type", "fixed")
+        origin, axis = joint.find("origin"), joint.find("axis")
+        if finger_q and origin is not None and axis is not None:  # along the axis: the fingers' origins have no rpy
+            xyz = np.fromstring(origin.get("xyz", "0 0 0"), sep=" ")
+            xyz += finger_q * np.fromstring(axis.get("xyz", "1 0 0"), sep=" ")
+            origin.set("xyz", " ".join(f"{v:.6f}" for v in xyz))
+        for tag in ("axis", "limit", "dynamics", "mimic"):
+            child = joint.find(tag)
+            if child is not None:
+                joint.remove(child)
+    urdf = yourdfpy.URDF.load(StringIO(ET.tostring(xml_tree.getroot(), encoding="unicode")))
+    assert urdf.validate()
+    return urdf

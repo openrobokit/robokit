@@ -1,0 +1,120 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  base_link:
+  - link_0.0  # Adjacent
+  - link_1.0  # Always
+  - link_12.0  # Adjacent
+  - link_13.0  # Always
+  - link_14.0  # Always
+  - link_4.0  # Adjacent
+  - link_5.0  # Always
+  - link_8.0  # Adjacent
+  - link_9.0  # Always
+  link_0.0:
+  - link_1.0  # Adjacent
+  - link_10.0  # Never
+  - link_11.0  # Never
+  - link_11.0_tip  # Never
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_14.0  # Never
+  - link_2.0  # Never
+  - link_3.0  # Never
+  - link_4.0  # Default
+  - link_7.0  # Never
+  - link_7.0_tip  # Never
+  - link_8.0  # Never
+  - link_9.0  # Never
+  link_1.0:
+  - link_11.0_tip  # Never
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_14.0  # Never
+  - link_2.0  # Adjacent
+  - link_3.0  # Never
+  - link_8.0  # Never
+  - link_9.0  # Never
+  link_10.0:
+  - link_11.0  # Adjacent
+  - link_11.0_tip  # Adjacent
+  - link_12.0  # Never
+  - link_13.0  # Never
+  link_11.0:
+  - link_11.0_tip  # Adjacent
+  - link_12.0  # Never
+  - link_13.0  # Never
+  link_11.0_tip:
+  - link_12.0  # Never
+  - link_13.0  # Never
+  link_12.0:
+  - link_13.0  # Adjacent
+  - link_14.0  # Always
+  link_13.0:
+  - link_14.0  # Adjacent
+  - link_15.0  # Never
+  - link_15.0_tip  # Never
+  link_14.0:
+  - link_15.0  # Adjacent
+  - link_15.0_tip  # Adjacent
+  link_15.0:
+  - link_15.0_tip  # Adjacent
+  link_2.0:
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_3.0  # Adjacent
+  - link_3.0_tip  # Adjacent
+  - link_8.0  # Never
+  link_3.0:
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_3.0_tip  # Adjacent
+  - link_4.0  # Never
+  - link_7.0  # Default
+  - link_8.0  # Never
+  link_3.0_tip:
+  - link_4.0  # Never
+  - link_8.0  # Never
+  - link_9.0  # Never
+  link_4.0:
+  - link_11.0  # Never
+  - link_11.0_tip  # Never
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_14.0  # Never
+  - link_5.0  # Adjacent
+  - link_6.0  # Never
+  - link_7.0  # Never
+  - link_8.0  # Default
+  link_5.0:
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_14.0  # Never
+  - link_6.0  # Adjacent
+  - link_7.0  # Never
+  link_6.0:
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_7.0  # Adjacent
+  - link_7.0_tip  # Adjacent
+  link_7.0:
+  - link_11.0  # Default
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_7.0_tip  # Adjacent
+  - link_8.0  # Never
+  link_7.0_tip:
+  - link_8.0  # Never
+  link_8.0:
+  - link_10.0  # Never
+  - link_11.0  # Never
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_14.0  # Never
+  - link_9.0  # Adjacent
+  link_9.0:
+  - link_10.0  # Adjacent
+  - link_11.0  # Never
+  - link_12.0  # Never
+  - link_13.0  # Never
+  - link_14.0  # Never

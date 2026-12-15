@@ -1,0 +1,85 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  Head_1:
+  - Head_2  # Adjacent
+  - Left_Arm_2  # Never
+  - Left_Arm_3  # Never
+  - Left_Hip_Roll  # Never
+  - Left_Hip_Yaw  # Never
+  - Right_Arm_2  # Never
+  - Right_Arm_3  # Never
+  - Right_Hip_Roll  # Never
+  - Right_Hip_Yaw  # Never
+  Head_2:
+  - Left_Hip_Roll  # Never
+  - Left_Hip_Yaw  # Never
+  - Right_Hip_Roll  # Never
+  - Right_Hip_Yaw  # Never
+  Left_Arm_2:
+  - Left_Arm_3  # Adjacent
+  - Left_Hip_Roll  # Never
+  - Right_Arm_2  # Never
+  - Right_Arm_3  # Never
+  - Right_Hip_Roll  # Never
+  - Right_Hip_Yaw  # Never
+  - left_hand_end_ball  # Never
+  - left_hand_link  # Never
+  - right_hand_end_ball  # Never
+  - right_hand_link  # Never
+  Left_Arm_3:
+  - Right_Arm_2  # Never
+  - Right_Arm_3  # Never
+  - Right_Hip_Roll  # Never
+  - Right_Hip_Yaw  # Never
+  - left_hand_end_ball  # Adjacent
+  - left_hand_link  # Adjacent
+  Left_Hip_Roll:
+  - Left_Hip_Yaw  # Adjacent
+  - Right_Hip_Roll  # Never
+  - Right_Hip_Yaw  # Never
+  - left_foot_link  # Never
+  Left_Hip_Yaw:
+  - Left_Shank  # Adjacent
+  - Right_Hip_Roll  # Never
+  - Right_Hip_Yaw  # Never
+  - left_foot_link  # Never
+  Left_Shank:
+  - left_foot_link  # Always
+  Right_Arm_2:
+  - Left_Hip_Roll  # Never
+  - Left_Hip_Yaw  # Never
+  - Right_Arm_3  # Adjacent
+  - Right_Hip_Roll  # Never
+  - Right_Hip_Yaw  # Never
+  - right_hand_end_ball  # Never
+  - right_hand_link  # Never
+  Right_Arm_3:
+  - Left_Hip_Roll  # Never
+  - Left_Hip_Yaw  # Never
+  - right_hand_end_ball  # Adjacent
+  - right_hand_link  # Adjacent
+  Right_Hip_Roll:
+  - Right_Hip_Yaw  # Adjacent
+  - right_foot_link  # Never
+  Right_Hip_Yaw:
+  - Right_Shank  # Adjacent
+  - right_foot_link  # Never
+  Right_Shank:
+  - right_foot_link  # Always
+  Trunk:
+  - Head_1  # Adjacent
+  - Head_2  # Always
+  - Left_Arm_2  # Default
+  - Left_Hip_Roll  # Always
+  - Left_Hip_Yaw  # Default
+  - Right_Arm_2  # Default
+  - Right_Hip_Roll  # Always
+  - Right_Hip_Yaw  # Default
+  left_hand_end_ball:
+  - Right_Arm_2  # Never
+  - Right_Arm_3  # Never
+  left_hand_link:
+  - left_hand_end_ball  # Adjacent
+  right_hand_link:
+  - right_hand_end_ball  # Adjacent

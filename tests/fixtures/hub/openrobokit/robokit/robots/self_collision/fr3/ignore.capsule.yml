@@ -1,0 +1,24 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  fr3_link0:
+  - fr3_link1  # Adjacent
+  - fr3_link2  # Default
+  fr3_link1:
+  - fr3_link2  # Adjacent
+  fr3_link2:
+  - fr3_link3  # Adjacent
+  - fr3_link4  # Default
+  fr3_link3:
+  - fr3_link4  # Adjacent
+  - fr3_link6  # Never
+  - fr3_link7  # Never
+  fr3_link4:
+  - fr3_link5  # Adjacent
+  - fr3_link6  # Never
+  - fr3_link7  # Never
+  fr3_link5:
+  - fr3_link6  # Adjacent
+  - fr3_link7  # Always
+  fr3_link6:
+  - fr3_link7  # Adjacent

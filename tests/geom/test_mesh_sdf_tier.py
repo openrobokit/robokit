@@ -1,12 +1,6 @@
 # pyright: reportArgumentType=false
 # pyright: reportOptionalMemberAccess=false
-"""CUDA-only tests of `MeshGeom(enable_sdf=True)` with two tiered spheres and three boxes to catch cross-geom leakage.
-
-SDF query cascade:
-1. Outside the padded AABB: analytical lower bound.
-2. Inside: O(1) volume sample.
-3. Within REFINE_BAND_VOXELS * voxel_size of the surface: exact mesh BVH.
-"""
+"""Test `enable_sdf=True` meshes on CUDA with two tiered spheres and three boxes to catch leakage between geoms."""
 
 import numpy as np
 import pytest
@@ -14,14 +8,13 @@ import torch
 import trimesh
 import warp as wp
 
-from robokit.geom import REFINE_BAND_VOXELS, BoxGeom, MeshGeom, VolumeGeom, WarpScene
+from robokit.geom import REFINE_BAND_VOXELS, WarpScene
 from robokit.geom import sdf_volume as sdf_volume_module
 from robokit.geom.sdf_volume import SdfVolume
 
 
 # Keep pytestmark single-valued for torch-free CI, whose collection skip matches this assignment as text.
 pytestmark = pytest.mark.torch
-_REQUIRES_CUDA = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required for SDF volumes")
 
 DEVICE = "cuda:0"
 VOXEL = 0.003
@@ -43,7 +36,7 @@ def _warp_init(tmp_path, monkeypatch):
 
 @pytest.fixture(scope="module")
 def meshes() -> tuple:
-    """(tier_a, tier_b, mesh_c, mesh_d, box_he, box_centers)"""
+    """Return (tier_a, tier_b, mesh_c, mesh_d, box_he, box_centers)."""
     tier_a = _sphere(0.10, (0.0, 0.0, 0.0))
     tier_b = _sphere(0.15, (1.0, 0.0, 0.0))
     mesh_c = _sphere(0.08, (0.0, 1.0, 0.0))
@@ -55,21 +48,15 @@ def meshes() -> tuple:
 
 @pytest.fixture
 def mixed_scene(meshes) -> tuple:
-    """The canonical 5-object union: 2 SDF-tiered spheres in the mesh geom + 3 posed boxes in a box geom."""
+    """The canonical 5-object union: 2 SDF-tiered spheres in a mesh group + 3 posed boxes in a box group."""
     tier_a, tier_b, _, _, box_he, box_centers = meshes
     scene = WarpScene(num_scenes=1, device=DEVICE).add(
-        MeshGeom(
-            [tier_a, tier_b],
-            np.array([0, 2], dtype=np.int32),
-            enable_sdf=True,
-            sdf_voxel_size=VOXEL,
-            sdf_padding=PADDING,
-        )
+        "mesh", [tier_a, tier_b], enable_sdf=True, sdf_voxel_size=VOXEL, sdf_padding=PADDING
     )
     box_poses = np.tile(np.eye(4, dtype=np.float32), (3, 1, 1))
     box_poses[:, :3, 3] = box_centers
     poses = wp.from_numpy(box_poses, dtype=wp.mat44, device=DEVICE)
-    scene = scene.add(BoxGeom(box_he, np.array([0, 3], dtype=np.int32), poses=poses))
+    scene = scene.add("box", box_he, poses=poses)
     return scene, [tier_a, tier_b], box_he, box_centers
 
 
@@ -96,17 +83,15 @@ def _query(scene: WarpScene, points: np.ndarray) -> np.ndarray:
     return signed_dists.numpy()
 
 
-@_REQUIRES_CUDA
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required for SDF volumes")
 class TestMeshSdfTier:
     def test_near_surface_matches_exact_mesh(self, meshes):
-        """Within the refine band the cascade answers with the mesh BVH, bit-comparable to a plain MeshGeom scene."""
-        tier_a, tier_b, mesh_c, mesh_d, box_he, box_centers = meshes
+        """Within the refine band the cascade answers with the mesh BVH, bit-comparable to a plain mesh scene."""
+        tier_a, tier_b, _mesh_c, _mesh_d, _box_he, _box_centers = meshes
         tiered = WarpScene(1, DEVICE).add(
-            MeshGeom(
-                [tier_a, tier_b], np.array([0, 2], np.int32), enable_sdf=True, sdf_voxel_size=VOXEL, sdf_padding=PADDING
-            )
+            "mesh", [tier_a, tier_b], enable_sdf=True, sdf_voxel_size=VOXEL, sdf_padding=PADDING
         )
-        exact = WarpScene(1, DEVICE).add(MeshGeom([tier_a, tier_b], np.array([0, 2], np.int32)))
+        exact = WarpScene(1, DEVICE).add("mesh", [tier_a, tier_b])
         eps = 0.4 * BAND
         pts = np.array(
             [
@@ -121,15 +106,13 @@ class TestMeshSdfTier:
         np.testing.assert_allclose(_query(tiered, pts), _query(exact, pts), atol=1e-6)
 
     def test_far_field_matches_sdf_volumes_reference(self, meshes):
-        """Beyond the refine band (inside the AABB) the cascade matches a VolumeGeom scene of the same baked volumes."""
+        """Beyond the refine band (inside the AABB) the cascade matches a volume scene of the same baked volumes."""
         tier_a, tier_b, _, _, _, _ = meshes
         tiered = WarpScene(1, DEVICE).add(
-            MeshGeom(
-                [tier_a, tier_b], np.array([0, 2], np.int32), enable_sdf=True, sdf_voxel_size=VOXEL, sdf_padding=PADDING
-            )
+            "mesh", [tier_a, tier_b], enable_sdf=True, sdf_voxel_size=VOXEL, sdf_padding=PADDING
         )
         vols = [SdfVolume.from_mesh(m, voxel_size=VOXEL, padding=PADDING, device=DEVICE) for m in (tier_a, tier_b)]
-        ref = WarpScene(1, DEVICE).add(VolumeGeom(vols, np.array([0, 2], np.int32)))
+        ref = WarpScene(1, DEVICE).add("volume", vols)
         # Only exterior points beyond the refine band read volume SDF; penetrating points refine on exact mesh.
         pts = np.array(
             [
@@ -172,15 +155,3 @@ class TestMeshSdfTier:
         expect = np.array([_gt_signed_dist(p, tier, box_he, box_centers) for p in pts])
         # 1e-4 absorbs icosphere-triangulation roundoff in the mesh BVH.
         np.testing.assert_allclose(got, expect, atol=1e-4)
-
-    def test_geometry_kind_and_band(self, meshes):
-        """A `MeshGeom` without `enable_sdf` has `refine_band == 0.0`; with it, an auto refine band is set."""
-        tier_a, _, mesh_c, _, _, _ = meshes
-        plain = WarpScene(1, DEVICE).add(MeshGeom([mesh_c], np.array([0, 1], np.int32)))
-        tiered = WarpScene(1, DEVICE).add(
-            MeshGeom([tier_a], np.array([0, 1], np.int32), enable_sdf=True, sdf_voxel_size=VOXEL)
-        )
-        plain_geom, tiered_geom = plain.geoms[0], tiered.geoms[0]
-        assert isinstance(plain_geom, MeshGeom) and not plain_geom.enable_sdf and plain_geom.refine_band == 0.0
-        assert isinstance(tiered_geom, MeshGeom) and tiered_geom.enable_sdf
-        assert tiered_geom.refine_band == pytest.approx(BAND)

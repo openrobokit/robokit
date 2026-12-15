@@ -1,0 +1,42 @@
+{
+ "task": "P8",
+ "split": "eval",
+ "per_family": 128,
+ "families": [
+  "loose",
+  "pickup",
+  "inhand",
+  "partial",
+  "near"
+ ],
+ "fine_families": "gear+nut",
+ "stats": {
+  "loose": {
+   "n": 128,
+   "attempts": 128,
+   "cpu_s": 9.4
+  },
+  "pickup": {
+   "n": 128,
+   "attempts": 152,
+   "cpu_s": 66.2
+  },
+  "inhand": {
+   "n": 128,
+   "attempts": 128,
+   "cpu_s": 29.499999999999996
+  },
+  "partial": {
+   "n": 128,
+   "attempts": 186,
+   "cpu_s": 719.5000000000001
+  },
+  "near": {
+   "n": 128,
+   "attempts": 130,
+   "cpu_s": 56.900000000000006
+  }
+ },
+ "wall_s": 94.2,
+ "workers": 17
+}

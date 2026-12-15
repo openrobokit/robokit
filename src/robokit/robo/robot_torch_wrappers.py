@@ -99,10 +99,12 @@ class WarpForwardKinematicsMatrixAutodiff(Function):
         Optional[Float[torch.Tensor, "... num_actuated_joints"]],
         Optional[Float[torch.Tensor, "... 4 4"]],
     ]:
-        batch_shape, num_instances, num_actuated, num_joints, device = ctx.meta_info
+        batch_shape, num_instances, num_actuated, _num_joints, _device = ctx.meta_info
 
         ctx.T_world_link_wp.grad = wp.from_torch(
-            link_poses_grad.contiguous().view(-1, ctx.robot_spec.num_links, 4, 4), dtype=wp.mat44, requires_grad=False
+            link_poses_grad.contiguous().clone().view(-1, ctx.robot_spec.num_links, 4, 4),
+            dtype=wp.mat44,
+            requires_grad=False,
         )
         ctx.T_world_joint_wp.grad = wp.zeros_like(ctx.T_world_joint_wp)
         ctx.joint_positions_wp.grad = wp.zeros_like(ctx.joint_positions_wp)
@@ -333,7 +335,7 @@ class WarpTransformLinkPoints(Function):
         num_points = ctx.num_points
 
         ctx.world_points_wp.grad = wp.from_torch(
-            world_points_grad.contiguous().view(num_instances, num_points, 3),
+            world_points_grad.contiguous().clone().view(num_instances, num_points, 3),
             dtype=wp.vec3,
             requires_grad=False,
         )

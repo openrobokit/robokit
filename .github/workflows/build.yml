@@ -7,7 +7,7 @@ on:
     branches: [main]
   schedule:
     - cron: "0 9 * * 1" # weekly full-matrix run on main to refresh per-python caches
-  workflow_dispatch: # manual full-matrix run, e.g. to seed caches after key changes
+  workflow_dispatch: # the weekly full matrix on demand
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,78 +15,107 @@ concurrency:
 
 env:
   HF_HUB_OFFLINE: "1" # tests use checked-in fixtures; any hidden Hub access must fail
+  CUDA_VISIBLE_DEVICES: "-1" # CPU only on any runner: a runner's empty `CUDA_VISIBLE_DEVICES=` hides no GPU
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }} # repo variable: self-hosted runners in the private repo, unset (hosted) in public
     steps:
       - uses: actions/checkout@v6
-      - uses: astral-sh/ruff-action@v3
+      - uses: astral-sh/setup-uv@v7
         with:
-          args: check --output-format github
-      - uses: astral-sh/ruff-action@v3
-        with:
-          args: format --diff
+          python-version: "3.12"
+      - run: uvx pre-commit run --all-files --show-diff-on-failure # ruff, typos and file checks
+      - run: if [ -f tests_*/test_style.py ]; then uvx pytest tests_*/test_style.py --noconftest -p no:cacheprovider -q; fi # stdlib only, so off the test jobs; private only
 
   # Type-check once, on Python 3.8; newer Warp and NumPy stubs reject valid kernel code.
   typecheck:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.8"
           enable-cache: true
-      - run: uv run --group dev --extra pt-cpu pyright
+      - run: uv run --group dev --extra pt-cpu pyright --threads 4 # one thread took ~2.5 min
 
   # Test matrices:
-  # - PR/main: Python 3.8 at the oldest allowed versions and 3.14 at the newest, without coverage; PRs skip slow tests.
-  # - Weekly/manual: every Python at the newest releases, plus the oldest and torch-free rows, coverage, and slow tests.
+  # - PR/main: Python 3.8 at the oldest allowed versions and 3.14 at the newest releases (mujoco-warp 4.1 and up; the
+  #   locked rows, weekly, hold Newton's 3.17); PRs skip slow tests.
+  # - Weekly: every Python at the locked versions, plus the oldest, newest and torch-free rows.
+  # - The newest 3.14 row measures coverage (not on PRs) and writes it to the job summary; the lint job runs the style checks.
   test:
-    runs-on: ubuntu-latest
+    name: test (${{ matrix.python }}, ${{ matrix.resolution }}, torch ${{ matrix.torch }})
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: true
       matrix: >-
         ${{ fromJson((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-            && '{"python": ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"], "resolution": ["highest"], "torch": [true], "include": [{"python": "3.8", "resolution": "lowest-direct", "torch": true}, {"python": "3.14", "resolution": "highest", "torch": false}]}'
-            || '{"include": [{"python": "3.8", "resolution": "lowest-direct", "torch": true}, {"python": "3.14", "resolution": "highest", "torch": true}]}') }}
+            && '{"python": ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"], "resolution": ["highest"], "torch": [true], "include": [{"python": "3.8", "resolution": "lowest-direct", "torch": true}, {"python": "3.14", "resolution": "newest", "torch": true}, {"python": "3.14", "resolution": "highest", "torch": false}]}'
+            || '{"include": [{"python": "3.8", "resolution": "lowest-direct", "torch": true}, {"python": "3.14", "resolution": "newest", "torch": true}]}') }}
     env:
-      UV_RESOLUTION: ${{ matrix.resolution }}
+      UV_RESOLUTION: ${{ matrix.resolution == 'newest' && 'highest' || matrix.resolution }}
+      UV_NO_SYNC: ${{ matrix.resolution == 'newest' }} # its venv holds the newest releases, not the lock's
+      COVERAGE: ${{ matrix.python == '3.14' && matrix.resolution == 'newest' && github.event_name != 'pull_request' }} # its report: 16 s
       EXTRAS: ${{ matrix.torch && '--extra pt-cpu --extra mj --extra mjwarp' || '' }}
+      NAME: py${{ matrix.python }}-${{ matrix.resolution }}-torch${{ matrix.torch }}
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: ${{ matrix.python }}
           enable-cache: true
+          prune-cache: false # keep the torch wheel: downloading it again costs ~10 s a job
+      # Hosted runners only: self-hosted ones keep ~/.cache/warp between jobs, and restoring it cost 5 min.
+      - if: runner.environment == 'github-hosted'
+        run: echo "WEEK=$(date -u +%G-w%V)" >> "$GITHUB_ENV" # the kernel cache starts empty each week: no old kernels piling up
       - name: Restore warp kernel cache
+        if: runner.environment == 'github-hosted'
         id: warp
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/warp
           # Cache Warp kernels per Python version because code generation differs between versions.
-          key: warp-py${{ matrix.python }}-${{ matrix.resolution }}-${{ github.sha }}
-          restore-keys: warp-py${{ matrix.python }}-${{ matrix.resolution }}-
-      - name: Cache robot descriptions
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/robot_descriptions
-          key: robot-assets-v2-py${{ matrix.python }}-${{ matrix.resolution }} # bump suffix to force re-download
-      - name: Validate robot descriptions (serial; repairs/downloads before xdist workers touch git)
-        run: uv run --group dev $EXTRAS python -c "import robot_descriptions.ability_hand_description, robot_descriptions.fetch_description, robot_descriptions.g1_description, robot_descriptions.panda_description, robot_descriptions.ur10_description, robot_descriptions.yumi_description, robot_descriptions.allegro_hand_mj_description, robot_descriptions.iiwa14_mj_description, robot_descriptions.panda_mj_description, robot_descriptions.ur5e_mj_description"
-      - run: uv run --group dev $EXTRAS pytest -n auto ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--cov=robokit --cov-report=term' || github.event_name == 'pull_request' && '-m "not slow"' || '' }}
-      - if: matrix.torch
-        run: uv run --group dev $EXTRAS xdoctest robokit
+          key: warp-${{ env.NAME }}-${{ env.WEEK }}-${{ github.sha }}
+          restore-keys: warp-${{ env.NAME }}-${{ env.WEEK }}-
+      - if: matrix.resolution == 'newest' # as `make test-newest`
+        run: uv venv && uv pip install --upgrade -e ".[pt-cpu,mj,mjwarp]" --group dev
+      - run: uv run --group dev $EXTRAS python -c "import warp; assert not warp.is_cuda_available(), 'a GPU is visible'"
+      # worksteal: long tests don't leave one worker idle at the end. The doctests (one process) run beside them, as
+      # in tests/conftest.py: the generic CPU target reuses pytest's cached kernels, and robot models are fixtures.
+      - run: |
+          if ${{ matrix.torch }}; then
+            uv run --group dev $EXTRAS xdoctest robokit --global-exec "import runpy, warp; warp.config.cpu_compiler_flags = ''; runpy.run_path('tests/robot_stubs.py')" & doc=$!
+          fi
+          uv run --group dev $EXTRAS pytest -n auto --dist worksteal --ignore-glob='tests_*/test_style.py' ${{ env.COVERAGE == 'true' && '--cov=robokit --cov-report=' || '' }} ${{ github.event_name == 'pull_request' && '-m "not slow"' || '' }}
+          if [ -n "${doc:-}" ]; then wait "$doc"; fi # the doctests' own exit status
+      - if: env.COVERAGE == 'true'
+        run: | # one summary row per top-level package
+          uv run --group dev $EXTRAS coverage json -q -o coverage.json
+          uv run --group dev $EXTRAS python - >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          import collections, json
+          data, rows = json.load(open("coverage.json")), collections.defaultdict(lambda: [0, 0])
+          for name, f in data["files"].items():
+              row = rows[name.split("robokit/", 1)[1].split("/")[0]]
+              row[0] += f["summary"]["num_statements"]
+              row[1] += f["summary"]["covered_lines"]
+          rows["**Total**"] = [data["totals"]["num_statements"], data["totals"]["covered_lines"]]
+          print("| Package | Stmts | Miss | Cover |\n| --- | --: | --: | --: |")
+          for name, (n, hit) in rows.items():
+              print(f"| {name} | {n} | {n - hit} | {100 * hit / max(n, 1):.1f}% |")
+          EOF
+          uv run --group dev $EXTRAS coverage report | tail -1
       - name: Save warp kernel cache
+        if: ${{ !cancelled() && runner.environment == 'github-hosted' }} # a failed run's kernels still speed up the next
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/warp
-          key: warp-py${{ matrix.python }}-${{ matrix.resolution }}-${{ github.sha }}
+          key: warp-${{ env.NAME }}-${{ env.WEEK }}-${{ github.sha }}
 
   gate:
     if: always()
     needs: [lint, typecheck, test]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - run: |
           if [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
@@ -95,9 +124,9 @@ jobs:
 
   # Reopen one tracking issue for scheduled failures so they stay visible without weekly duplicates.
   notify:
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: [gate]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # needs the gh CLI
     permissions:
       issues: write
     env:

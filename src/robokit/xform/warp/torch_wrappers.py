@@ -6,6 +6,7 @@ import torch
 import warp as wp
 from jaxtyping import Float
 
+from robokit.utils.warp_utils import reset_grads
 from robokit.xform.warp.rotation_conversions import (
     axis_angle_to_quaternion_kernel,
     euler_angles_to_matrix_kernel,
@@ -25,11 +26,10 @@ from robokit.xform.warp.transforms import (
 
 
 def axis_angle_to_matrix(axis_angle: Float[torch.Tensor, "... 3"]) -> Float[torch.Tensor, "... 3 3"]:
-    """
-    Convert rotations given as axis/angle to rotation matrices.
+    """Convert rotations given as axis/angle to rotation matrices.
 
     Args:
-        axis_angle (torch.Tensor): Rotation vectors with shape [..., 3], whose magnitude is the angle in radians turned anticlockwise around their direction.
+        axis_angle (torch.Tensor): Rotation vectors [..., 3], whose magnitude is the anticlockwise angle in radians.
 
     Returns:
         torch.Tensor: Rotation matrices [..., 3, 3].
@@ -79,13 +79,14 @@ class AxisAngleToQuaternion(torch.autograd.Function):
             ctx.quaternions_wp = quaternions_wp
             ctx.original_shape = original_shape
 
-        return wp.to_torch(quaternions_wp).view(original_shape[:-1] + (4,))
+        return wp.to_torch(quaternions_wp).view((*original_shape[:-1], 4))
 
     @staticmethod
     def backward(ctx, quaternion_grad: Float[torch.Tensor, "... 4"]) -> Tuple[Optional[Float[torch.Tensor, "... 3"]]]:
         wp.init()
 
-        ctx.quaternions_wp.grad = wp.from_torch(quaternion_grad.contiguous().view(-1, 4), dtype=wp.vec4)
+        ctx.quaternions_wp.grad = wp.from_torch(quaternion_grad.contiguous().clone().view(-1, 4), dtype=wp.vec4)
+        reset_grads(ctx.axis_angle_wp)
 
         wp.launch(
             kernel=axis_angle_to_quaternion_kernel,
@@ -103,11 +104,10 @@ class AxisAngleToQuaternion(torch.autograd.Function):
 
 
 def axis_angle_to_quaternion(axis_angle: Float[torch.Tensor, "... 3"]) -> Float[torch.Tensor, "... 4"]:
-    """
-    Convert rotations given as axis/angle to quaternions using Warp.
+    """Convert rotations given as axis/angle to quaternions using Warp.
 
     Args:
-        axis_angle: Rotations given as a vector in axis angle form, as a tensor of shape (..., 3), where the magnitude is the angle turned anticlockwise in radians around the vector's direction.
+        axis_angle: Axis-angle rotations (..., 3), whose magnitude is the anticlockwise angle in radians.
 
     Returns:
         quaternions with real part first, as tensor of shape (..., 4).
@@ -118,7 +118,7 @@ def axis_angle_to_quaternion(axis_angle: Float[torch.Tensor, "... 3"]) -> Float[
         >>> torch.allclose(axis_angle_to_quaternion(axis_angle), expected, atol=1e-4)
         True
     """
-    return AxisAngleToQuaternion.apply(axis_angle)  # type: ignore
+    return AxisAngleToQuaternion.apply(axis_angle)  # pyright: ignore[reportReturnType]
 
 
 # fmt: off
@@ -128,7 +128,7 @@ _AXES = Literal[
 ]
 # fmt: on
 _AXES_SPEC: Dict[_AXES, wp.vec4i] = {
-    axes: wp.vec4i("sr".index(axes[0]), "xyz".index(axes[1]), "xyz".index(axes[2]), "xyz".index(axes[3]))  # type: ignore
+    axes: wp.vec4i("sr".index(axes[0]), "xyz".index(axes[1]), "xyz".index(axes[2]), "xyz".index(axes[3]))  # pyright: ignore[reportArgumentType]
     for axes in get_args(_AXES)
 }
 
@@ -138,7 +138,7 @@ def _axes_spec(axes: str) -> wp.vec4i:
     axes = axes.lower() if len(axes) == 4 else f"s{axes.lower()}"
     if axes not in _AXES_SPEC:
         raise ValueError(f"Invalid axes: {axes}")
-    return _AXES_SPEC[axes]  # type: ignore
+    return _AXES_SPEC[axes]
 
 
 class EulerAnglesToMatrix(torch.autograd.Function):
@@ -153,7 +153,7 @@ class EulerAnglesToMatrix(torch.autograd.Function):
         )
         rot_mat_wp = wp.from_torch(
             torch.empty(
-                euler_angles.shape + (3,),
+                (*euler_angles.shape, 3),
                 dtype=euler_angles.dtype,
                 device=euler_angles.device,
                 requires_grad=euler_angles.requires_grad,
@@ -173,14 +173,15 @@ class EulerAnglesToMatrix(torch.autograd.Function):
             ctx.euler_angles_wp = euler_angles_wp
             ctx.rot_mat_wp = rot_mat_wp
             ctx.axes_spec = axes_spec
-        return wp.to_torch(rot_mat_wp).view(euler_angles.shape + (3,))
+        return wp.to_torch(rot_mat_wp).view((*euler_angles.shape, 3))
 
     @staticmethod
-    def backward(  # type: ignore
+    def backward(
         ctx, rot_mat_grad: Float[torch.Tensor, "... 3 3"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 3"]], None]:
         wp.init()
-        ctx.rot_mat_wp.grad = wp.from_torch(rot_mat_grad.contiguous().view(-1, 3, 3), dtype=wp.mat33)
+        ctx.rot_mat_wp.grad = wp.from_torch(rot_mat_grad.contiguous().clone().view(-1, 3, 3), dtype=wp.mat33)
+        reset_grads(ctx.euler_angles_wp)
         wp.launch(
             kernel=euler_angles_to_matrix_kernel,
             dim=(ctx.euler_angles_wp.shape[0],),
@@ -217,7 +218,7 @@ def euler_angles_to_matrix(
                 [ 0.3234, -0.5917, -0.7385],
                 [ 0.8729, -0.1146,  0.4742]])
     """
-    return EulerAnglesToMatrix.apply(euler_angles, axes)  # type: ignore
+    return EulerAnglesToMatrix.apply(euler_angles, axes)  # pyright: ignore[reportReturnType]
 
 
 class MatrixToEulerAngles(torch.autograd.Function):
@@ -230,7 +231,7 @@ class MatrixToEulerAngles(torch.autograd.Function):
         )
         euler_angles_wp = wp.from_torch(
             torch.empty(
-                rot_mat.shape[:-2] + (3,),
+                (*rot_mat.shape[:-2], 3),
                 dtype=rot_mat.dtype,
                 device=rot_mat.device,
                 requires_grad=rot_mat.requires_grad,
@@ -252,14 +253,15 @@ class MatrixToEulerAngles(torch.autograd.Function):
             ctx.euler_angles_wp = euler_angles_wp
             ctx.axes_spec = axes_spec
 
-        return wp.to_torch(euler_angles_wp).view(rot_mat.shape[:-2] + (3,))
+        return wp.to_torch(euler_angles_wp).view((*rot_mat.shape[:-2], 3))
 
     @staticmethod
-    def backward(  # type: ignore
+    def backward(
         ctx, euler_angles_grad: Float[torch.Tensor, "... 3"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 3 3"]], None]:
         wp.init()
-        ctx.euler_angles_wp.grad = wp.from_torch(euler_angles_grad.contiguous().view(-1, 3), dtype=wp.vec3)
+        ctx.euler_angles_wp.grad = wp.from_torch(euler_angles_grad.contiguous().clone().view(-1, 3), dtype=wp.vec3)
+        reset_grads(ctx.rot_mat_wp)
         wp.launch(
             kernel=matrix_to_euler_angles_kernel,
             dim=(ctx.rot_mat_wp.shape[0],),
@@ -270,7 +272,7 @@ class MatrixToEulerAngles(torch.autograd.Function):
             adjoint=True,
             device=ctx.rot_mat_wp.device,
         )
-        return wp.to_torch(ctx.rot_mat_wp.grad).view(euler_angles_grad.shape[:-1] + (3, 3)), None
+        return wp.to_torch(ctx.rot_mat_wp.grad).view((*euler_angles_grad.shape[:-1], 3, 3)), None
 
 
 def matrix_to_euler_angles(
@@ -283,7 +285,7 @@ def matrix_to_euler_angles(
         axes (str): One of 24 axis sequences, e.g. "sxyz"; three-character forms get a leading "s".
 
     Returns:
-        torch.Tensor: Euler angles with shape [..., 3]. As in scipy, the middle angle lies in [-pi/2, pi/2] for Tait-Bryan axes and in [0, pi] for proper Euler axes, the others in [-pi, pi], and the third angle is zero at gimbal lock, where the gradient is undefined.
+        torch.Tensor: Euler angles [..., 3] in scipy's ranges, the third zero at gimbal lock (no gradient there).
 
     Example:
         >>> euler_angles = torch.tensor([1.0, 0.5, 2.0])
@@ -291,7 +293,7 @@ def matrix_to_euler_angles(
         >>> matrix_to_euler_angles(rot_mat, axes="rxyz")
         tensor([1.0000, 0.5000, 2.0000])
     """
-    return MatrixToEulerAngles.apply(rot_mat, axes)  # type: ignore
+    return MatrixToEulerAngles.apply(rot_mat, axes)  # pyright: ignore[reportReturnType]
 
 
 def matrix_to_nearest_euler_angles(rot_mat: Float[torch.Tensor, "... t 3 3"]) -> Float[torch.Tensor, "... t 3"]:
@@ -332,7 +334,7 @@ class MatrixToQuaternion(torch.autograd.Function):
         )
         quat_wp = wp.from_torch(
             torch.empty(
-                rot_mat.shape[:-2] + (4,),
+                (*rot_mat.shape[:-2], 4),
                 dtype=rot_mat.dtype,
                 device=rot_mat.device,
                 requires_grad=rot_mat.requires_grad,
@@ -350,14 +352,13 @@ class MatrixToQuaternion(torch.autograd.Function):
         if rot_mat.requires_grad:
             ctx.rot_mat_wp = rot_mat_wp
             ctx.quat_wp = quat_wp
-        return wp.to_torch(quat_wp).view(rot_mat.shape[:-2] + (4,))
+        return wp.to_torch(quat_wp).view((*rot_mat.shape[:-2], 4))
 
     @staticmethod
-    def backward(  # type: ignore
-        ctx, quat_grad: Float[torch.Tensor, "... 4"]
-    ) -> Tuple[Optional[Float[torch.Tensor, "... 3 3"]]]:
+    def backward(ctx, quat_grad: Float[torch.Tensor, "... 4"]) -> Tuple[Optional[Float[torch.Tensor, "... 3 3"]]]:
         wp.init()
-        ctx.quat_wp.grad = wp.from_torch(quat_grad.contiguous().view(-1, 4), dtype=wp.vec4)
+        ctx.quat_wp.grad = wp.from_torch(quat_grad.contiguous().clone().view(-1, 4), dtype=wp.vec4)
+        reset_grads(ctx.rot_mat_wp)
         wp.launch(
             kernel=matrix_to_quaternion_kernel,
             dim=(ctx.rot_mat_wp.shape[0],),
@@ -368,12 +369,11 @@ class MatrixToQuaternion(torch.autograd.Function):
             adjoint=True,
             device=ctx.rot_mat_wp.device,
         )
-        return (wp.to_torch(ctx.rot_mat_wp.grad).view(quat_grad.shape[:-1] + (3, 3)),)
+        return (wp.to_torch(ctx.rot_mat_wp.grad).view((*quat_grad.shape[:-1], 3, 3)),)
 
 
 def matrix_to_quaternion(rot_mat: Float[torch.Tensor, "... 3 3"]) -> Float[torch.Tensor, "... 4"]:
-    """
-    Converts rotation matrices to quaternions (wxyz format).
+    """Converts rotation matrices to wxyz quaternions, with a gradient that differs from pytorch3d's.
 
     Args:
         rot_mat (torch.Tensor): Rotation matrices with shape [..., 3, 3].
@@ -382,16 +382,11 @@ def matrix_to_quaternion(rot_mat: Float[torch.Tensor, "... 3 3"]) -> Float[torch
         torch.Tensor: Quaternions with shape [..., 4] in wxyz format.
 
     Example:
-        >>> rot_mat = torch.tensor([[-0.2533, -0.6075,  0.7529],
-        ...                         [ 0.8445, -0.5185, -0.1343],
-        ...                         [ 0.4720,  0.6017,  0.6443]])
+        >>> rot_mat = torch.tensor([[-0.2533, -0.6075, 0.7529], [0.8445, -0.5185, -0.1343], [0.4720, 0.6017, 0.6443]])
         >>> matrix_to_quaternion(rot_mat)
         tensor([0.4671, 0.3940, 0.1503, 0.7772])
-
-    Note:
-        The gradient of this function differs from the pytorch3d implementation, but it should be okay for most use cases. See https://github.com/facebookresearch/pytorch3d/issues/503#issuecomment-755493515.
     """
-    return MatrixToQuaternion.apply(rot_mat)  # type: ignore
+    return MatrixToQuaternion.apply(rot_mat)  # pyright: ignore[reportReturnType]
 
 
 class QuaternionToMatrix(torch.autograd.Function):
@@ -401,7 +396,7 @@ class QuaternionToMatrix(torch.autograd.Function):
         q_wxyz_wp = wp.from_torch(q_wxyz.contiguous().view(-1, 4), dtype=wp.vec4, requires_grad=q_wxyz.requires_grad)
         rot_mat_wp = wp.from_torch(
             torch.empty(
-                q_wxyz.shape[:-1] + (3, 3),
+                (*q_wxyz.shape[:-1], 3, 3),
                 dtype=q_wxyz.dtype,
                 device=q_wxyz.device,
                 requires_grad=q_wxyz.requires_grad,
@@ -423,14 +418,15 @@ class QuaternionToMatrix(torch.autograd.Function):
             ctx.rot_mat_wp = rot_mat_wp
             ctx.quaternion_shape = q_wxyz.shape
 
-        return wp.to_torch(rot_mat_wp).view(q_wxyz.shape[:-1] + (3, 3))
+        return wp.to_torch(rot_mat_wp).view((*q_wxyz.shape[:-1], 3, 3))
 
     @staticmethod
-    def backward(  # type: ignore
+    def backward(
         ctx, rot_mat_grad: Float[torch.Tensor, "... 3 3"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 4"]], None]:
         wp.init()
-        ctx.rot_mat_wp.grad = wp.from_torch(rot_mat_grad.contiguous().view(-1, 3, 3), dtype=wp.mat33)
+        ctx.rot_mat_wp.grad = wp.from_torch(rot_mat_grad.contiguous().clone().view(-1, 3, 3), dtype=wp.mat33)
+        reset_grads(ctx.q_wxyz_wp)
 
         wp.launch(
             kernel=quaternion_to_matrix_kernel,
@@ -447,8 +443,7 @@ class QuaternionToMatrix(torch.autograd.Function):
 
 
 def quaternion_to_matrix(q_wxyz: Float[torch.Tensor, "... 4"]) -> Float[torch.Tensor, "... 3 3"]:
-    """
-    Converts quaternions to rotation matrices.
+    """Converts quaternions to rotation matrices.
 
     Args:
         q_wxyz (torch.Tensor): Quaternions with shape [..., 4] in wxyz order.
@@ -462,7 +457,7 @@ def quaternion_to_matrix(q_wxyz: Float[torch.Tensor, "... 4"]) -> Float[torch.Te
         >>> torch.allclose(quaternion_to_matrix(q_wxyz), expected, atol=1e-6)
         True
     """
-    return QuaternionToMatrix.apply(q_wxyz)  # type: ignore
+    return QuaternionToMatrix.apply(q_wxyz)  # pyright: ignore[reportReturnType]
 
 
 class QuaternionApply(torch.autograd.Function):
@@ -501,12 +496,13 @@ class QuaternionApply(torch.autograd.Function):
         return wp.to_torch(out_points_wp).view(points.shape)
 
     @staticmethod
-    def backward(  # type: ignore
+    def backward(
         ctx, out_points_grad: Float[torch.Tensor, "... 3"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 4"]], Optional[Float[torch.Tensor, "... 3"]]]:
         wp.init()
 
-        ctx.out_points_wp.grad = wp.from_torch(out_points_grad.contiguous().view(-1, 3), dtype=wp.vec3)
+        ctx.out_points_wp.grad = wp.from_torch(out_points_grad.contiguous().clone().view(-1, 3), dtype=wp.vec3)
+        reset_grads(ctx.quat_wp, ctx.points_wp)
 
         wp.launch(
             kernel=quaternion_apply_kernel,
@@ -520,7 +516,7 @@ class QuaternionApply(torch.autograd.Function):
         )
 
         quat_grad = (
-            wp.to_torch(ctx.quat_wp.grad).view(ctx.output_shape[:-1] + (4,)) if ctx.quat_wp.requires_grad else None
+            wp.to_torch(ctx.quat_wp.grad).view((*ctx.output_shape[:-1], 4)) if ctx.quat_wp.requires_grad else None
         )
         points_grad = wp.to_torch(ctx.points_wp.grad).view(ctx.output_shape) if ctx.points_wp.requires_grad else None
 
@@ -534,7 +530,7 @@ def quaternion_apply(
 
     Args:
         q_wxyz (torch.Tensor): Quaternions with shape [..., 4] in wxyz order; normalized before use.
-        points (torch.Tensor): 3D points with shape [..., 3].
+        points (torch.Tensor): 3D points with shape [..., 3], batch dimensions broadcastable with `q_wxyz`'s.
 
     Returns:
         torch.Tensor: Rotated points with shape [..., 3].
@@ -542,15 +538,9 @@ def quaternion_apply(
     Example:
         >>> quaternion = torch.tensor([0.7071, 0.0, 0.0, 0.7071])
         >>> point = torch.tensor([[1.0, 0.0, 0.0]])
-        >>> expected = torch.tensor([[0., 1., 0.]])
+        >>> expected = torch.tensor([[0.0, 1.0, 0.0]])
         >>> torch.allclose(quaternion_apply(quaternion, point), expected, atol=1e-4)
         True
-
-    Note:
-        The batch dimensions (...) of quaternions and points must be broadcastable.
-        The quaternion rotation is applied using the efficient formula:
-        v' = v + 2 * w * (qv × v) + 2 * qv × (qv × v)
-        where quat = [w, x, y, z] and qv = [x, y, z].
     """
     if q_wxyz.device != points.device:
         raise ValueError(f"quaternions and points must be on the same device, got {q_wxyz.device} and {points.device}")
@@ -562,10 +552,10 @@ def quaternion_apply(
 
     broadcasted_shape = torch.broadcast_shapes(quat_batch_shape, points_batch_shape)
 
-    quat_expanded = q_wxyz.expand(broadcasted_shape + (4,))
-    points_expanded = points.expand(broadcasted_shape + (3,))
+    quat_expanded = q_wxyz.expand((*broadcasted_shape, 4))
+    points_expanded = points.expand((*broadcasted_shape, 3))
 
-    return QuaternionApply.apply(quat_expanded, points_expanded)  # type: ignore
+    return QuaternionApply.apply(quat_expanded, points_expanded)  # pyright: ignore[reportReturnType]
 
 
 class QuaternionInvert(torch.autograd.Function):
@@ -596,12 +586,11 @@ class QuaternionInvert(torch.autograd.Function):
         return wp.to_torch(quat_inv_wp).view(quat_wxyz.shape)
 
     @staticmethod
-    def backward(  # type: ignore
-        ctx, quat_inv_grad: Float[torch.Tensor, "... 4"]
-    ) -> Tuple[Optional[Float[torch.Tensor, "... 4"]]]:
+    def backward(ctx, quat_inv_grad: Float[torch.Tensor, "... 4"]) -> Tuple[Optional[Float[torch.Tensor, "... 4"]]]:
         wp.init()
 
-        ctx.quat_inv_wp.grad = wp.from_torch(quat_inv_grad.contiguous().view(-1, 4), dtype=wp.vec4)
+        ctx.quat_inv_wp.grad = wp.from_torch(quat_inv_grad.contiguous().clone().view(-1, 4), dtype=wp.vec4)
+        reset_grads(ctx.quat_wxyz_wp)
 
         wp.launch(
             kernel=quaternion_invert_kernel,
@@ -618,8 +607,7 @@ class QuaternionInvert(torch.autograd.Function):
 
 
 def quaternion_invert(q_wxyz: Float[torch.Tensor, "... 4"]) -> Float[torch.Tensor, "... 4"]:
-    """
-    Invert quaternions (compute conjugate for unit quaternions).
+    """Invert quaternions; for unit quaternions the inverse is the conjugate `[w, -x, -y, -z]`.
 
     Args:
         q_wxyz (torch.Tensor): Quaternions with shape [..., 4] in wxyz format.
@@ -627,15 +615,12 @@ def quaternion_invert(q_wxyz: Float[torch.Tensor, "... 4"]) -> Float[torch.Tenso
     Returns:
         torch.Tensor: Inverted quaternions with shape [..., 4] in wxyz format.
 
-    Note:
-        For unit quaternions, the inverse is the conjugate: q^-1 = [w, -x, -y, -z]
-
     Example:
         >>> q_wxyz = torch.tensor([0.7071068, 0.0, 0.0, 0.7071068])
         >>> torch.allclose(quaternion_invert(q_wxyz), torch.tensor([0.7071068, 0.0, 0.0, -0.7071068]))
         True
     """
-    return QuaternionInvert.apply(q_wxyz)  # type: ignore
+    return QuaternionInvert.apply(q_wxyz)  # pyright: ignore[reportReturnType]
 
 
 class QuaternionToAxisAngle(torch.autograd.Function):
@@ -649,7 +634,7 @@ class QuaternionToAxisAngle(torch.autograd.Function):
 
         axis_angle_wp = wp.from_torch(
             torch.empty(
-                quat_wxyz.shape[:-1] + (3,),
+                (*quat_wxyz.shape[:-1], 3),
                 dtype=quat_wxyz.dtype,
                 device=quat_wxyz.device,
                 requires_grad=quat_wxyz.requires_grad,
@@ -670,15 +655,14 @@ class QuaternionToAxisAngle(torch.autograd.Function):
             ctx.quat_wxyz_wp = quat_wxyz_wp
             ctx.axis_angle_wp = axis_angle_wp
 
-        return wp.to_torch(axis_angle_wp).view(quat_wxyz.shape[:-1] + (3,))
+        return wp.to_torch(axis_angle_wp).view((*quat_wxyz.shape[:-1], 3))
 
     @staticmethod
-    def backward(  # type: ignore
-        ctx, axis_angle_grad: Float[torch.Tensor, "... 3"]
-    ) -> Tuple[Optional[Float[torch.Tensor, "... 4"]]]:
+    def backward(ctx, axis_angle_grad: Float[torch.Tensor, "... 3"]) -> Tuple[Optional[Float[torch.Tensor, "... 4"]]]:
         wp.init()
 
-        ctx.axis_angle_wp.grad = wp.from_torch(axis_angle_grad.contiguous().view(-1, 3), dtype=wp.vec3)
+        ctx.axis_angle_wp.grad = wp.from_torch(axis_angle_grad.contiguous().clone().view(-1, 3), dtype=wp.vec3)
+        reset_grads(ctx.quat_wxyz_wp)
 
         wp.launch(
             kernel=quaternion_to_axis_angle_kernel,
@@ -691,18 +675,17 @@ class QuaternionToAxisAngle(torch.autograd.Function):
             device=ctx.quat_wxyz_wp.device,
         )
 
-        return (wp.to_torch(ctx.quat_wxyz_wp.grad).view(axis_angle_grad.shape[:-1] + (4,)),)
+        return (wp.to_torch(ctx.quat_wxyz_wp.grad).view((*axis_angle_grad.shape[:-1], 4)),)
 
 
 def quaternion_to_axis_angle(q_wxyz: Float[torch.Tensor, "... 4"]) -> Float[torch.Tensor, "... 3"]:
-    """
-    Convert rotations given as quaternions to axis/angle.
+    """Convert rotations given as quaternions to axis/angle.
 
     Args:
         q_wxyz: quaternions with shape (..., 4) in wxyz format.
 
     Returns:
-        Rotations given as a vector in axis angle form, as a tensor of shape (..., 3), where the magnitude is the angle turned anticlockwise in radians around the vector's direction.
+        Axis-angle vectors `(..., 3)`, whose length is the anticlockwise angle in radians.
 
     Example:
         >>> q_wxyz = torch.tensor([0.7071, 0.7071, 0.0, 0.0])
@@ -710,7 +693,7 @@ def quaternion_to_axis_angle(q_wxyz: Float[torch.Tensor, "... 4"]) -> Float[torc
         >>> torch.allclose(quaternion_to_axis_angle(q_wxyz), expected, atol=1e-4)
         True
     """
-    return QuaternionToAxisAngle.apply(q_wxyz)  # type: ignore
+    return QuaternionToAxisAngle.apply(q_wxyz)  # pyright: ignore[reportReturnType]
 
 
 class QuaternionMultiply(torch.autograd.Function):
@@ -745,7 +728,8 @@ class QuaternionMultiply(torch.autograd.Function):
         ctx, grad_out: Float[torch.Tensor, "... 4"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 4"]], Optional[Float[torch.Tensor, "... 4"]]]:
         wp.init()
-        ctx.out_wp.grad = wp.from_torch(grad_out.contiguous().view(-1, 4), dtype=wp.vec4)
+        ctx.out_wp.grad = wp.from_torch(grad_out.contiguous().clone().view(-1, 4), dtype=wp.vec4)
+        reset_grads(ctx.q1_wxyz_wp, ctx.q2_wxyz_wp)
 
         wp.launch(
             kernel=quaternion_multiply_kernel,
@@ -783,7 +767,7 @@ def quaternion_multiply(
         >>> torch.allclose(quaternion_multiply(q_wxyz_1, q_wxyz_2), expected, atol=1e-6)
         True
     """
-    return QuaternionMultiply.apply(q_wxyz_1, q_wxyz_2)  # type: ignore
+    return QuaternionMultiply.apply(q_wxyz_1, q_wxyz_2)  # pyright: ignore[reportReturnType]
 
 
 def matrix_to_axis_angle(rot_mat: Float[torch.Tensor, "... 3 3"]) -> Float[torch.Tensor, "... 3"]:
@@ -830,7 +814,7 @@ def rotation_between_vectors(
         dst (torch.Tensor): Destination vectors with shape [..., 3]; only their direction is used.
 
     Returns:
-        torch.Tensor: Rotation matrices [..., 3, 3] with `rot_mat @ src` parallel to `dst`; a half turn for opposite vectors.
+        torch.Tensor: Rotations [..., 3, 3] with `rot_mat @ src` parallel to `dst`; a half turn for opposite vectors.
 
     Example:
         >>> rot_mat = rotation_between_vectors(torch.tensor([0.0, 0.0, 1.0]), torch.tensor([1.0, 0.0, 0.0]))
@@ -868,7 +852,7 @@ def quaternion_slerp(
     """
     t = torch.as_tensor(t, dtype=q_wxyz_1.dtype, device=q_wxyz_1.device)
     shape = torch.broadcast_shapes(q_wxyz_1.shape[:-1], q_wxyz_2.shape[:-1], t.shape)
-    q_wxyz_1, q_wxyz_2 = q_wxyz_1.expand(shape + (4,)), q_wxyz_2.expand(shape + (4,))
+    q_wxyz_1, q_wxyz_2 = q_wxyz_1.expand((*shape, 4)), q_wxyz_2.expand((*shape, 4))
     delta = quaternion_to_axis_angle(quaternion_multiply(quaternion_invert(q_wxyz_1), q_wxyz_2))
     return quaternion_multiply(q_wxyz_1, axis_angle_to_quaternion(t.expand(shape)[..., None] * delta))
 
@@ -901,10 +885,11 @@ class TransformPoints(torch.autograd.Function):
         return wp.to_torch(new_pts_wp).view(pts.shape)
 
     @staticmethod
-    def backward(  # type: ignore
+    def backward(
         ctx, new_pts_grad: Float[torch.Tensor, "... n 3"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... n 3"]], Optional[Float[torch.Tensor, "... 4 4"]]]:
-        ctx.new_pts_wp.grad = wp.from_torch(new_pts_grad.contiguous().view(-1, 3), dtype=wp.vec3)
+        ctx.new_pts_wp.grad = wp.from_torch(new_pts_grad.contiguous().clone().view(-1, 3), dtype=wp.vec3)
+        reset_grads(ctx.pts_wp, ctx.tf_mat_wp)
         wp.launch(
             kernel=transform_points_kernel,
             dim=(ctx.pts_wp.shape[0],),
@@ -917,7 +902,7 @@ class TransformPoints(torch.autograd.Function):
         )
         pts_grad = wp.to_torch(ctx.pts_wp.grad).view(new_pts_grad.shape) if ctx.pts_wp.requires_grad else None
         tf_mat_grad = (
-            wp.to_torch(ctx.tf_mat_wp.grad.contiguous()).view(new_pts_grad.shape[:-2] + (4, 4))
+            wp.to_torch(ctx.tf_mat_wp.grad.contiguous()).view((*new_pts_grad.shape[:-2], 4, 4))
             if ctx.tf_mat_wp.requires_grad
             else None
         )
@@ -930,29 +915,28 @@ def transform_points(
     """Apply a transformation matrix on a set of 3D points.
 
     Args:
-        pts (torch.Tensor): 3D points, could be [... n 3]
-        tf_mat (torch.Tensor): Transformation matrix, could be [... 4 4]
+        pts (torch.Tensor): 3D points, [... n 3], with as many dimensions as `tf_mat`.
+        tf_mat (torch.Tensor): Transformation matrix, [... 4 4], batch dimensions broadcastable with `pts`'s.
 
     Returns:
         Transformed pts in shape of [... n 3]
 
     Examples:
         >>> pts = torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
-        >>> tf_mat = torch.tensor([[0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 2.0], [1.0, 0.0, 0.0, 3.0], [0.0, 0.0, 0.0, 1.0]])
+        >>> tf_mat = torch.tensor(
+        ...     [[0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 2.0], [1.0, 0.0, 0.0, 3.0], [0.0, 0.0, 0.0, 1.0]]
+        ... )
         >>> transform_points(pts, tf_mat)
         tensor([[3., 5., 4.],
                 [6., 8., 7.]])
-
-    Note:
-        The dimension number of `pts` and `tf_mat` should be the same. The batch dimensions (...) are broadcast (https://pytorch.org/docs/stable/notes/broadcasting.html; thus must be broadcastable). We don't adopt the shapes [... 3] and [... 4 4] because there is no real broadcasted vector-matrix multiplication in pytorch. [... 3] and [... 4 4] will be converted to [... 1 3] and [... 4 4] and apply a broadcasted matrix-matrix multiplication.
     """
     if pts.device != tf_mat.device:
         raise ValueError(f"pts and tf_mat must be on the same device, got {pts.device} and {tf_mat.device}")
 
     broadcasted_shape = torch.broadcast_shapes(pts.shape[:-2], tf_mat.shape[:-2])
-    return TransformPoints.apply(
+    return TransformPoints.apply(  # pyright: ignore[reportReturnType]
         pts.expand(broadcasted_shape + pts.shape[-2:]), tf_mat.expand(broadcasted_shape + tf_mat.shape[-2:])
-    )  # type: ignore
+    )
 
 
 class RotatePoints(torch.autograd.Function):
@@ -982,11 +966,12 @@ class RotatePoints(torch.autograd.Function):
         return wp.to_torch(new_pts_wp).view(pts.shape)
 
     @staticmethod
-    def backward(  # type: ignore
+    def backward(
         ctx, new_pts_grad: Float[torch.Tensor, "... n 3"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... n 3"]], Optional[Float[torch.Tensor, "... 3 3"]]]:
         wp.init()
-        ctx.new_pts_wp.grad = wp.from_torch(new_pts_grad.contiguous().view(-1, 3), dtype=wp.vec3)
+        ctx.new_pts_wp.grad = wp.from_torch(new_pts_grad.contiguous().clone().view(-1, 3), dtype=wp.vec3)
+        reset_grads(ctx.pts_wp, ctx.rot_mat_wp)
         wp.launch(
             kernel=rotate_points_kernel,
             dim=(ctx.pts_wp.shape[0],),
@@ -999,7 +984,7 @@ class RotatePoints(torch.autograd.Function):
         )
         pts_grad = wp.to_torch(ctx.pts_wp.grad).view(new_pts_grad.shape) if ctx.pts_wp.requires_grad else None
         rot_mat_grad = (
-            wp.to_torch(ctx.rot_mat_wp.grad).view(new_pts_grad.shape[:-2] + (3, 3))
+            wp.to_torch(ctx.rot_mat_wp.grad).view((*new_pts_grad.shape[:-2], 3, 3))
             if ctx.rot_mat_wp.requires_grad
             else None
         )
@@ -1024,7 +1009,7 @@ def rotate_points(
         tensor([[ 0.,  1.,  0.],
                 [-1.,  0.,  0.]])
     """
-    return RotatePoints.apply(pts, rot_mat)  # type: ignore
+    return RotatePoints.apply(pts, rot_mat)  # pyright: ignore[reportReturnType]
 
 
 def project_points(
@@ -1100,19 +1085,19 @@ def rot_tl_to_tf_mat(
     if rot_mat is None and tl is None:
         raise ValueError("Either rot_mat or tl should be provided.")
     if tl is None:
-        tl = torch.zeros(rot_mat.shape[:-2] + (3,), device=rot_mat.device, dtype=rot_mat.dtype)
+        tl = torch.zeros((*rot_mat.shape[:-2], 3), device=rot_mat.device, dtype=rot_mat.dtype)
     if rot_mat is None:
-        rot_mat = torch.eye(3, device=tl.device, dtype=tl.dtype).expand(tl.shape[:-1] + (3, 3))
+        rot_mat = torch.eye(3, device=tl.device, dtype=tl.dtype).expand((*tl.shape[:-1], 3, 3))
     if rot_mat.device != tl.device:
         raise ValueError(f"rot_mat and tl must be on the same device, got {rot_mat.device} and {tl.device}")
 
     b_shape = torch.broadcast_shapes(rot_mat.shape[:-2], tl.shape[:-1])
-    rot_mat = rot_mat.expand(b_shape + (3, 3))
-    tl = tl.expand(b_shape + (3,))
+    rot_mat = rot_mat.expand((*b_shape, 3, 3))
+    tl = tl.expand((*b_shape, 3))
 
     tf_mat_3x4 = torch.cat([rot_mat, tl.unsqueeze(-1)], dim=-1)
     last_row = torch.tensor([0.0, 0.0, 0.0, 1.0], device=tl.device, dtype=tl.dtype)
-    last_row = last_row.expand(b_shape + (1, 4))
+    last_row = last_row.expand((*b_shape, 1, 4))
     return torch.cat([tf_mat_3x4, last_row], dim=-2)
 
 
@@ -1139,13 +1124,12 @@ class InverseTfMat(torch.autograd.Function):
         return wp.to_torch(tf_mat_inv_wp).view(tf_mat.shape)
 
     @staticmethod
-    def backward(  # type: ignore
+    def backward(
         ctx, tf_mat_inv_grad: Float[torch.Tensor, "... 4 4"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 4 4"]]]:
         wp.init()
-        if ctx.tf_mat_wp.grad is not None:
-            ctx.tf_mat_wp.grad.zero_()
-        ctx.tf_mat_inv_wp.grad = wp.from_torch(tf_mat_inv_grad.contiguous().view(-1, 4, 4), dtype=wp.mat44)
+        ctx.tf_mat_inv_wp.grad = wp.from_torch(tf_mat_inv_grad.contiguous().clone().view(-1, 4, 4), dtype=wp.mat44)
+        reset_grads(ctx.tf_mat_wp)
         wp.launch(
             kernel=inverse_tf_mat_kernel,
             dim=(ctx.tf_mat_wp.shape[0],),
@@ -1173,7 +1157,7 @@ def inverse_tf_mat(tf_mat: Float[torch.Tensor, "... 4 4"]) -> Float[torch.Tensor
         >>> torch.allclose(inverse_tf_mat(tf_mat) @ tf_mat, torch.eye(4), atol=1e-5)
         True
     """
-    return InverseTfMat.apply(tf_mat)  # type: ignore
+    return InverseTfMat.apply(tf_mat)  # pyright: ignore[reportReturnType]
 
 
 def pose7_to_tf_mat(pose7: Float[torch.Tensor, "... 7"]) -> Float[torch.Tensor, "... 4 4"]:

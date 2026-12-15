@@ -3,11 +3,11 @@
 import numpy as np
 import torch
 
-from robokit.terms.sparse.trajectory_smoothness_task import _temporal_differences
+from robokit.costs.sparse.trajectory_smoothness_cost import _temporal_differences
 
 
 def initialization_frames(visible: np.ndarray, times: np.ndarray, count: int, guided: np.ndarray) -> np.ndarray:
-    """Search jointly visible interval boundaries, then spread guided frames; visibility `[T,V]` prefers two views, `[T]` retains supplied visibility, while absent or partial masks still constrain refinement."""
+    """Pick `count` frames at the boundaries of jointly visible intervals, then spread the `guided` ones by time."""
     if visible.ndim == 2:
         counts = visible.sum(-1)
         visible = counts >= max(1, min(2, int(counts.max())))
@@ -40,13 +40,13 @@ def trajectory_normal_equations(
     acceleration_weight: float = 0.02,
     free_cameras: bool = False,
 ) -> tuple:
-    """Assemble one coupled system from [views, frames, 6+joints] image blocks; joint smoothness uses source timestamps, no recorded states or task-specific priors.
+    """Assemble one coupled system from [views, frames, 6+joints] image blocks, smoothing joints over source times.
 
     >>> # xdoctest: +REQUIRES(module:nvdiffrast)
     >>> q = torch.zeros((3, 1))
     >>> h = torch.zeros((1, 3, 7, 7))
     >>> g = torch.zeros((1, 3, 7))
-    >>> matrix, vector, cost = trajectory_normal_equations(q, h, g, torch.arange(3.))
+    >>> matrix, vector, cost = trajectory_normal_equations(q, h, g, torch.arange(3.0))
     >>> matrix.shape, vector.shape, cost.item()
     (torch.Size([3, 3]), torch.Size([3]), 0.0)
     """

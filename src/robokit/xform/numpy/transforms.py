@@ -26,7 +26,7 @@ def expand_tf_mat(tf_mat: Float[np.ndarray, "... 3 4"]) -> Float[np.ndarray, "..
     if tf_mat.shape[-2:] == (3, 4):
         last_row = np.array([0.0, 0.0, 0.0, 1.0], dtype=tf_mat.dtype)
         # broadcast last_row to match batch dimensions
-        last_row = np.broadcast_to(last_row, tf_mat.shape[:-2] + (1, 4))
+        last_row = np.broadcast_to(last_row, (*tf_mat.shape[:-2], 1, 4))
         tf_mat = np.concatenate([tf_mat, last_row], axis=-2)
     return tf_mat
 
@@ -63,11 +63,11 @@ def rot_tl_to_tf_mat(
                [0., 0., 0., 1.]], dtype=float32)
     """
     if rot_mat is not None and tl is None:
-        tl = np.zeros(rot_mat.shape[:-2] + (3,), dtype=rot_mat.dtype)
+        tl = np.zeros((*rot_mat.shape[:-2], 3), dtype=rot_mat.dtype)
     elif rot_mat is None and tl is not None:
         rot_mat = np.eye(3, dtype=tl.dtype)
         # broadcast rot_mat to match batch dimensions of tl
-        rot_mat = np.broadcast_to(rot_mat, tl.shape[:-1] + (3, 3))
+        rot_mat = np.broadcast_to(rot_mat, (*tl.shape[:-1], 3, 3))
     elif rot_mat is None and tl is None:
         raise ValueError("Either rot_mat or tl should be provided.")
 
@@ -76,8 +76,8 @@ def rot_tl_to_tf_mat(
 
     # broadcast shapes
     b_shape = np.broadcast_shapes(rot_mat.shape[:-2], tl.shape[:-1])
-    rot_mat = np.broadcast_to(rot_mat, b_shape + (3, 3))
-    tl = np.broadcast_to(tl, b_shape + (3,))
+    rot_mat = np.broadcast_to(rot_mat, (*b_shape, 3, 3))
+    tl = np.broadcast_to(tl, (*b_shape, 3))
 
     tf_mat = np.concatenate([rot_mat, tl[..., np.newaxis]], axis=-1)
     return expand_tf_mat(tf_mat)
@@ -93,8 +93,9 @@ def inverse_tf_mat(tf_mat: Float[np.ndarray, "... 4 4"]) -> Float[np.ndarray, ".
         np.ndarray: Inverted transformation matrix in shape [... 4 4].
 
     Examples:
-        >>> tf_mat = rot_tl_to_tf_mat(np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], dtype=np.float32),
-        ...                           np.array([1, 2, 3], dtype=np.float32))
+        >>> tf_mat = rot_tl_to_tf_mat(
+        ...     np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], dtype=np.float32), np.array([1, 2, 3], dtype=np.float32)
+        ... )
         >>> np.allclose(inverse_tf_mat(tf_mat) @ tf_mat, np.eye(4), atol=1e-6)
         True
     """
@@ -184,7 +185,7 @@ def rotate_points(
 def project_points(
     pts: Float[np.ndarray, "... n 3"], intrinsic: Float[np.ndarray, "... 3 3"]
 ) -> Float[np.ndarray, "... n 2"]:
-    """Project camera-frame 3D points to pixels with pinhole intrinsics (OpenCV axes: x right, y down, z forward). Depth is clamped at 1e-3 m (`u = fx x / max(z, 1e-3) + cx`), so points at or behind the camera stay finite. World points project as `project_points(transform_points(pts, T_camera_world), intrinsic)`.
+    """Project camera-frame 3D points to pixels with pinhole intrinsics in OpenCV axes, clamping depth at 1e-3 m.
 
     Args:
         pts (np.ndarray): Camera-frame 3D points in shape [... n 3].
@@ -204,11 +205,11 @@ def project_points(
 
 
 __all__ = [
-    "rot_tl_to_tf_mat",
     "expand_tf_mat",
     "inverse_tf_mat",
     "pose7_to_tf_mat",
+    "rot_tl_to_tf_mat",
+    "rotate_points",
     "tf_mat_to_pose7",
     "transform_points",
-    "rotate_points",
 ]

@@ -1,0 +1,186 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  ffdistal:
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - mfknuckle  # Never
+  - rfknuckle  # Never
+  - rfproximal  # Never
+  ffknuckle:
+  - ffdistal  # Never
+  - ffmiddle  # Never
+  - ffproximal  # Adjacent
+  - lfdistal  # Never
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - lfmiddle  # Never
+  - lfproximal  # Never
+  - mfdistal  # Never
+  - mfknuckle  # Never
+  - mfmiddle  # Never
+  - mfproximal  # Never
+  - rfdistal  # Never
+  - rfknuckle  # Never
+  - rfmiddle  # Never
+  - rfproximal  # Never
+  - thproximal  # Never
+  ffmiddle:
+  - ffdistal  # Adjacent
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - lfproximal  # Never
+  - mfknuckle  # Never
+  - rfknuckle  # Never
+  ffproximal:
+  - ffdistal  # Never
+  - ffmiddle  # Adjacent
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - lfproximal  # Never
+  - mfknuckle  # Never
+  - mfproximal  # Default
+  - rfknuckle  # Never
+  - thproximal  # Never
+  forearm:
+  - ffdistal  # Never
+  - ffknuckle  # Never
+  - ffmiddle  # Never
+  - ffproximal  # Never
+  - lfdistal  # Never
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - lfmiddle  # Never
+  - lfproximal  # Never
+  - mfdistal  # Never
+  - mfknuckle  # Never
+  - mfmiddle  # Never
+  - mfproximal  # Never
+  - palm  # Never
+  - rfdistal  # Never
+  - rfknuckle  # Never
+  - rfmiddle  # Never
+  - rfproximal  # Never
+  - thdistal  # Never
+  - thmiddle  # Never
+  - thproximal  # Never
+  - wrist  # Adjacent
+  lfdistal:
+  - thproximal  # Never
+  lfknuckle:
+  - lfdistal  # Never
+  - lfmiddle  # Never
+  - lfproximal  # Adjacent
+  - thdistal  # Never
+  - thmiddle  # Never
+  - thproximal  # Never
+  lfmetacarpal:
+  - lfknuckle  # Adjacent
+  - lfmiddle  # Never
+  - lfproximal  # Never
+  - thdistal  # Never
+  - thmiddle  # Never
+  - thproximal  # Never
+  lfmiddle:
+  - lfdistal  # Adjacent
+  lfproximal:
+  - lfdistal  # Never
+  - lfmiddle  # Adjacent
+  - thproximal  # Never
+  mfdistal:
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - rfknuckle  # Never
+  mfknuckle:
+  - lfdistal  # Never
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - lfmiddle  # Never
+  - lfproximal  # Never
+  - mfdistal  # Never
+  - mfmiddle  # Never
+  - mfproximal  # Adjacent
+  - rfdistal  # Never
+  - rfknuckle  # Never
+  - rfmiddle  # Never
+  - rfproximal  # Never
+  - thproximal  # Never
+  mfmiddle:
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - mfdistal  # Adjacent
+  - rfknuckle  # Never
+  mfproximal:
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - mfdistal  # Never
+  - mfmiddle  # Adjacent
+  - rfknuckle  # Never
+  - rfproximal  # Default
+  - thproximal  # Never
+  palm:
+  - ffknuckle  # Adjacent
+  - ffmiddle  # Never
+  - ffproximal  # Never
+  - lfdistal  # Never
+  - lfknuckle  # Never
+  - lfmetacarpal  # Adjacent
+  - lfmiddle  # Never
+  - lfproximal  # Never
+  - mfknuckle  # Adjacent
+  - mfmiddle  # Never
+  - mfproximal  # Never
+  - rfknuckle  # Adjacent
+  - rfmiddle  # Never
+  - rfproximal  # Never
+  - thproximal  # Always
+  rfdistal:
+  - thproximal  # Never
+  rfknuckle:
+  - lfdistal  # Never
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - lfmiddle  # Never
+  - rfdistal  # Never
+  - rfmiddle  # Never
+  - rfproximal  # Adjacent
+  - thmiddle  # Never
+  - thproximal  # Never
+  rfmiddle:
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - rfdistal  # Adjacent
+  - thproximal  # Never
+  rfproximal:
+  - lfmetacarpal  # Never
+  - lfproximal  # Default
+  - rfdistal  # Never
+  - rfmiddle  # Adjacent
+  - thproximal  # Never
+  thmiddle:
+  - thdistal  # Adjacent
+  thproximal:
+  - thdistal  # Never
+  - thmiddle  # Always
+  wrist:
+  - ffdistal  # Never
+  - ffknuckle  # Never
+  - ffmiddle  # Never
+  - ffproximal  # Never
+  - lfdistal  # Never
+  - lfknuckle  # Never
+  - lfmetacarpal  # Never
+  - lfmiddle  # Never
+  - lfproximal  # Never
+  - mfdistal  # Never
+  - mfknuckle  # Never
+  - mfmiddle  # Never
+  - mfproximal  # Never
+  - palm  # Adjacent
+  - rfdistal  # Never
+  - rfknuckle  # Never
+  - rfmiddle  # Never
+  - rfproximal  # Never
+  - thdistal  # Never
+  - thmiddle  # Never
+  - thproximal  # Never

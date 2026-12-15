@@ -1,0 +1,11 @@
+# self-collision ignore set: link6 carries the fingers and the camera; the pads meet when closed.
+self_collision_ignore:
+  link6:
+  - link7
+  - link8
+  - camera_mount
+  link7:
+  - link8
+  - camera_mount
+  link8:
+  - camera_mount

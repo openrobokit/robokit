@@ -1,0 +1,45 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  base:
+  - linear_module  # Adjacent
+  - linear_module_2  # Adjacent
+  base_link:
+  - link_1  # Adjacent
+  - link_2  # Always
+  - link_3  # Default
+  linear_module:
+  - linear_module_2  # Default
+  link_1:
+  - link_2  # Adjacent
+  - link_3  # Default
+  - link_4  # Default
+  - link_5  # Default
+  - link_6  # Default
+  link_2:
+  - link_3  # Adjacent
+  - link_4  # Default
+  - link_5  # Default
+  - link_6  # Default
+  link_3:
+  - base  # Never
+  - linear_module  # Never
+  - linear_module_2  # Never
+  - link_4  # Adjacent
+  - link_5  # Default
+  - link_6  # Default
+  link_4:
+  - base  # Never
+  - linear_module  # Never
+  - linear_module_2  # Never
+  - link_5  # Adjacent
+  - link_6  # Always
+  link_5:
+  - base  # Adjacent
+  - linear_module  # Never
+  - linear_module_2  # Never
+  - link_6  # Adjacent
+  link_6:
+  - base  # Adjacent
+  - linear_module  # Adjacent
+  - linear_module_2  # Adjacent

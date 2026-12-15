@@ -31,7 +31,7 @@ flowchart TD
 
 ## Quick start
 
-From [src/robokit/examples/hand_eye_calibration/01_sim_rgb.py](../../src/robokit/examples/hand_eye_calibration/01_sim_rgb.py) (fixed camera, masks only):
+From [src/robokit/examples/optimization/hand_eye_calibration/01_sim_rgb.py](../../src/robokit/examples/optimization/hand_eye_calibration/01_sim_rgb.py) (fixed camera, masks only):
 
 ```python
 # docs: hide
@@ -77,7 +77,7 @@ handles up to ~35 cm / 45 deg of error.
 
 **Mounted camera.** For a camera on a moving mount, such as a wrist camera, pass per-sample
 `T_mount_base`. The solver then returns `T_camera_mount`. See
-[src/robokit/examples/hand_eye_calibration/02_sim_mounted.py](../../src/robokit/examples/hand_eye_calibration/02_sim_mounted.py):
+[src/robokit/examples/optimization/hand_eye_calibration/02_sim_mounted.py](../../src/robokit/examples/optimization/hand_eye_calibration/02_sim_mounted.py):
 
 ```python
 # docs: hide
@@ -116,7 +116,7 @@ assert torch.isfinite(predicted).all()
 
 **Depth.** Use `presets.rgbd` to add depth on the fine levels, or `presets.depth` for depth only.
 For depth only, omit masks and pass robot-only depth, with 0 marking invalid pixels. See
-[src/robokit/examples/hand_eye_calibration/03_sim_depth.py](../../src/robokit/examples/hand_eye_calibration/03_sim_depth.py):
+[src/robokit/examples/optimization/hand_eye_calibration/03_sim_depth.py](../../src/robokit/examples/optimization/hand_eye_calibration/03_sim_depth.py):
 
 ```python
 # docs: hide
@@ -124,7 +124,7 @@ For depth only, omit masks and pass robot-only depth, with 0 marking invalid pix
 import torch
 import nvdiffrast.torch as dr
 from robokit.helpers.hand_eye_calibration.calibrator import build_robot_render_data
-from robokit.helpers.hand_eye_calibration.mask_alignment_task import _precompute_merged_mesh, _render_batch
+from robokit.helpers.hand_eye_calibration.mask_alignment_cost import _precompute_merged_mesh, _render_batch
 from robokit.robo import Robot
 
 # A one-joint box robot needs no external assets.
@@ -160,13 +160,14 @@ assert torch.isfinite(predicted).all()
 # docs: endhide
 ```
 
-For a custom schedule, set `use_depth` per `PyramidLevel`. Set `depth_weight` on the mask task
+For a custom schedule, set `use_depth` per `PyramidLevel`. Set `depth_weight` on the mask term
 in `config.terms`.
 
 **Model offsets.** Encoder zero offsets and an unknown mount also shift the rendered robot. To solve
-for them with the extrinsic, swap the pyramid's mask task for `MaskAlignmentOffsetTask`:
-`offset_joints` frees joint zeros, and `offset_link` frees the transform a link hangs from. See
-[05_sim_offsets.py](../../src/robokit/examples/hand_eye_calibration/05_sim_offsets.py) with
+for them with the extrinsic, swap the pyramid's mask term for `MaskAlignmentOffsetCost`:
+`offset_joints` frees joint zeros, and `offset_link` frees the transform a link hangs from.
+`presets.build_offset_config` builds it with rest terms on the offsets. See
+[05_sim_offsets.py](../../src/robokit/examples/optimization/hand_eye_calibration/05_sim_offsets.py) with
 `--offset joints` or `--offset mount`:
 
 ```python
@@ -195,15 +196,11 @@ initial = torch.eye(4, device="cuda")
 initial[2, 3] = 1.5
 masks = compute_robot_masks(robot, q, intrinsic, initial, H, W)
 # docs: endhide
-from dataclasses import replace
 import warp as wp
-from robokit.opt.var_values import VarKey
-from robokit.helpers.hand_eye_calibration.mask_alignment_task import MaskAlignmentOffsetTask
-from robokit.terms.dense.configuration_task import ConfigurationTask
+from robokit.costs.cost import VarKey
 
-rest = ConfigurationTask(rest_q=robot.spec.zero_q, weight=150.0, var_key=VarKey.QPOS_OFFSET)
-mask_term = MaskAlignmentOffsetTask(offset_joints=list(range(robot.num_actuated_joints)))
-hec = HandEyeCalibrator(replace(presets.rgb, terms=[mask_term, rest]), robot, intrinsic, H, W)
+config = presets.build_offset_config(masks.sum().item(), joints=range(robot.num_actuated_joints))
+hec = HandEyeCalibrator(config, robot, intrinsic, H, W)
 predicted = hec.solve(initial, target_masks=masks, q=q)
 delta_q = wp.to_torch(hec.last_var.get(VarKey.QPOS_OFFSET).x)[0]  # radians, add to measured q
 # docs: hide
@@ -214,13 +211,13 @@ assert torch.isfinite(predicted).all() and torch.isfinite(delta_q).all()
 
 `config.terms` holds every cost term, mask alignment included.
 
-Set `offset_link_dofs` to free only the mount's translation or rotation. Weakly observable dofs,
-such as roll about a round wrist flange, drift; the `ConfigurationTask` holds them near nominal.
+Set `link_dofs` to free only the mount's translation or rotation. Weakly observable dofs,
+such as roll about a round wrist flange, drift; the rest terms hold them near nominal.
 
-**Real hardware.** [src/robokit/examples/hand_eye_calibration/04_real_xarm.py](../../src/robokit/examples/hand_eye_calibration/04_real_xarm.py)
+**Real hardware.** [src/robokit/examples/optimization/hand_eye_calibration/04_real_xarm.py](../../src/robokit/examples/optimization/hand_eye_calibration/04_real_xarm.py)
 runs the full pipeline on an xArm + RealSense. It captures images at several joint configurations,
 segments the arm with SAM2, takes an initial guess dragged in viser, then solves. For larger initial
-errors, raise `candidate_noise_t/r`, `num_candidates` and iterations, as the example does.
+errors, `presets.rgb_rough` raises `candidate_noise_t/r`, `num_candidates` and iterations.
 
 **Unknown frame qpos.** Fit q from silhouette views of one frame.
 
@@ -233,7 +230,7 @@ errors, raise `candidate_noise_t/r`, `num_candidates` and iterations, as the exa
 Pass `target_masks[V,H,W]` and an optional initial `q[J]`. Read the result from `last_q[J]`.
 Omit `q` to search the full joint limits.
 
-[Frame and trajectory comparison](../../src/robokit/examples/hand_eye_calibration/06_sim_qpos.py).
+[Frame and trajectory comparison](../../src/robokit/examples/optimization/hand_eye_calibration/06_sim_qpos.py).
 
 **Joint trajectories (experimental).** `QposTrajectoryCalibrator` fits a smooth `last_q[T,J]`
 from `masks[T,V,H,W]` and `timestamps[T]`. Use `presets.rgb_qpos_trajectory` for fixed cameras,
@@ -242,5 +239,5 @@ or `presets.rgb_qpos_trajectory_camera` to also refine static cameras.
 Both APIs also take image keypoints through `keypoint_links` and `target_keypoints`. NaNs mark
 missing points.
 
-[Trajectory example](../../src/robokit/examples/hand_eye_calibration/06_sim_qpos.py)
+[Trajectory example](../../src/robokit/examples/optimization/hand_eye_calibration/06_sim_qpos.py)
 · [Benchmark](../../scripts/benchmark/hand_eye_calibration/README.md).

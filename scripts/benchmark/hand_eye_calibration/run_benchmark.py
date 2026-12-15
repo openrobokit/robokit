@@ -1,7 +1,7 @@
 # /// script
 # dependencies = [
 #   "robokit[pt-cu126]",
-#   "warp-lang==1.10.1",
+#   "warp-lang==1.13.0",
 #   "torch==2.9.1",
 #   "nvdiffrast==0.3.3+pt2.9.1cu126",
 #   "easyhec",
@@ -35,11 +35,8 @@ Usage:
     uv run scripts/benchmark/hand_eye_calibration/run_benchmark.py so100-easy
 """
 
-import csv
-import subprocess
 import sys
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 from pathlib import Path
 
 import gymnasium as gym
@@ -51,10 +48,13 @@ import transforms3d
 import tyro
 from tabulate import tabulate
 
+from robokit.assets import RUNS_DIR
+from robokit.utils.benchmark_utils import write_csv
+
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
-from scripts.benchmark.hand_eye_calibration.helper import (  # noqa: E402
+from scripts.benchmark.hand_eye_calibration.helper import (
     EasyHandEyeCalibrator,
     HECBenchmarkOutput,
     RoboKitDepthHelper,
@@ -88,17 +88,15 @@ def generate_maniskill_data(
     depth_noise_std: float = 0.0,
     depth_dropout_frac: float = 0.0,
 ) -> dict:
-    """Generate ManiSkill HEC data; optional sensor/segmentation corruption leaves ground-truth extrinsics intact.
+    """Generate ManiSkill hand-eye calibration data, optionally corrupting the sensors and masks but not the extrinsics.
 
-    Returned fields (robot fields match `gen_example_data.py`):
-    - Robot: mesh_paths, link_poses, qpos, active_joint_names, urdf_path, T_world_base, link_names, link_world_poses.
-    - Images: masks, depths, rgb, intrinsic, H, W.
-    - Calibration: gt_extrinsic and camera_mount_poses.
+    Returns:
+        The robot fields of `gen_example_data.py`, the images and intrinsics, and the ground-truth extrinsic.
     """
     from scipy.ndimage import binary_dilation, binary_erosion
 
     torch.manual_seed(seed)
-    np.random.seed(seed)
+    np.random.seed(seed)  # noqa: NPY002  (third-party code draws from NumPy's global state)
     rng = np.random.default_rng(seed)
 
     env = gym.make(env_id)
@@ -186,8 +184,7 @@ def generate_maniskill_data(
         link_poses = []
         for link in visible_links:
             rb = link._objs[0].entity.find_component_by_type(sapien.render.RenderBodyComponent)
-            for rs in rb.render_shapes:
-                link_poses.append((link.pose.sp * rs.local_pose).to_transformation_matrix())
+            link_poses.extend((link.pose.sp * rs.local_pose).to_transformation_matrix() for rs in rb.render_shapes)
         link_poses_all.append(np.stack(link_poses))
 
     # Build robot masks from segmentation IDs, then optionally corrupt them.
@@ -230,8 +227,7 @@ def generate_maniskill_data(
     mesh_paths: list[str] = []
     for link in visible_links:
         rb = link._objs[0].entity.find_component_by_type(sapien.render.RenderBodyComponent)
-        for rs in rb.render_shapes:
-            mesh_paths.append(rs.filename)
+        mesh_paths.extend(rs.filename for rs in rb.render_shapes)
 
     active_joint_names = [j.name for j in base_env.agent.robot.active_joints]
     urdf_path = base_env.agent.urdf_path
@@ -241,24 +237,24 @@ def generate_maniskill_data(
 
     device = torch.device("cuda")
     T_mount_world_t = torch.from_numpy(np.stack(T_mount_world)).float().to(device) if T_mount_world else None
-    return dict(
-        mesh_paths=mesh_paths,
-        link_poses=torch.from_numpy(np.stack(link_poses_all)).float().to(device),
-        masks=torch.from_numpy(robot_masks).float().to(device),
-        depths=torch.from_numpy(robot_depths).float().to(device),
-        rgb=np.stack(rgb_images),
-        intrinsic=torch.from_numpy(intrinsic_solver).float().to(device),
-        gt_extrinsic=torch.from_numpy(camera_pose).float().to(device),
-        camera_mount_poses=T_mount_world_t,
-        H=H,
-        W=W,
-        qpos=np.stack(qpos_all),
-        active_joint_names=active_joint_names,
-        urdf_path=urdf_path,
-        T_world_base=T_world_base,
-        link_names=link_names,
-        link_world_poses=np.stack(T_world_link_all),
-    )
+    return {
+        "mesh_paths": mesh_paths,
+        "link_poses": torch.from_numpy(np.stack(link_poses_all)).float().to(device),
+        "masks": torch.from_numpy(robot_masks).float().to(device),
+        "depths": torch.from_numpy(robot_depths).float().to(device),
+        "rgb": np.stack(rgb_images),
+        "intrinsic": torch.from_numpy(intrinsic_solver).float().to(device),
+        "gt_extrinsic": torch.from_numpy(camera_pose).float().to(device),
+        "camera_mount_poses": T_mount_world_t,
+        "H": H,
+        "W": W,
+        "qpos": np.stack(qpos_all),
+        "active_joint_names": active_joint_names,
+        "urdf_path": urdf_path,
+        "T_world_base": T_world_base,
+        "link_names": link_names,
+        "link_world_poses": np.stack(T_world_link_all),
+    }
 
 
 # --- pose perturbation -----------------------------------------------------
@@ -271,26 +267,6 @@ def perturb_pose(T: torch.Tensor, pos_error: float, rot_error_deg: float, rng: n
     rand_axis /= np.linalg.norm(rand_axis)
     T_np[:3, :3] = transforms3d.axangles.axangle2mat(rand_axis, np.deg2rad(rot_error_deg)) @ T_np[:3, :3]
     return torch.from_numpy(T_np).float().to(T.device)
-
-
-def _run_info() -> str:
-    """Where the numbers came from: card, CPU, commit and date. Timings mean nothing without them."""
-    gpu = subprocess.run(
-        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, check=False
-    ).stdout.splitlines()
-    cpu = [line for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")]
-    commit = subprocess.run(
-        ["git", "-C", str(Path(__file__).parent), "rev-parse", "--short", "HEAD"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return (
-        f"gpu={gpu[0].strip() if gpu else 'unknown'}"
-        f" | cpu={cpu[0].split(':', 1)[1].strip() if cpu else 'unknown'}"
-        f" | commit={commit.stdout.strip() or 'unknown'}"
-        f" | date={datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
-    )
 
 
 COLUMNS = [
@@ -333,14 +309,14 @@ class Config:
 
 
 # hard: a larger initial error, noisier masks, joint noise and bias, and intrinsic error
-_HARD_NOISE = dict(
-    mask_dilation_px=3,
-    mask_dropout_frac=0.005,
-    joint_noise_std=0.003,
-    joint_bias_std=0.002,
-    intrinsic_noise=0.005,
-)
-_SO100 = dict(env_id="SO100GraspCube-v1", camera_name="render_camera")
+_HARD_NOISE = {
+    "mask_dilation_px": 3,
+    "mask_dropout_frac": 0.005,
+    "joint_noise_std": 0.003,
+    "joint_bias_std": 0.002,
+    "intrinsic_noise": 0.005,
+}
+_SO100 = {"env_id": "SO100GraspCube-v1", "camera_name": "render_camera"}
 CONFIGS = {
     "panda-easy": Config(),
     "panda-hard": Config(samples=15, pos_error=0.35, rot_error=45.0, **_HARD_NOISE),
@@ -398,9 +374,9 @@ def run_benchmark(cfg: Config):
         preset = next((k for k, v in CONFIGS.items() if v == cfg), None) or next(
             (k for k, v in CONFIGS.items() if replace(v, csv_path=cfg.csv_path, methods=cfg.methods) == cfg), "custom"
         )
-        (Path(__file__).parent / "outputs" / preset).mkdir(parents=True, exist_ok=True)
+        (RUNS_DIR / "benchmark/hand_eye_calibration" / preset).mkdir(parents=True, exist_ok=True)
         np.savez(
-            Path(__file__).parent / "outputs" / preset / f"{name}.npz",
+            RUNS_DIR / "benchmark/hand_eye_calibration" / preset / f"{name}.npz",
             initial=torch.stack(initial_extrinsics).cpu().numpy(),
             predicted=np.stack([o.predicted for o in results[name]]),
             trans_err_cm=[o.trans_err_cm for o in results[name]],
@@ -441,16 +417,7 @@ def run_benchmark(cfg: Config):
     )
 
     if cfg.save_csv:
-        existing = []
-        if Path(cfg.csv_path).exists():
-            with open(cfg.csv_path) as handle:
-                existing = list(csv.reader(line for line in handle if not line.startswith("#")))[1:]
-        existing = [r for r in existing if (r[0], r[1]) not in {(row[0], row[1]) for row in rows}]
-        with open(cfg.csv_path, "w", newline="") as handle:
-            handle.write(f"# {_run_info()}\n")
-            writer = csv.writer(handle)
-            writer.writerow(COLUMNS)
-            writer.writerows(existing + rows)
+        write_csv(cfg.csv_path, [dict(zip(COLUMNS, row)) for row in rows], key=["preset", "method"])
         print(f"saved {cfg.csv_path}")
 
 

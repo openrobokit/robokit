@@ -7,19 +7,20 @@ from typing import Dict, List, Optional, Tuple, cast
 import numpy as np
 import warp as wp
 
-from robokit.geom import MeshGeom, WarpScene
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.force_closure_cost import ForceClosureCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.dense.scene_collision_cost import SceneCollisionCost
+from robokit.costs.dense.scene_distance_cost import SceneDistanceCost
+from robokit.geom import WarpScene
 from robokit.helpers.full_body_retargeting.clip import FullBodyClip, HandTrack
 from robokit.helpers.full_body_retargeting.config import HandTrajectory
 from robokit.helpers.full_body_retargeting.retargeting import FullBodyRetargeter
-from robokit.opt.lm_optimizer import LMOptimizer, LMOptimizerConfig
-from robokit.opt.var_values import VarKey, VarValues
+from robokit.opt.lm.optimizer import LMOptimizer, LMOptimizerConfig
+from robokit.opt.var_values import VarValues
 from robokit.robo import Robot
 from robokit.robo.robot_state import RobotState
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.force_closure_task import ForceClosureTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.scene_collision_task import SceneCollisionTask
-from robokit.terms.dense.scene_distance_task import SceneDistanceTask
 from robokit.utils.warp_utils import wp_vec7
 from robokit.xform.numpy import (
     axis_angle_to_matrix,
@@ -84,12 +85,12 @@ def _contact_runs(mask: np.ndarray) -> List[Tuple[int, int, np.ndarray]]:
 
 @dataclass
 class _GraspBatch:
-    geom: MeshGeom
+    scene: WarpScene
     solver: LMOptimizer
     values: VarValues
     pads: wp.array
     links: wp.array
-    anchor: ConfigurationTask
+    anchor: ConfigurationCost
 
 
 def _refine_grasps(
@@ -148,9 +149,8 @@ def _refine_grasps(
     meshes = [hand.track.object_mesh for hand, _, _, _ in runs if hand.track.object_mesh is not None]
     cache_key = (id(robot), num_slots)
     batch = cache.get(cache_key)
-    if batch is None or batch.geom.num_scenes != num_runs:
-        geom = MeshGeom(meshes, np.arange(num_runs + 1, dtype=np.int32))
-        scene = WarpScene(num_runs, device).add(geom)
+    if batch is None or batch.scene.num_scenes != num_runs:
+        scene = WarpScene(num_runs, device).add("mesh", meshes, np.arange(num_runs + 1, dtype=np.int32))
         pads_wp = wp.from_numpy(pads, dtype=wp.vec3, device=device)
         links_wp = wp.from_numpy(link_rows, dtype=wp.int32, device=device)
         base_wp = wp.from_numpy(T_object_base_init, dtype=wp_vec7, device=device)
@@ -159,7 +159,7 @@ def _refine_grasps(
         # the thumb carries as much force weight as all other slots together
         force_weights = (1.0, *((1.0 / (num_slots - 1),) * (num_slots - 1)))
         # the pads are enumerated above, so they are pinned rather than chosen by the solver
-        distance = SceneDistanceTask(
+        distance = SceneDistanceCost(
             robot=robot,
             warp_meshes=scene,
             num_contact_points=num_slots,
@@ -168,7 +168,7 @@ def _refine_grasps(
             weight=600.0,
             residual_mode="abs",
         )
-        anchor_task = ConfigurationTask(
+        anchor_task = ConfigurationCost(
             robot,
             rest_q=q_anchor,
             T_world_base_rest=base_wp,
@@ -177,7 +177,7 @@ def _refine_grasps(
         )
         terms = [
             distance,
-            ForceClosureTask(
+            ForceClosureCost(
                 robot=robot,
                 warp_meshes=scene,
                 num_contact_points=num_slots,
@@ -185,10 +185,10 @@ def _refine_grasps(
                 contact_points_link_indices=links_wp,
                 contact_force_weights=force_weights,
                 weight=20.0,
-                distance_task=distance,  # one contact query serves both terms
+                distance_term=distance,  # one contact query serves both terms
             ),
             PositionLimit(robot=robot, weight=10.0, residual_mode="abs"),
-            SceneCollisionTask(
+            SceneCollisionCost(
                 robot=robot,
                 scene=scene,
                 scene_indices=wp.array(np.arange(num_runs), dtype=wp.int32, device=device),
@@ -198,11 +198,11 @@ def _refine_grasps(
             ),
             anchor_task,
         ]
-        solver = LMOptimizer(terms, LMOptimizerConfig(max_iter=48, lm_lambda=2.0), device)
-        batch = _GraspBatch(geom, solver, VarValues({VarKey.ROBOT: state}), pads_wp, links_wp, anchor_task)
+        solver = LMOptimizerConfig(max_iter=48, lm_lambda=2.0).build(terms, device)
+        batch = _GraspBatch(scene, solver, VarValues({VarKey.ROBOT: state}), pads_wp, links_wp, anchor_task)
         cache[cache_key] = batch
     else:
-        batch.geom.update(meshes=meshes)
+        batch.scene.update(0, meshes)
         wp.copy(batch.pads, wp.from_numpy(pads, dtype=wp.vec3, device=device))
         wp.copy(batch.links, wp.from_numpy(link_rows, dtype=wp.int32, device=device))
         state = cast(RobotState, batch.values.get(VarKey.ROBOT))
@@ -212,7 +212,7 @@ def _refine_grasps(
         batch.anchor.set_target(
             rest_q=wp.from_numpy(q_anchor, dtype=wp.float32, device=device), T_world_base_rest=state.T_world_base
         )
-        scene = cast(SceneDistanceTask, batch.solver.terms[0]).warp_meshes
+        scene = cast(SceneDistanceCost, batch.solver.terms[0]).warp_meshes
     optimized = cast(RobotState, batch.solver.solve(batch.values)[0].get(VarKey.ROBOT))
     q = np.clip(
         optimized.q.numpy(), robot.spec.actuated_joint_limits[:, 0], robot.spec.actuated_joint_limits[:, 1]
@@ -366,10 +366,8 @@ def solve_grasp_refine_batch(
 
     Example:
         >>> # xdoctest: +REQUIRES(env:ROBOKIT_PARAHOME_DOCS==1)
-        >>> from robokit.assets.datasets import parahome
-        >>> from robokit.helpers.full_body_retargeting.parahome_utils import find_parahome_intervals, load_parahome_clip
-        >>> root = str(parahome.data_root())
-        >>> clip = load_parahome_clip(root, find_parahome_intervals(root, "s1")[2])
+        >>> from robokit.helpers.full_body_retargeting import find_intervals, load_clip
+        >>> clip = load_clip(find_intervals("parahome", "s1")[2])
         >>> results = solve_grasp_refine_batch([clip, clip], FullBodyRetargeter(), max_frames=5)
         >>> len(results), len(results[0].qpos)
         (2, 5)
@@ -391,9 +389,7 @@ def solve_grasp_refine_batch(
             hands[i][side] = _Hand(
                 track=track,
                 robot=robot,
-                scene=None
-                if track.object_mesh is None
-                else WarpScene(1, device).add(MeshGeom([track.object_mesh], np.asarray([0, 1], dtype=np.int32))),
+                scene=None if track.object_mesh is None else WarpScene(1, device).add("mesh", [track.object_mesh]),
                 q=row[:, 7:].copy(),
                 T_object_base=inverse_tf_mat(pose7_to_tf_mat(track.T_native_object[:length]))
                 @ pose7_to_tf_mat(row[:, :7]),

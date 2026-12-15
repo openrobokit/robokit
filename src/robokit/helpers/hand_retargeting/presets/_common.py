@@ -1,22 +1,34 @@
 """Shared data and helpers for built-in hand presets."""
 
 from copy import deepcopy
-from dataclasses import replace
-from typing import Dict, Mapping, Sequence, Tuple
+from dataclasses import fields, replace
+from types import ModuleType
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from robokit.helpers.hand_retargeting.config import HandContext, HandRetargeterOnlineConfig, HandSpec, _online_solver
-from robokit.helpers.hand_retargeting.kinematics_utils import build_retargeting_pairs
-from robokit.opt.sampler import RobertsSamplerConfig
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.frame_vector_task import FrameVectorTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.smoothness_task import SmoothnessTask
-from robokit.utils.ee_coord_utils import MANOPTH_HAND_COORD_SPEC
+from robokit.assets.datasets.spider import PALM_AXES
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.frame_vector_cost import FrameVectorCost
+from robokit.costs.dense.rotation_cost import RotationCost
+from robokit.costs.dense.scene_collision_cost import SceneCollisionCost
+from robokit.costs.sparse.trajectory_collision_cost import TrajectoryCollisionCost
+from robokit.costs.sparse.trajectory_position_cost import TrajectoryContactCost, TrajectoryPositionCost
+from robokit.costs.sparse.trajectory_surface_contact_cost import TrajectorySurfaceContactCost
+from robokit.costs.trajectory_cost import TrajectoryCost
+from robokit.helpers.hand_retargeting.config import (
+    HandContext,
+    HandRetargeterOfflineConfig,
+    HandRetargeterOnlineConfig,
+    HandSpec,
+    HandTrajectoryConfig,
+)
+from robokit.opt.optimizer import ResidualCost
+from robokit.opt.population_solver import PopulationSolverConfig
+from robokit.utils.ee_coord_utils import MANO_RIGHT_HAND_COORD_SPEC
 
 
-TARGET_COORD_SPEC = MANOPTH_HAND_COORD_SPEC
+TARGET_COORD_SPEC = MANO_RIGHT_HAND_COORD_SPEC
 TARGET_NAMES = (
     "wrist",
     "thumb_cmc",
@@ -82,72 +94,201 @@ def correspondences(
     return {(target_link_names[origin], target_link_names[task], origin, task): weight for origin, task in target_pairs}
 
 
-def wrist_config(
+def offline_config(
     spec: HandSpec,
     online: HandRetargeterOnlineConfig,
     *,
-    fingertip_weight: float = 24.0,
-    wrist_weight: float = 0.1,
-    direction_weight: float = 10.0,
-    wrist_direction_weight: float = 10.0,
-    q_smoothness_weight: float = 0.5,
-) -> HandRetargeterOnlineConfig:
-    """Build wrist-tracking settings while retaining the hand's vector and collision terms.
+    wrist_weight: float = 10.0,
+    fingertip_weight: float = 8.0,
+    rotation_weight: float = 0.05,
+    sigma: float = 2.5,
+    solver: Optional[PopulationSolverConfig] = None,  # replaces online's per-frame solve
+    start_iters: int = 0,
+) -> HandRetargeterOfflineConfig:
+    """Build offline settings: online's objective (its self-collision: load the spheres), the wrist and tips, smoothed.
 
     Example:
-        >>> from robokit.helpers.hand_retargeting.presets import inspire
-        >>> config = wrist_config(inspire.spec, inspire.online, fingertip_weight=48.0)
-        >>> config.reference_origin, config.task("positions").weight["thumb_tip"], config.solver.num_candidates
-        ('wrist', 48.0, [64, 8, 1])
+        >>> from robokit.helpers.hand_retargeting.presets import shadow
+        >>> config = offline_config(shadow.spec, shadow.online)
+        >>> config.reference_origin, config.output_ema_alpha, [term.name for term in config.terms][-3:]
+        ('wrist', 1.0, ['wrist', 'fingertips', 'root_rotation'])
     """
     ctx = HandContext
-    names = [name for name in spec.target_names if name in spec.target_link_names]
-    pairs = [(names[i], names[j]) for i, j in build_retargeting_pairs(spec, names, include_root=True)]
-    return replace(
-        online,
-        terms=[
-            FrameVectorTask(
-                targets=ctx.POINTS,
-                target_names=ctx.TARGET_NAMES,
-                target_links=ctx.TARGET_LINK_NAMES,
-                weight={
-                    spec.root_target_name: wrist_weight,
-                    **dict.fromkeys(spec.contact_target_names, fingertip_weight),
-                },
-                weight_mode="normalized",
-                huber_delta=1.0,
-                name="positions",
-            ),
-            *[deepcopy(term) for term in online.terms if term.name == "vectors"],  # the hand's own
-            FrameVectorTask(
-                targets=ctx.DIRECTIONS,
-                target_names=ctx.TARGET_NAMES,
-                weight={
-                    (spec.target_link_names[a], spec.target_link_names[b], a, b): (
-                        wrist_direction_weight if spec.root_target_name in (a, b) else direction_weight
-                    )
-                    for a, b in pairs
-                },
-                weight_mode="normalized",
-                direction_only=True,
-                direction_metric="cosine",
-                name="directions",
-            ),
-            SmoothnessTask(
-                prev_var=ctx.PREVIOUS_STATE,
-                warmup_frames=1,
-                frame=ctx.FRAME,
-                weight=q_smoothness_weight,
-                base_weight=0.3 if spec.floating_base else None,
-                name="smoothness",
-            ),
-            ConfigurationTask(rest_q=ctx.REST_Q, weight=0.05, name="rest"),
-            PositionLimit(weight=100.0, name="position_limit"),
-            *[deepcopy(term) for term in online.terms if term.name == "self_collision"],  # the hand's own
-        ],
-        reference_origin="wrist",
-        output_ema_alpha=1.0,
-        base_init_sample_range=(0.0, 0.0, 0.0),
-        sampler=RobertsSamplerConfig(scale=0.05, keep_first=True),
-        solver=_online_solver((24, 40, 0), (64, 8, 1)),
+    terms = [
+        *[deepcopy(term) for term in online.terms],
+        FrameVectorCost(
+            targets=ctx.POINTS,
+            target_names=ctx.TARGET_NAMES,
+            target_links=ctx.TARGET_LINK_NAMES,
+            weight={spec.root_target_name: wrist_weight},
+            name="wrist",
+        ),
+        FrameVectorCost(  # the fingertips where the vectors put them; at target_scale 1, on the human's
+            targets=ctx.SCALED_POINTS,
+            target_names=ctx.TARGET_NAMES,
+            target_links=ctx.TARGET_LINK_NAMES,
+            weight=dict.fromkeys(spec.contact_target_names, fingertip_weight),
+            weight_mode="normalized",
+            huber_delta=1.0,
+            name="fingertips",
+        ),
+        RotationCost(
+            frame_index=ctx.ROOT_LINK, T_world_target=ctx.ROOT_POSE, weight=rotation_weight, name="root_rotation"
+        ),
+    ]
+    settings = {field.name: deepcopy(getattr(online, field.name)) for field in fields(online)}
+    settings.update(terms=terms, reference_origin="wrist", output_ema_alpha=1.0, solver=solver or settings["solver"])
+    # an arm steps each clip in one window: a fresh window could settle on another IK branch, and blend across it
+    window = HandRetargeterOfflineConfig.window if spec.floating_base else 1 << 30
+    return HandRetargeterOfflineConfig(**settings, sigma=sigma, window=window, start_iters=start_iters)
+
+
+def kinematics_config(offline: HandRetargeterOfflineConfig) -> HandRetargeterOfflineConfig:
+    """Build `offline` without its self-collision, its palm held to the human's: the fastest, its fingers free to cross.
+
+    Example:
+        >>> from robokit.helpers.hand_retargeting.presets import allegro
+        >>> [term.name for term in kinematics_config(allegro.offline).terms if "collision" in term.name]
+        []
+    """
+    config = replace(offline, terms=[deepcopy(term) for term in offline.terms if term.name != "self_collision"])
+    config.term("root_rotation").weight = 2.0  # the palm faces as the human's, as in `object_collision_config`
+    return config
+
+
+def object_collision_config(offline: HandRetargeterOfflineConfig) -> HandRetargeterOfflineConfig:
+    """Build `offline` around an object: the human's fingertips lead, the palm follows, the hand out of `scene`.
+
+    Example:
+        >>> from robokit.helpers.hand_retargeting.presets import xhand
+        >>> config = object_collision_config(xhand.offline)
+        >>> config.term("collision").weight, config.target_scale, config.reference_origin
+        (50.0, 1.0, 'world')
+    """
+    ctx = HandContext
+    config = replace(offline, terms=deepcopy(offline.terms), target_scale=1.0, pinch_correspondences=())
+    tips = config.term("fingertips")
+    tips.weight = dict.fromkeys(tips.weight, 100.0)
+    wrist = config.term("wrist")
+    wrist.weight = dict.fromkeys(wrist.weight, 0.1)
+    config.term("root_rotation").weight = 2.0
+    config.term("smoothness").weight = 2.0
+    collision = SceneCollisionCost(
+        scene=ctx.SCENE,
+        sphere_indices=ctx.COLLISION_SPHERES,
+        scene_indices=ctx.SCENE_INDICES,
+        weight=50.0,
+        margin=0.005,
+        name="collision",
     )
+    solver = config.solver  # each frame from the last alone: a population's best start jumps between frames
+    if isinstance(solver, PopulationSolverConfig):
+        solver = replace(solver, stages=[replace(stage, num_candidates=1) for stage in solver.stages])
+    return replace(config, terms=[*config.terms, collision], sigma=2.0, reference_origin="world", solver=solver)
+
+
+def _contact_tasks() -> List[ResidualCost]:
+    ctx = HandContext
+    return [
+        TrajectoryContactCost(
+            contact_points=ctx.CONTACT_POINTS,
+            contact_link_indices=ctx.CONTACT_LINKS,
+            contact_mask=ctx.CONTACT_MASK,
+            local_contact_points=ctx.LOCAL_CONTACT_POINTS,
+            weight=100.0,
+            contact_margin=0.01,
+            name="contact",
+        ),
+        TrajectorySurfaceContactCost(
+            scene=ctx.SCENE,
+            sphere_indices=ctx.CONTACT_SPHERES,
+            contact_mask=ctx.SURFACE_CONTACT_MASK,
+            scene_indices=ctx.SCENE_INDICES,
+            weight=0.0,
+            name="surface_contact",
+        ),
+        TrajectoryCollisionCost(
+            scene=ctx.SCENE,
+            sphere_indices=ctx.COLLISION_SPHERES,
+            scene_indices=ctx.SCENE_INDICES,
+            frame_sphere_mask=ctx.VALID_FRAMES,
+            weight=20.0,
+            margin=0.005,
+            name="collision",
+        ),
+    ]
+
+
+def contact_config(config: HandTrajectoryConfig) -> HandTrajectoryConfig:
+    """Derive contact tracking from a tracking config: pairwise shape, every mapped point, regularizers, contacts.
+
+    >>> [term.name for term in contact_config(HandTrajectoryConfig()).terms][:3]
+    ['retargeting', 'positions', 'velocity']
+    """
+    ctx, terms = HandContext, {term.name: deepcopy(term) for term in config.terms}
+    positions = TrajectoryPositionCost(
+        frame_index=ctx.TARGET_LINKS,
+        target_positions=ctx.POINTS,
+        target_point_indices=ctx.TARGET_POINTS,
+        weight=terms["positions"].weight,
+        name="positions",
+    )
+    kept = [terms[name] for name in ("velocity", "acceleration", "root_smoothness", "position_limit", "rest")]
+    return replace(config, terms=[terms["retargeting"], positions, *kept, *_contact_tasks()])
+
+
+def refine_config(config: HandTrajectoryConfig) -> HandTrajectoryConfig:
+    """Derive anchored refinement from a tracking config: contacts near the init trajectory, its smoothness and limits.
+
+    >>> [term.name for term in refine_config(HandTrajectoryConfig()).terms][:2]
+    ['contact', 'anchor']
+    """
+    ctx, terms = HandContext, {term.name: deepcopy(term) for term in config.terms}
+    contact, surface_contact, collision = _contact_tasks()
+    anchor = TrajectoryCost(ConfigurationCost(rest_q=ctx.ANCHOR_Q, weight=1.0), name="anchor")
+    base_anchor = TrajectoryCost(
+        ConfigurationCost(T_world_base_rest=ctx.ANCHOR_BASE, weight=0.0, base_weight=20.0, include_joints=False),
+        name="base_anchor",
+    )
+    kept = [terms[name] for name in ("velocity", "acceleration", "root_smoothness", "position_limit")]
+    return replace(config, terms=[contact, anchor, surface_contact, collision, *kept, base_anchor])
+
+
+def site_presets(
+    base: ModuleType,
+) -> Tuple[HandSpec, HandRetargeterOfflineConfig, HandRetargeterOfflineConfig, HandRetargeterOfflineConfig]:
+    """`base`'s hand as an MJCF names its sites: the wrist on `right_palm`, each tip on `right_<tip>`; their configs.
+
+    Returns:
+        spec: Its `HandSpec`.
+        kinematics, object_collision: `base`'s `offline_kinematics` and `offline_object_collision` on its sites.
+        physics: That `offline_object_collision`, the palm held to the human's wrist, its targets smoothed 4 frames.
+
+    Example:
+        >>> from robokit.helpers.hand_retargeting.presets import xhand
+        >>> spec, kinematics, object_collision, physics = site_presets(xhand)
+        >>> spec.target_link_names["wrist"], physics.wrist_sigma
+        ('right_palm', 4.0)
+    """
+    names = (base.spec.root_target_name, *base.spec.contact_target_names)
+    links = {name: "right_palm" if name == names[0] else f"right_{name}" for name in names}
+    spec = replace(
+        base.spec,
+        target_names=names,
+        target_link_names=links,
+        target_chains=tuple((names[0], name) for name in names[1:]),
+        root_link_coord_spec=PALM_AXES,
+        target_coord_spec=MANO_RIGHT_HAND_COORD_SPEC,
+    )
+    configs = []
+    for offline in (base.offline_kinematics, base.offline_object_collision):
+        pinches = tuple((links[a], links[b], a, b) for _, _, a, b in offline.pinch_correspondences)  # the sites' too
+        config = replace(offline, terms=deepcopy(offline.terms), pinch_correspondences=pinches)
+        vectors = config.term("vectors")  # each correspondence between the two targets' sites
+        vectors.weight = {(links[a], links[b], a, b): weight for (_, _, a, b), weight in vectors.weight.items()}
+        configs.append(config)
+    physics = replace(configs[1], terms=deepcopy(configs[1].terms), wrist_sigma=4.0)
+    physics.term("root_rotation").weight = 50.0
+    wrist = physics.term("wrist")
+    wrist.weight = dict.fromkeys(wrist.weight, 10.0)
+    return spec, configs[0], configs[1], physics

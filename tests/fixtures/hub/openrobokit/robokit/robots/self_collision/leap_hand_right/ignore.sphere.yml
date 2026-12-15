@@ -1,0 +1,72 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  dip:
+  - fingertip  # Adjacent
+  - mcp_joint_3  # Never
+  - pip_3  # Never
+  dip_2:
+  - fingertip_2  # Adjacent
+  dip_3:
+  - fingertip_3  # Adjacent
+  - thumb_pip  # Never
+  - thumb_temp_base  # Never
+  fingertip:
+  - mcp_joint_3  # Never
+  - pip_3  # Never
+  mcp_joint:
+  - dip_3  # Never
+  - fingertip_3  # Never
+  - mcp_joint_2  # Never
+  - mcp_joint_3  # Never
+  - pip  # Adjacent
+  - pip_2  # Never
+  - pip_3  # Never
+  - thumb_dip  # Never
+  - thumb_pip  # Never
+  - thumb_temp_base  # Never
+  mcp_joint_2:
+  - mcp_joint_3  # Never
+  - pip_2  # Adjacent
+  - pip_3  # Never
+  - thumb_dip  # Never
+  - thumb_pip  # Never
+  - thumb_temp_base  # Never
+  mcp_joint_3:
+  - pip_3  # Adjacent
+  - thumb_dip  # Never
+  - thumb_pip  # Never
+  - thumb_temp_base  # Never
+  palm_lower:
+  - mcp_joint  # Adjacent
+  - mcp_joint_2  # Adjacent
+  - mcp_joint_3  # Adjacent
+  - pip_2  # Never
+  - pip_3  # Never
+  - thumb_pip  # Default
+  - thumb_temp_base  # Adjacent
+  pip:
+  - dip  # Adjacent
+  - dip_3  # Never
+  - mcp_joint_2  # Never
+  - mcp_joint_3  # Never
+  - pip_3  # Never
+  - thumb_pip  # Never
+  - thumb_temp_base  # Never
+  pip_2:
+  - dip_2  # Adjacent
+  - mcp_joint_3  # Never
+  - thumb_pip  # Never
+  - thumb_temp_base  # Never
+  pip_3:
+  - dip_3  # Adjacent
+  - thumb_dip  # Never
+  - thumb_pip  # Never
+  - thumb_temp_base  # Never
+  thumb_dip:
+  - thumb_fingertip  # Adjacent
+  thumb_pip:
+  - thumb_dip  # Adjacent
+  - thumb_fingertip  # Never
+  thumb_temp_base:
+  - thumb_pip  # Adjacent

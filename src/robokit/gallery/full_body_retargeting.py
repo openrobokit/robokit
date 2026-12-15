@@ -1,21 +1,35 @@
-"""Full-body retargeting gallery: browse ParaHome, solve, and scrub; each pick caches for instant replay."""
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["robokit[pt-cu126]"]
+#
+# [tool.uv.sources]
+# robokit = { path = "../../..", editable = true }
+# ///
+"""Full-body retargeting gallery: browse a dataset (default: ParaHome), solve, and scrub; each pick is cached.
+
+Usage:
+    uv run src/robokit/gallery/full_body_retargeting.py  # the file, not -m: `uv run` reads its dependencies block
+"""
 
 import argparse
 import time
 import zlib
-from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 import viser
 import warp as wp
 
-from robokit.assets.datasets import parahome
-from robokit.helpers.full_body_retargeting import FullBodyClip, FullBodyRetargeter, HandTrack, solve_grasp_refine
-from robokit.helpers.full_body_retargeting.parahome_utils import (
-    ParaHomeInterval,
-    find_parahome_intervals,
-    load_parahome_clip,
+from robokit.helpers.full_body_retargeting import (
+    DATASETS,
+    FullBodyClip,
+    FullBodyRetargeter,
+    HandTrack,
+    Interval,
+    find_intervals,
+    load_clip,
+    sequences,
+    solve_grasp_refine,
 )
 from robokit.utils.visualize_utils import ViserBatchUrdf, ViserHandSkeleton
 
@@ -41,20 +55,20 @@ def world_points(points: np.ndarray, track: HandTrack) -> np.ndarray:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data_root", default=None, help="ParaHome data/ dir (default: fetch from HF)")
-    parser.add_argument("--sequence", default="s1", help="sequence id to open first, s1..s207")
+    parser.add_argument("--dataset", default="parahome", choices=DATASETS, help="dataset to browse")
+    parser.add_argument("--sequence", default=None, help="sequence to open first (default: its first)")
     parser.add_argument("--max_frames", type=int, default=0, help="0 keeps all frames")
     parser.add_argument("--headless", action="store_true", help="solve the first selection and exit")
     args = parser.parse_args()
 
-    data_root = Path(args.data_root) if args.data_root else parahome.data_root()
-    sequences = tuple(path.name for path in sorted((data_root / "seq").iterdir(), key=lambda path: int(path.name[1:])))
-    assert args.sequence in sequences, f"unknown sequence: {args.sequence}"
-    intervals: Dict[str, List[ParaHomeInterval]] = {}
+    names = tuple(sequences(args.dataset))
+    args.sequence = args.sequence or names[0]
+    assert args.sequence in names, f"unknown sequence: {args.sequence}"
+    intervals: Dict[str, List[Interval]] = {}
 
-    def intervals_of(sequence: str) -> List[ParaHomeInterval]:
+    def intervals_of(sequence: str) -> List[Interval]:
         if sequence not in intervals:
-            intervals[sequence] = find_parahome_intervals(str(data_root), sequence)
+            intervals[sequence] = find_intervals(args.dataset, sequence)
         return intervals[sequence]
 
     def clips_of(sequence: str) -> Tuple[str, ...]:
@@ -69,12 +83,8 @@ def main() -> None:
 
     def solve(sequence: str, clip_name: str, grasp: bool, scene_clearance: bool, room: bool) -> Solved:
         print(f"retargeting {sequence}/{clip_name} (grasp={grasp}, clearance={scene_clearance})")
-        clip = load_parahome_clip(
-            str(data_root),
-            intervals_of(sequence)[int(clip_name.split(":", maxsplit=1)[0])],
-            device=device,
-            load_scene=room,
-        )
+        interval = intervals_of(sequence)[int(clip_name.split(":", maxsplit=1)[0])]
+        clip = load_clip(interval, device=device, load_scene=room)
         start = time.time()
         if grasp:
             result = solve_grasp_refine(clip, retargeter, max_frames=args.max_frames, scene_clearance=scene_clearance)
@@ -97,7 +107,7 @@ def main() -> None:
     server.scene.set_up_direction("+z")
     server.scene.add_grid("/ground", width=6, height=6)
     with server.gui.add_folder("Source"):
-        sequence_dd = server.gui.add_dropdown("Sequence", sequences, initial_value=args.sequence)
+        sequence_dd = server.gui.add_dropdown("Sequence", names, initial_value=args.sequence)
         clip_dd = server.gui.add_dropdown("Interval", clips_of(args.sequence), initial_value=initial_clip)
     with server.gui.add_folder("Solve"):
         grasp_cb = server.gui.add_checkbox("grasp refinement", True)

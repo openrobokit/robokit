@@ -1,8 +1,5 @@
 # pyright: reportCallIssue=false, reportPrivateImportUsage=false
-"""FastSAC (SAC, C51 critics, G1 settings) with a 1024-step replay per world and no symmetry.
-
-FastSAC: https://arxiv.org/abs/2512.01996. SAC: https://arxiv.org/abs/1801.01290. C51: https://arxiv.org/abs/1707.06887.
-"""
+"""FastSAC, which is SAC with C51 critics and G1 settings, using a 1024-step replay per world and no symmetry."""
 
 import copy
 import math
@@ -15,8 +12,8 @@ import warp as wp
 from torch import nn
 from torch.optim.adamw import AdamW
 
-from robokit.helpers.rl import Env
-from robokit.helpers.rl.ppo import Normalizer
+from robokit.env import Env
+from robokit.helpers.rl.ppo import ActorPolicy, Normalizer
 
 
 @dataclass(frozen=True)
@@ -100,31 +97,47 @@ class Actor(nn.Module):
         return u, logp.sum(-1)
 
 
-def train(env: Env, minutes: float, config: FastSACConfig = FastSACConfig()) -> Actor:
-    """Train an actor with FastSAC on `env` for `minutes` of wall time; returns it, deterministic in the env's units.
+def train(env: Env, minutes: float, config: FastSACConfig = FastSACConfig()) -> ActorPolicy:
+    """Train an actor with FastSAC on `env` for `minutes` of wall time.
+
+    Returns:
+        A `ppo.ActorPolicy` of the deterministic actor, within the action space's bounds, or [-1, 1] if unbounded.
 
     Example:
         >>> # xdoctest: +REQUIRES(env:ROBOKIT_CUDA_DOCS)
-        >>> from types import SimpleNamespace
         >>> o, f = torch.zeros(64, 3, device="cuda"), torch.zeros(64, dtype=torch.bool, device="cuda")
-        >>> env = SimpleNamespace(n=64, obs_dims=(3, 3), bound=torch.ones(2, device="cuda"), names=["a2"],
-        ...     obs=lambda: (o, o), step=lambda a: (-(a**2).sum(1), f, f, (a**2).mean()[None]), reset=id, curriculum=id)
+        >>> class Bandit(Env):  # actions near 0 pay
+        ...     num_envs, device, dt, action_names = 64, "cuda", 0.02, ("a", "b")
+        ...
+        ...     def reset_worlds(self, mask):
+        ...         pass
+        ...
+        ...     def get_observation(self):
+        ...         return dict(policy=o, critic=o)
+        ...
+        ...     def send_action(self, a):
+        ...         return dict(reward=-(a**2).sum(1), terminated=f, truncated=f, rewards=dict(a2=(a**2).mean()))
+        >>> env = Bandit()
         >>> torch.cuda.set_stream(torch.cuda.Stream())  # envs run on a stream other than the default, as graphs need
-        >>> tuple(train(env, minutes=0.2)(o).shape)  # a bandit: actions near 0 pay
-        (64, 2)
+        >>> tuple(train(env, minutes=0.2).get_action({"policy": o}).shape)  # a bandit: actions near 0 pay
+        (1, 64, 2)
     """
     torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = True
-    n, (da, dc), k, obs = env.n, env.obs_dims, config.batch // env.n, env.obs()
-    device = env.bound.device
+    wp.init()  # the step graph records Warp launches on torch's stream
+    first, _ = env.reset()
+    obs = (first["policy"], first["critic"])
+    (n, da), dc, device = obs[0].shape, obs[1].shape[-1], obs[0].device
+    k, high = config.batch // n, torch.as_tensor(env.single_action_space.high, device=device)
+    bound = torch.where(high.isfinite(), high, 1.0)
     gamma, v_max, atoms = config.gamma, config.v_max, config.atoms
-    actor, norm_c = Actor(da, env.bound, config).to(device), Normalizer(dc).to(device)
+    actor, norm_c = Actor(da, bound, config).to(device), Normalizer(dc).to(device)
     critic = nn.ModuleList(_mlp(dc + actor.n, config.critic_width, atoms) for _ in range(2)).to(device)  # two C51s
     target, support = copy.deepcopy(critic).requires_grad_(False), torch.linspace(-v_max, v_max, atoms, device=device)
     log_alpha = torch.tensor(math.log(config.alpha), device=device, requires_grad=True)
     opt_a = AdamW(actor.parameters(), config.lr, weight_decay=config.weight_decay, capturable=True)
     opt_c = AdamW(critic.parameters(), config.lr, weight_decay=config.weight_decay, capturable=True)
     opt_t = AdamW([log_alpha], config.lr, betas=(0.9, 0.95), capturable=True)
-    dims = dict(a=da, c=dc, act=actor.n, r=0, a2=da, c2=dc, boot=0)
+    dims = {"a": da, "c": dc, "act": actor.n, "r": 0, "a2": da, "c2": dc, "boot": 0}
     buf = {key: torch.zeros(config.buffer, n, *([d] if d else []), device=device) for key, d in dims.items()}
     filled = torch.zeros((), device=device)  # replay size
     pos = torch.zeros(1, dtype=torch.long, device=device)  # next slot
@@ -186,12 +199,21 @@ def train(env: Env, minutes: float, config: FastSACConfig = FastSACConfig()) -> 
                 for i in range(config.updates):
                     minibatch = {key: v[i * k * n : (i + 1) * k * n] for key, v in batch.items()}
                     update(minibatch, i % config.actor_every == 1)
-        reward, terminated, timeout, _ = env.step(u * actor.bound)  # pyright: ignore[reportOperatorIssue]
-        final_a, final_c = env.obs()  # where a timed-out episode ended, for its bootstrap
-        env.reset(terminated | timeout)
-        obs2 = env.obs()
+        # `final`: where a timed-out episode ended, for its bootstrap
+        final, reward, terminated, timeout, _ = env.step(u * actor.bound)  # pyright: ignore[reportOperatorIssue]
+        final_a, final_c = final["policy"], final["critic"]
+        after, _ = env.reset(options={"reset_mask": terminated | timeout})
+        obs2 = (after["policy"], after["critic"])
         torch.cuda.current_stream().wait_stream(side)
-        new = dict(a=obs_a, c=obs_c, act=u, r=reward, a2=final_a, c2=final_c, boot=(~terminated).float())
+        new = {
+            "a": obs_a,
+            "c": obs_c,
+            "act": u,
+            "r": reward,
+            "a2": final_a,
+            "c2": final_c,
+            "boot": (~terminated).float(),
+        }
         for key, value in new.items():
             buf[key].index_copy_(0, pos, value[None])
         pos.add_(1).remainder_(config.buffer)
@@ -200,12 +222,14 @@ def train(env: Env, minutes: float, config: FastSACConfig = FastSACConfig()) -> 
             o.copy_(o2)
 
     graph, it, start = torch.cuda.CUDAGraph(), 0, time.perf_counter()
+    curriculum = env.curriculum
     while time.perf_counter() - start < minutes * 60:
-        env.curriculum(it)
+        if curriculum is not None:
+            curriculum(it)
         if it == config.start + 3:  # eager while the replay fills and torch.compile warms up, then one graph per step
-            with torch.cuda.graph(graph):  # on torch's capture stream, which Warp then also records on
-                with wp.ScopedStream(wp.stream_from_torch(), sync_enter=False, sync_exit=False):
-                    step(True)
+            # on torch's capture stream, which Warp then also records on
+            with torch.cuda.graph(graph), wp.ScopedStream(wp.stream_from_torch(), sync_enter=False, sync_exit=False):
+                step(True)
         step(it >= config.start) if it < config.start + 3 else graph.replay()
         it += 1
-    return actor
+    return ActorPolicy(actor)

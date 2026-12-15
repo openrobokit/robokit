@@ -6,7 +6,7 @@ from robokit.robo.robot_state import RobotState
 
 __all__ = [
     "Robot",
-    "RobotState",
     "RobotSpec",
     "RobotSpecTensors",
+    "RobotState",
 ]

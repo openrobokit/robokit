@@ -123,6 +123,16 @@ def se3_compose_kernel(
 
 
 @wp.func
+def se3_interpolate_func(xyz_wxyz1: wp_vec7, xyz_wxyz2: wp_vec7, alpha: float) -> wp_vec7:
+    """The pose `alpha` of the way from the first to the second: the translation lerped, the rotation slerped."""
+    xyz1, xyz2 = wp.vec3(xyz_wxyz1[0], xyz_wxyz1[1], xyz_wxyz1[2]), wp.vec3(xyz_wxyz2[0], xyz_wxyz2[1], xyz_wxyz2[2])
+    xyz = wp.lerp(xyz1, xyz2, alpha)
+    quat_xyzw1 = wp.quat(xyz_wxyz1[4], xyz_wxyz1[5], xyz_wxyz1[6], xyz_wxyz1[3])
+    quat_xyzw = wp.quat_slerp(quat_xyzw1, wp.quat(xyz_wxyz2[4], xyz_wxyz2[5], xyz_wxyz2[6], xyz_wxyz2[3]), alpha)
+    return wp_vec7(xyz[0], xyz[1], xyz[2], quat_xyzw[3], quat_xyzw[0], quat_xyzw[1], quat_xyzw[2])
+
+
+@wp.func
 def se3_exp_map_func(log_transform: wp_vec6, eps: wp.float32) -> wp_vec7:
     log_translation = wp.vec3(log_transform[0], log_transform[1], log_transform[2])
     log_rotation = wp.vec3(log_transform[3], log_transform[4], log_transform[5])
@@ -331,9 +341,7 @@ def se3_adjoint_func(xyz_wxyz: wp_vec7) -> wp_mat66:
     t_skew = wp.mat33(0.0, -t[2], t[1], t[2], 0.0, -t[0], -t[1], t[0], 0.0)
     t_skew_R = t_skew * R
 
-    # construct 6x6 adjoint matrix
-    # [[R, t_skew_R],
-    #  [0, R]]
+    # construct the 6x6 adjoint matrix [[R, t_skew_R], [0, R]]
     # fmt: off
     return wp_mat66(
         R[0, 0], R[0, 1], R[0, 2], t_skew_R[0, 0], t_skew_R[0, 1], t_skew_R[0, 2],
@@ -413,9 +421,7 @@ def se3_jlog_func(xyz_wxyz: wp_vec7, eps: wp.float32) -> wp_mat66:
     B_taylor = 0.5 * skew_t
     B_final = wp.where(use_taylor, B_taylor, B)
 
-    # construct 6x6 matrix from blocks in row-major order
-    # top-left 3x3: jlog_so3^T, top-right 3x3: B_final
-    # bottom-left 3x3: zeros, bottom-right 3x3: jlog_so3^T
+    # construct the 6x6 matrix from row-major blocks [[jlog_so3^T, B_final], [0, jlog_so3^T]]
     # fmt: off
     return wp_mat66(
         jlog_so3_T[0, 0], jlog_so3_T[0, 1], jlog_so3_T[0, 2], B_final[0, 0], B_final[0, 1], B_final[0, 2],

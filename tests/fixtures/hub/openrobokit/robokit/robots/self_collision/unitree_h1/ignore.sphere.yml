@@ -1,0 +1,199 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  d435_left_imager_link:
+  - d435_rgb_module_link  # Adjacent
+  - mid360_link  # Adjacent
+  d435_rgb_module_link:
+  - mid360_link  # Adjacent
+  left_ankle_link:
+  - mid360_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  left_hip_pitch_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - left_ankle_link  # Never
+  - left_knee_link  # Adjacent
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - left_shoulder_yaw_link  # Never
+  - mid360_link  # Never
+  - right_ankle_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  left_hip_roll_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - left_ankle_link  # Never
+  - left_elbow_link  # Never
+  - left_hip_pitch_link  # Adjacent
+  - left_knee_link  # Never
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - left_shoulder_yaw_link  # Never
+  - mid360_link  # Never
+  - right_ankle_link  # Never
+  - right_elbow_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  - right_knee_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  - torso_link  # Never
+  left_hip_yaw_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - left_ankle_link  # Never
+  - left_elbow_link  # Never
+  - left_hip_pitch_link  # Never
+  - left_hip_roll_link  # Adjacent
+  - left_knee_link  # Never
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - left_shoulder_yaw_link  # Never
+  - mid360_link  # Never
+  - right_ankle_link  # Never
+  - right_elbow_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  - right_knee_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  - torso_link  # Never
+  left_knee_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - left_ankle_link  # Adjacent
+  - mid360_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  left_shoulder_pitch_link:
+  - d435_left_imager_link  # Adjacent
+  - d435_rgb_module_link  # Adjacent
+  - left_elbow_link  # Never
+  - left_shoulder_roll_link  # Adjacent
+  - left_shoulder_yaw_link  # Never
+  - mid360_link  # Adjacent
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  left_shoulder_roll_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - left_elbow_link  # Never
+  - left_shoulder_yaw_link  # Adjacent
+  - mid360_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  left_shoulder_yaw_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - left_elbow_link  # Adjacent
+  - mid360_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  pelvis:
+  - d435_left_imager_link  # Adjacent
+  - d435_rgb_module_link  # Adjacent
+  - left_ankle_link  # Never
+  - left_hip_roll_link  # Never
+  - left_hip_yaw_link  # Adjacent
+  - left_knee_link  # Never
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - left_shoulder_yaw_link  # Never
+  - mid360_link  # Adjacent
+  - right_ankle_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Adjacent
+  - right_knee_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  - torso_link  # Adjacent
+  right_hip_pitch_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - left_shoulder_yaw_link  # Never
+  - mid360_link  # Never
+  - right_ankle_link  # Never
+  - right_knee_link  # Adjacent
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  right_hip_roll_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - left_elbow_link  # Never
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - left_shoulder_yaw_link  # Never
+  - mid360_link  # Never
+  - right_ankle_link  # Never
+  - right_elbow_link  # Never
+  - right_hip_pitch_link  # Adjacent
+  - right_knee_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  - torso_link  # Never
+  right_hip_yaw_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - left_elbow_link  # Never
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - left_shoulder_yaw_link  # Never
+  - mid360_link  # Never
+  - right_ankle_link  # Never
+  - right_elbow_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Adjacent
+  - right_knee_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  - torso_link  # Never
+  right_knee_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - mid360_link  # Never
+  - right_ankle_link  # Adjacent
+  right_shoulder_pitch_link:
+  - d435_left_imager_link  # Adjacent
+  - d435_rgb_module_link  # Adjacent
+  - mid360_link  # Adjacent
+  - right_elbow_link  # Never
+  - right_shoulder_roll_link  # Adjacent
+  - right_shoulder_yaw_link  # Never
+  right_shoulder_roll_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - mid360_link  # Never
+  - right_elbow_link  # Never
+  - right_shoulder_yaw_link  # Adjacent
+  right_shoulder_yaw_link:
+  - d435_left_imager_link  # Never
+  - d435_rgb_module_link  # Never
+  - mid360_link  # Never
+  - right_elbow_link  # Adjacent
+  torso_link:
+  - d435_left_imager_link  # Adjacent
+  - d435_rgb_module_link  # Adjacent
+  - left_shoulder_pitch_link  # Adjacent
+  - left_shoulder_roll_link  # Never
+  - mid360_link  # Adjacent
+  - right_shoulder_pitch_link  # Adjacent
+  - right_shoulder_roll_link  # Never

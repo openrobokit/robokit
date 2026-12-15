@@ -1,0 +1,24 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  base_link:
+  - finger_1_med_liink  # Default
+  - finger_1_prox_link  # Adjacent
+  - finger_2_med_link  # Default
+  - finger_2_prox_link  # Adjacent
+  - finger_3_med_link  # Adjacent
+  finger_1_med_liink:
+  - finger_1_dist_link  # Adjacent
+  - finger_2_prox_link  # Default
+  finger_1_prox_link:
+  - finger_1_dist_link  # Never
+  - finger_1_med_liink  # Adjacent
+  - finger_2_med_link  # Default
+  - finger_2_prox_link  # Default
+  finger_2_med_link:
+  - finger_2_dist_link  # Adjacent
+  finger_2_prox_link:
+  - finger_2_dist_link  # Never
+  - finger_2_med_link  # Adjacent
+  finger_3_med_link:
+  - finger_3_dist_link  # Adjacent

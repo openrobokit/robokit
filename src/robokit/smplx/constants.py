@@ -1,4 +1,4 @@
-"""SMPL-X and MANO model constants: joint counts, joint names, landmark vertex IDs."""
+"""SMPL-X, SMPL+H and MANO model constants: joint counts, joint names, landmark vertex IDs."""
 
 from typing import List, Literal
 
@@ -70,6 +70,13 @@ SMPLX_JOINT_NAMES: List[str] = [
     "right_thumb3",
 ]
 
+# --- SMPL+H (the extended model AMASS fits) ---------------------------------
+SMPLH_NUM_VERTICES: int = 6890
+SMPLH_NUM_JOINTS: int = 52
+SMPLH_NUM_POSE_DIRS: int = 459  # (SMPLH_NUM_JOINTS - 1) * 9
+# SMPL-X's joints without the jaw and eyes, in the same order
+SMPLH_JOINT_NAMES: List[str] = SMPLX_JOINT_NAMES[:22] + SMPLX_JOINT_NAMES[25:]
+
 # 21 static landmarks: face(5) + feet(6) + fingertips(10), in MPI `VertexJointSelector` append order
 SMPLX_STATIC_LANDMARK_NAMES: List[str] = [
     "nose",
@@ -128,7 +135,7 @@ MANO_NUM_POSE_DIRS: int = 135  # (MANO_NUM_JOINTS - 1) * 9
 MANO_NUM_PCA_COMPONENTS: int = 45
 MANO_NUM_SHAPE_COEFFS: int = 10
 
-# wrist + 5 fingers × 3 phalanges, in MPI MANO `kintree_table` order
+# the wrist and 3 phalanges for each of 5 fingers, in MPI MANO `kintree_table` order
 MANO_JOINT_NAMES: List[str] = [
     "wrist",
     "index1",
@@ -161,7 +168,7 @@ def mano_fingertip_vertex_ids(side: Side) -> List[int]:
     return MANO_FINGERTIP_VERTEX_IDS_LEFT
 
 
-# MANO-native joint order + 5 fingertips → OpenPose hand-keypoint order (wrist, then thumb→pinky, ×3+tip each)
+# MANO's joints plus 5 fingertips in OpenPose hand-keypoint order: the wrist, then 3 joints and a tip per finger
 MANOPTH_KEYPOINT_PERMUTATION: List[int] = [
     0,
     13,

@@ -1,0 +1,74 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  link_0:
+  - link_1  # Adjacent
+  - link_10  # Adjacent
+  - link_13  # Always
+  - link_14  # Always
+  - link_15  # Default
+  - link_4  # Adjacent
+  - link_7  # Adjacent
+  link_1:
+  - link_10  # Never
+  - link_11  # Never
+  - link_12  # Never
+  - link_2  # Adjacent
+  - link_3  # Default
+  - link_7  # Never
+  - link_8  # Never
+  - link_9  # Never
+  link_10:
+  - link_11  # Adjacent
+  link_11:
+  - link_12  # Adjacent
+  link_13:
+  - link_14  # Adjacent
+  - link_15  # Default
+  link_14:
+  - link_15  # Adjacent
+  link_2:
+  - link_10  # Never
+  - link_11  # Never
+  - link_12  # Never
+  - link_3  # Adjacent
+  - link_4  # Never
+  - link_5  # Never
+  - link_6  # Never
+  - link_7  # Never
+  - link_8  # Never
+  - link_9  # Never
+  link_3:
+  - link_10  # Never
+  - link_11  # Never
+  - link_12  # Never
+  - link_4  # Never
+  - link_5  # Never
+  - link_6  # Never
+  - link_7  # Never
+  - link_8  # Never
+  - link_9  # Never
+  link_4:
+  - link_5  # Adjacent
+  - link_7  # Never
+  - link_8  # Never
+  - link_9  # Never
+  link_5:
+  - link_6  # Adjacent
+  - link_7  # Never
+  - link_8  # Never
+  - link_9  # Never
+  link_6:
+  - link_7  # Never
+  - link_8  # Never
+  - link_9  # Never
+  link_7:
+  - link_10  # Never
+  - link_12  # Never
+  - link_13  # Never
+  - link_8  # Adjacent
+  link_8:
+  - link_10  # Never
+  - link_9  # Adjacent
+  link_9:
+  - link_10  # Never

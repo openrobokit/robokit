@@ -43,16 +43,16 @@ import warp as wp
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
-from robokit.robo import Robot  # noqa: E402
-from scripts.benchmark.hand_eye_calibration.run_benchmark import generate_maniskill_data, perturb_pose  # noqa: E402
+from robokit.robo import Robot
+from scripts.benchmark.hand_eye_calibration.run_benchmark import generate_maniskill_data, perturb_pose
 
 
 OUT_DIR = Path.home() / ".robokit" / "hf_repo" / "calibration"
 
 # 20 samples each: examples use the first 10 to solve, the rest for overlays.
 SCENARIOS = {
-    "maniskill_stackcube": dict(env_id="StackCube-v1", camera_name="human_render_camera"),
-    "maniskill_so100_mounted": dict(env_id="SO100GraspCube-v1", camera_name="base_camera"),
+    "maniskill_stackcube": {"env_id": "StackCube-v1", "camera_name": "human_render_camera"},
+    "maniskill_so100_mounted": {"env_id": "SO100GraspCube-v1", "camera_name": "base_camera"},
 }
 
 
@@ -88,14 +88,14 @@ def main():
         assert err < 2e-3, f"{name}: robokit FK vs sapien link poses mismatch, max err {err:.2e}"
 
         gt = data["gt_extrinsic"].cpu().numpy().astype(np.float64)
-        arrays = dict(
-            rgb=data["rgb"],
-            masks=data["masks"].cpu().numpy().astype(np.uint8),
-            depths=data["depths"].cpu().numpy(),
-            q=q,
-            intrinsic=data["intrinsic"].cpu().numpy(),
-            urdf=f"calibration/robots/{urdf_path.parent.name}/{urdf_path.name}",
-        )
+        arrays = {
+            "rgb": data["rgb"],
+            "masks": data["masks"].cpu().numpy().astype(np.uint8),
+            "depths": data["depths"].cpu().numpy(),
+            "q": q,
+            "intrinsic": data["intrinsic"].cpu().numpy(),
+            "urdf": f"calibration/robots/{urdf_path.parent.name}/{urdf_path.name}",
+        }
         mount = data["camera_mount_poses"]
         if mount is not None:
             # gt (camera local pose) is already mount-relative; store per-sample T_mount_base.

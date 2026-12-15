@@ -10,20 +10,18 @@ import viser
 import warp as wp
 from robot_descriptions.loaders.yourdfpy import load_robot_description
 
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.position_cost import PositionCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.dense.rotation_cost import RotationCost
+from robokit.costs.dense.smoothness_cost import SmoothnessCost
+from robokit.costs.dense.velocity_limit_cost import VelocityLimitCost
 from robokit.helpers.ik import IKContext, IKSolver, IKSolverConfig
 from robokit.robo import Robot, RobotState
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.position_task import PositionTask
-from robokit.terms.dense.rotation_task import RotationTask
-from robokit.terms.dense.smoothness_task import SmoothnessTask
-from robokit.terms.dense.velocity_limit_task import VelocityLimitTask
 from robokit.utils.visualize_utils import ViserBatchUrdf
 
 
-# Gallery configuration fields:
-# - kind: URDF or MJCF robot source.
-# - links: task frames, each with one draggable gizmo.
+# Each entry gives the robot source `kind` (URDF or MJCF) and the task frame `links`, each with a draggable gizmo.
 ROBOT_CONFIGS: Dict[str, Dict[str, Any]] = {
     # --- arms: single frame ---
     "panda (urdf)": {"kind": "urdf", "ref": "panda_description", "links": ["panda_hand"]},
@@ -42,11 +40,11 @@ ROBOT_CONFIGS: Dict[str, Dict[str, Any]] = {
         "links": ["left/gripper_base", "right/gripper_base"],
     },
     # --- dexterous hand: four fingertips ---
-    # position_only: fingertip orientation is over-constrained on a few-DOF finger, so task position only.
     "allegro (urdf, hand)": {
         "kind": "urdf",
         "ref": "allegro_hand_description",
         "links": ["link_15_tip", "link_3_tip", "link_7_tip", "link_11_tip"],
+        # a few-DOF finger cannot also match orientation, so task only the fingertip position
         "position_only": True,
     },
     "allegro (mjcf, hand)": {
@@ -83,7 +81,7 @@ def load_robot(spec: Dict[str, Any]) -> Robot:
 
 
 @dataclass
-class Scene:
+class Demo:
     robot_name: str
     batch_size: int
     robot: Robot
@@ -98,14 +96,14 @@ class Scene:
     prev_state: Optional[RobotState] = None
 
 
-def build_scene(
+def build_demo(
     server: viser.ViserServer,
     robot_name: str,
     batch_size: int,
     weights: Dict[str, float],
     device: str,
-    prior: Optional[Scene],
-) -> Scene:
+    prior: Optional[Demo],
+) -> Demo:
     if prior is not None:
         prior.batch_urdf.remove()
         for ctrl in prior.transform_controls:
@@ -115,26 +113,25 @@ def build_scene(
     robot = load_robot(spec)
     links = spec["links"]
 
-    # --- IK ---
-    # Rank by total cost; track fingertip position only because few-DOF hands cannot also satisfy orientation.
+    # --- IK: rank candidates by total cost ---
     rot_w = 0.0 if spec.get("position_only", False) else weights["Rotation"]
     config = (
         IKSolverConfig()
         .add(
-            PositionTask(
+            PositionCost(
                 frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=weights["Position"]
             ),
             name="Position",
         )
         .add(
-            RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=rot_w),
+            RotationCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=rot_w),
             name="Rotation",
         )
         .add(PositionLimit(weight=weights["PositionLimit"]), name="PositionLimit")
-        .add(ConfigurationTask(rest_q=IKContext.REST_Q, weight=weights["Rest"]), name="Rest")
-        .add(SmoothnessTask(prev_var=IKContext.PREVIOUS_STATE, weight=weights["SmoothCost"]), name="SmoothCost")
+        .add(ConfigurationCost(rest_q=IKContext.REST_Q, weight=weights["Rest"]), name="Rest")
+        .add(SmoothnessCost(prev_var=IKContext.PREVIOUS_STATE, weight=weights["SmoothCost"]), name="SmoothCost")
         .add(
-            VelocityLimitTask(
+            VelocityLimitCost(
                 prev_state_var=IKContext.PREVIOUS_STATE, dt=VEL_LIMIT_DT, weight=weights["VelocityLimit"]
             ),
             name="VelocityLimit",
@@ -167,8 +164,7 @@ def build_scene(
     ground_z = -float(T_world_link[:, 2].min())
     T_world_base[:, 2] = ground_z
 
-    # --- viewer ---
-    # One draggable gizmo per tasked frame is the target (like 01_basic); no extra target axes drawn
+    # --- viewer: one draggable gizmo per tasked frame marks its target, as in 01_basic ---
     transform_controls: List[Any] = []
     for link, link_idx in zip(links, ik.target_link_indices):
         node = link.replace("/", "_")
@@ -191,7 +187,7 @@ def build_scene(
     rest_q = np.broadcast_to(q_rest, (batch_size, ik.num_joints)).copy()
     rest_state = robot.state(q=wp.from_numpy(rest_q, dtype=wp.float32, device=device))
 
-    return Scene(
+    return Demo(
         robot_name=robot_name,
         batch_size=batch_size,
         robot=robot,
@@ -224,7 +220,7 @@ def main():
     sample_range_slider = server.gui.add_slider("Sample range", min=0.0, max=1.0, step=0.01, initial_value=1.0)
     timing = server.gui.add_number("Elapsed (ms)", 0.001, disabled=True)
 
-    scene: Optional[Scene] = None
+    scene: Optional[Demo] = None
 
     def push_weight(name: str):
         # Push one slider into the live IK only when it moves. Hands skip rotation (always 0).
@@ -244,19 +240,19 @@ def main():
         batch_size = int(instances_slider.value)
         if scene is None or robot_name != scene.robot_name or batch_size != scene.batch_size:
             weights = {name: float(handle.value) for name, handle in weight_handles.items()}
-            scene = build_scene(server, robot_name, batch_size, weights, device, scene)
+            scene = build_demo(server, robot_name, batch_size, weights, device, scene)
 
         assert scene is not None
         start = time.time()
 
-        # --- IK: solve ---
-        # Update weights on slider events; undo base lift for targets and offset instances deterministically.
+        # --- IK: solve, updating weights on slider events ---
         ground_offset = np.array([0.0, 0.0, scene.ground_z], dtype=np.float32)
         positions: List[np.ndarray] = []
         wxyzs: List[np.ndarray] = []
         for ctrl in scene.transform_controls:
             wxyz = np.asarray(ctrl.wxyz, dtype=np.float32)
             wxyz /= np.linalg.norm(wxyz) + 1e-12
+            # undo the base lift and add each instance's fixed offset
             base_pos = np.asarray(ctrl.position, dtype=np.float32) - ground_offset
             positions.append(base_pos[None] + scene.per_robot_offset)  # (batch, 3)
             wxyzs.append(np.tile(wxyz, (scene.batch_size, 1)))  # (batch, 4)

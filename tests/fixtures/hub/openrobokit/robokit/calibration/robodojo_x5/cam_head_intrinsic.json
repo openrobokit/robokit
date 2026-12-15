@@ -1,0 +1,12 @@
+{
+ "_": "RoboDojo cam_head: f 286.311 px, 640x480, principal point at the centre.",
+ "intrinsic": [
+  286.311,
+  286.311,
+  320.0,
+  240.0,
+  480.0,
+  640.0,
+  0.00025
+ ]
+}

@@ -1,0 +1,6 @@
+self_collision_ignore:
+  link6:
+  - link7
+  - link8
+  link7:
+  - link8

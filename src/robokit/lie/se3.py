@@ -1,7 +1,9 @@
 # pyright: reportArgumentType=false
 # pyright: reportOptionalOperand=false
+# pyright: reportIndexIssue=false
+# pyright: reportGeneralTypeIssues=false
 import logging
-from typing import Optional, Tuple, Union
+from typing import Any, Optional, Tuple, Union
 
 import numpy as np
 import warp as wp
@@ -9,7 +11,9 @@ import warp as wp
 from robokit.lie.se3_kernels import (
     se3_adjoint_kernel,
     se3_apply_kernel,
+    se3_compose_func,
     se3_compose_kernel,
+    se3_exp_map_func,
     se3_exp_map_kernel,
     se3_exp_map_to_matrix_kernel,
     se3_from_matrix_kernel,
@@ -20,7 +24,16 @@ from robokit.lie.se3_kernels import (
 )
 from robokit.opt.var_values import Var
 from robokit.types import ArrayLike
-from robokit.utils.warp_utils import gather, masked_copy, wp_device_type, wp_mat66, wp_vec6, wp_vec7
+from robokit.utils.warp_utils import (
+    gather,
+    masked_copy,
+    warp_shuffle,
+    wp_device_type,
+    wp_mat66,
+    wp_vec1,
+    wp_vec6,
+    wp_vec7,
+)
 
 
 logger = logging.getLogger("robokit")
@@ -48,13 +61,9 @@ def se3_identity(
     """
     if isinstance(shape, int):
         shape = (shape,)
-    identity = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32)
-    return wp.from_numpy(
-        np.broadcast_to(identity, (*shape, 7)).copy(),
-        dtype=wp_vec7,
-        device=device,
-        requires_grad=requires_grad,
-    )
+    # filled on the device: no host array to build and copy (a sync), however large the batch
+    identity = wp_vec7(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
+    return wp.full(shape, identity, dtype=wp_vec7, device=device, requires_grad=requires_grad)
 
 
 def se3_from_matrix(matrix: wp.array) -> wp.array:
@@ -290,8 +299,100 @@ def se3_jlog(T_dst_src: wp.array, eps: float = 1e-4) -> wp.array:
     return result
 
 
+# --- device functions (the fused optimizers'): the pose on every thread, its tangent entry i on thread i ---
+@wp.struct
+class _SE3ThreadArgs:
+    """The device functions' array: the poses they read and write back."""
+
+    xyz_wxyz: wp.array1d(dtype=wp_vec7)
+
+
+@wp.struct
+class _SE3ThreadState:
+    """One thread's pose, what the terms read: thread t owns tangent entry t (past the six: none)."""
+
+    problem: int  # the problem; a term's arrays with fewer rows: row problem // (num_problems // rows)
+    num_problems: int
+    thread: int
+    first_thread: int  # the problem's first thread in the warp
+    mask: float  # this thread's entry's active-dof mask
+    T_world_base: wp_vec7  # the pose: a base's, as a robot's (terms read both alike)
+
+
+@wp.func
+def _se3_load_func(args: _SE3ThreadArgs, problem: int, thread: int) -> wp_vec7:
+    return args.xyz_wxyz[problem]
+
+
+@wp.func
+def _se3_store_func(args: _SE3ThreadArgs, problem: int, thread: int, value: wp_vec7):
+    if thread == 0:
+        args.xyz_wxyz[problem] = value
+
+
+@wp.func
+def _se3_precompute_func(args: _SE3ThreadArgs, thread: int, first_thread: int, value: wp_vec7) -> wp_vec7:
+    return value
+
+
+@wp.func
+def _se3_state_func(
+    args: _SE3ThreadArgs,
+    problem: int,
+    num_problems: int,
+    thread: int,
+    first_thread: int,
+    mask: wp.array1d(dtype=wp.float32),
+    has_mask: int,
+    value: wp_vec7,
+    frame: wp_vec7,
+) -> _SE3ThreadState:
+    k = _SE3ThreadState()
+    k.problem = problem
+    k.num_problems = num_problems
+    k.thread = thread
+    k.first_thread = first_thread
+    k.mask = 1.0
+    if has_mask != 0 and thread < 6:
+        k.mask = mask[thread]
+    k.T_world_base = value
+    return k
+
+
+@wp.func
+def base_entry(x: _SE3ThreadState, c: int) -> float:
+    """The derivative along the pose's tangent entry `c` (`robo.fused.base_entry`'s): thread c's, masked."""
+    return wp.where(x.thread == c, x.mask, 0.0)
+
+
+@wp.func
+def _se3_integrate_func(
+    args: _SE3ThreadArgs,
+    value: wp_vec7,
+    step: wp_vec1,
+    mask: wp.array1d(dtype=wp.float32),
+    has_mask: int,
+    clamp: int,
+    clamp_lims: wp.array2d(dtype=wp.float32),
+    thread: int,
+    first_thread: int,
+) -> Tuple[wp_vec7, wp_vec1]:
+    # as `SE3Var.integrate`: T exp(ξ), the masked twist ξ gathered from the six threads holding it; the step taken
+    twist = wp_vec6()
+    for c in range(6):
+        twist[c] = warp_shuffle(step[0], first_thread + c)
+        if has_mask != 0:
+            twist[c] = twist[c] * mask[c]
+    taken = wp_vec1(wp.where(thread < 6, step[0], 0.0))  # pyright: ignore[reportCallIssue]  # (Warp 1.10's stubs)
+    if has_mask != 0 and thread < 6:
+        taken = taken * mask[thread]
+    return se3_compose_func(value, se3_exp_map_func(twist, wp.float32(1e-4))), taken  # pyright: ignore[reportReturnType]  # (Warp 1.10's stubs)
+
+
 class SE3Var(Var):
     """SE(3) pose var: `wp_vec7 [x, y, z, qw, qx, qy, qz]`; grow behavior via `se3_*` functions, not new methods."""
+
+    Fused = _SE3ThreadState  # one thread's view of it, as fused terms' device functions take it
 
     _xyz_wxyz: wp.array
 
@@ -358,6 +459,29 @@ class SE3Var(Var):
             return SE3Var(se3_compose(self._xyz_wxyz, delta))
         se3_compose(self._xyz_wxyz, delta, out=out.xyz_wxyz)
         return out
+
+    def load_func(self) -> Optional[Tuple[Any, Any]]:
+        fk = self.precompute_func()
+        return None if fk is None else (_se3_load_func, fk[1])
+
+    def store_func(self) -> Optional[Tuple[Any, Any]]:
+        fk = self.precompute_func()
+        return None if fk is None else (_se3_store_func, fk[1])
+
+    def precompute_func(self, evaluate_jacobians: bool = False) -> Optional[Tuple[Any, Any]]:
+        """`(func, args)`: a pose a problem; the args the same struct while the poses' array is."""
+        if self._xyz_wxyz.ndim != 1:
+            return None
+        cached = self.__dict__.get("_thread_args")
+        if cached is None or cached[1] is not self._xyz_wxyz:
+            args = _SE3ThreadArgs()
+            args.xyz_wxyz = self._xyz_wxyz
+            cached = self._thread_args = (args, self._xyz_wxyz)
+        return (_se3_state_func if evaluate_jacobians else _se3_precompute_func), cached[0]
+
+    def integrate_func(self, width: int) -> Optional[Tuple[Any, Any]]:
+        fk = self.precompute_func()
+        return None if fk is None or width < 6 else (_se3_integrate_func, fk[1])
 
     def gather(self, indices: ArrayLike, out: Optional["SE3Var"] = None) -> "SE3Var":
         """Gather poses by batch index, into `out` when preallocated."""

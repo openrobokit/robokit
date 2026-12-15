@@ -1,14 +1,10 @@
-from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 import trimesh
-import viser
 
-from robokit.utils import visualize_utils
-from robokit.utils.visualize_utils import RetargetingPlayback, ViserBatchUrdf, ViserMjcf, view_retargeting
+from robokit.utils.visualize_utils import ViserBatchUrdf, ViserHandSkeleton, ViserMjcf
 
 
 MJCF = """
@@ -59,92 +55,64 @@ class TestViserBatchUrdf:
         assert not visualizer.show_visual
 
 
-class TestRetargetingPlayback:
-    def test_playback_scrubbing_and_scene_switching(self, panda_robot, monkeypatch):
-        server = viser.ViserServer(host="127.0.0.1", port=0, verbose=False)
-        original_stop = server.stop
-        monkeypatch.setattr(visualize_utils.viser, "ViserServer", lambda: server)
-        client = MagicMock()
-        client.camera = viser.CameraHandle(client)
-        client.camera._state.position = np.array([3.0, -3.0, 3.0])
-        client.camera._state.up_direction = np.array([0.0, 0.0, 1.0])
-        client.camera._state.update_timestamp = 1.0
-        monkeypatch.setattr(server, "get_clients", lambda: {0: client})
-        clips = {}
-        for name, length, count in (("first", 5, 2), ("second", 3, 1)):
-            qpos = np.zeros((length, 7 + panda_robot.num_actuated_joints), np.float32)
-            qpos[:, 0], qpos[:, 3] = np.arange(length) * 0.1, 1.0
-            qpos[:, :3] += [10, -8, 0.8] if name == "first" else [-7, 4, 0.8]
-            objects = np.zeros((length, count, 7), np.float32)
-            objects[..., 0], objects[..., 3] = np.arange(length)[:, None], 1.0
-            targets = np.repeat(objects[..., :3], 1, axis=1)
-            clips[name] = RetargetingPlayback(
-                qpos,
-                object_meshes=[trimesh.creation.box((0.1 + i, 0.2, 0.3)) for i in range(count)],
-                T_world_object=objects,
-                targets_world=targets,
-                contacts_world=targets + 0.01,
-                contact_mask=np.ones((length, count), bool),
-                human_vertices=np.zeros((length, 3, 3), np.float32) if name == "first" else None,
-                human_faces=np.array([[0, 1, 2]]) if name == "first" else None,
-            )
-        loaded = []
+class TestViserBatchUrdfLinks:
+    def test_skips_empty_links_colors_and_removes(self):
+        """Only links with vertices get a handle, named under the root; limits are floats by joint name."""
+        robot = MagicMock()
+        robot.spec.link_names = ["base", "bare", "empty_scene", "empty_mesh", "tip"]
+        robot.spec.link_visual_geometries = {
+            "base": trimesh.Scene(trimesh.creation.box()),
+            "empty_scene": trimesh.Scene(),
+            "empty_mesh": trimesh.Scene(trimesh.Trimesh()),
+            "tip": trimesh.Scene(trimesh.creation.icosphere(radius=0.1)),
+        }
+        robot.spec.actuated_joint_names = ["a", "b"]
+        robot.spec.actuated_joint_limits = np.array([[-1, 2], [0, 3]], dtype=np.int64)
+        handles = [MagicMock(), MagicMock()]
+        target = MagicMock()
+        target.scene.add_batched_meshes_simple.side_effect = handles
+        visualizer = ViserBatchUrdf(
+            target, robot, batch_size=3, root_node_name="/robot/", mesh_color_override=(1, 0.5, 0)
+        )
+        calls = target.scene.add_batched_meshes_simple.call_args_list
+        assert [call.args[0] for call in calls] == ["/robot/base", "/robot/tip"]
+        np.testing.assert_array_equal(calls[0].kwargs["batched_colors"], [255, 127, 0])
+        assert calls[1].kwargs["batched_positions"].shape == (3, 3)
+        assert visualizer.get_actuated_joint_limits() == {"a": (-1.0, 2.0), "b": (0.0, 3.0)}
+        assert visualizer.show_visual
+        visualizer.remove()
+        assert all(handle.remove.called for handle in handles)
+        assert not visualizer.show_visual
 
-        def load_clip(path: Path) -> RetargetingPlayback:
-            loaded.append(path.name)
-            return clips[path.name]
 
-        steps = []
-
-        def advance(seconds: float) -> None:
-            gui = {handle.label: handle for handle in server.gui._gui_input_handle_from_uuid.values()}
-            nodes = server.scene._handle_from_node_name
-            step = len(steps)
-            steps.append(step)
-            if step in (0, 3, 5):
-                center = clips[gui["Clip"].value].qpos[0, :3].astype(np.float64) + [0, 0, 0.5]
-                np.testing.assert_allclose(client.camera.look_at, center)
-                np.testing.assert_allclose(client.camera.position, center + [2, -3, 1.5])
-            if step == 0:
-                assert gui["Frame"].value == 0 and gui["Frame"].max == 4
-                assert "/objects/1" in nodes and "/contacts/pad_1" in nodes and "/human" in nodes
-            elif step == 1:
-                assert gui["Frame"].value == 1  # automatic playback advanced
-                gui["Play"].value = False
-                gui["Frame"].value = 4
-            elif step == 2:
-                assert gui["Frame"].value == 4
-                np.testing.assert_allclose(nodes["/objects/0"].position, [4, 0, 0])
-                np.testing.assert_allclose(nodes["/contacts/pad_0"].position, [4.01, 0.01, 0.01])
-                gui["Clip"].value = "second"
-            elif step == 3:
-                assert gui["Frame"].value == 0 and gui["Frame"].max == 2
-                assert "/objects/1" not in nodes and "/contacts/pad_1" not in nodes and "/human" not in nodes
-                assert not gui["Captured hand"].visible
-                np.testing.assert_allclose(nodes["/objects/0"].vertices, clips["second"].object_meshes[0].vertices)
-                gui["Frame"].value = 2
-                gui["Contacts"].value = False
-                gui["Captured hand"].value = False
-            elif step == 4:
-                np.testing.assert_allclose(nodes["/objects/0"].position, [2, 0, 0])
-                assert not nodes["/contacts/target_0"].visible
-                gui["Clip"].value = "first"
-            else:
-                assert gui["Frame"].value == 0 and gui["Frame"].max == 4
-                assert "/objects/1" in nodes and not nodes["/human"].visible
-                raise KeyboardInterrupt
-
-        monkeypatch.setattr(visualize_utils, "time", SimpleNamespace(sleep=advance))
-
-        def stop_server() -> None:
-            original_stop()
-            raise RuntimeError("Event loop is closed")
-
-        monkeypatch.setattr(server, "stop", stop_server)
-        view_retargeting(panda_robot, {name: Path(name) for name in clips}, load_clip)
-        assert steps == list(range(6))
-        assert loaded == ["first", "second", "first"]
-        assert server.get_event_loop().is_closed()
+class TestViserHandSkeleton:
+    def test_bones_follow_keypoints(self):
+        """20 bones join the 21 keypoints into a tree rooted at the wrist, each fingertip four bones out."""
+        target = MagicMock()
+        skeleton = ViserHandSkeleton(target, name="/left", color=(1, 2, 3), position=(0.1, 0.0, 0.0))
+        target.scene.add_frame.assert_called_once_with("/left", show_axes=False, position=(0.1, 0.0, 0.0))
+        name, keypoints, colors = target.scene.add_point_cloud.call_args.args
+        assert (name, keypoints.shape) == ("/left/keypoints", (21, 3))
+        np.testing.assert_array_equal(colors, np.full((21, 3), (1, 2, 3)))
+        keypoints = np.random.default_rng(0).normal(size=(21, 3))
+        skeleton.update(keypoints)
+        points, bones = target.scene.add_point_cloud.return_value, target.scene.add_line_segments.return_value
+        np.testing.assert_array_equal(points.points, keypoints)
+        assert bones.points.shape == (20, 2, 3)
+        index = {tuple(point): i for i, point in enumerate(keypoints)}
+        children = {}
+        for start, end in bones.points:
+            children.setdefault(index[tuple(start)], []).append(index[tuple(end)])
+        depth, frontier = {0: 0}, [0]
+        while frontier:
+            node = frontier.pop()
+            for child in children.get(node, []):
+                depth[child] = depth[node] + 1
+                frontier.append(child)
+        assert len(depth) == 21
+        assert [depth[tip] for tip in (4, 8, 12, 16, 20)] == [4] * 5
+        skeleton.visible = False
+        assert (points.visible, bones.visible, skeleton.visible) == (False, False, False)
 
 
 class TestViserMjcf:
@@ -161,7 +129,7 @@ class TestViserMjcf:
         visualizer.update_cfg(np.array([0.6]))
         assert handles[1].position[0] == pytest.approx(0.35)
 
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Expected configuration shape"):
             visualizer.update_cfg(np.empty(0))
 
     def test_normalizes_authored_root_transform(self):
@@ -175,3 +143,43 @@ class TestViserMjcf:
         )
 
         np.testing.assert_allclose(visualizer._nodes[0].position, np.zeros(3), atol=1e-7)
+
+    def test_primitives_joints_and_visibility(self):
+        """Each primitive becomes a matching mesh, planes are skipped, and collision-only bodies stay visible."""
+        pytest.importorskip("mujoco")
+        added = []
+        target = MagicMock()
+        target.scene.add_mesh_trimesh.side_effect = lambda name, mesh: (
+            added.append((name, mesh, MagicMock())) or added[-1][2]
+        )
+        visualizer = ViserMjcf(
+            target,
+            """<mujoco><compiler angle="radian"/><asset><mesh name="tet" vertex="0 0 0 0.1 0 0 0 0.1 0 0 0 0.1"/></asset><worldbody>
+<geom type="plane" size="1 1 0.1"/>
+<body name="arm"><joint name="hinge" type="hinge" range="-0.5 1.0" limited="true"/>
+  <geom type="box" size="0.1 0.2 0.3" contype="0" conaffinity="0"/><geom type="cylinder" size="0.1 0.2"/></body>
+<body name="slider" pos="1 0 0"><joint name="slide" type="slide"/>
+  <geom type="capsule" size="0.05 0.1"/><geom type="ellipsoid" size="0.1 0.2 0.3"/></body>
+<body name="ball" pos="0 1 0"><joint type="ball"/><geom type="mesh" mesh="tet" contype="0" conaffinity="0"/></body>
+</worldbody></mujoco>""",
+        )
+        assert visualizer.get_actuated_joint_names() == ("hinge", "slide")
+        assert visualizer.get_actuated_joint_limits() == {"hinge": (-0.5, 1.0), "slide": (-1.0, 1.0)}
+        assert [name for name, _, _ in added] == [f"/geom_{i}" for i in range(1, 6)]
+        extents = [added[i][1].extents for i in (0, 1, 3)]
+        np.testing.assert_allclose(extents, [[0.2, 0.4, 0.6], [0.2, 0.2, 0.4], [0.2, 0.4, 0.6]], atol=1e-6)
+        capsule = added[2][1].vertices  # its tessellation varies by trimesh version: check its surface instead
+        axis = np.stack([np.zeros(len(capsule)), np.zeros(len(capsule)), capsule[:, 2].clip(-0.1, 0.1)], axis=1)
+        np.testing.assert_allclose(np.linalg.norm(capsule - axis, axis=1), 0.05, atol=1e-6)
+        np.testing.assert_allclose(added[2][1].bounds[:, 2], [-0.15, 0.15], atol=1e-6)
+        assert (len(added[4][1].vertices), len(added[4][1].faces)) == (4, 4)
+        nodes = [node for _, _, node in added]
+        assert [node.visible for node in nodes] == [True, False, True, True, True]
+        visualizer.show_visual, visualizer.show_collision = False, True
+        assert (visualizer.show_visual, visualizer.show_collision) == (False, True)
+        assert [node.visible for node in nodes] == [False, True, True, True, False]
+        np.testing.assert_allclose(nodes[2].position, [1.0, 0.0, 0.0], atol=1e-7)
+        visualizer.update_cfg(np.array([0.0, 0.25]))
+        np.testing.assert_allclose(nodes[2].position, [1.0, 0.0, 0.25], atol=1e-7)  # slides along z
+        visualizer.remove()
+        assert all(node.remove.called for node in nodes)

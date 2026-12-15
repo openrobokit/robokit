@@ -1,27 +1,18 @@
 # pyright: reportCallIssue=false
 # pyright: reportArgumentType=false
-"""Batched iLQR: iLQG on any batched dynamics, every step of it on the device.
-
-iLQG: https://homes.cs.washington.edu/~todorov/papers/TassaIROS12.pdf. MJPC: https://arxiv.org/abs/2212.00541.
-
-Each solve:
-1. Nominal rollout: the initial guess, at the feedback scales.
-2. Linearization: forward differences of `Dynamics.step` and the terms' residuals.
-3. Backward pass: Gauss-Newton costs, control regularization, and a box QP on bounded controls.
-4. Line search: one rollout per step size, every instance at once.
-"""
+"""Optimize trajectories with iLQG on any batched dynamics, running every step of each solve on the device."""
 
 import copy
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union, cast
 
 import numpy as np
 import warp as wp
 
-from robokit.opt.optimizer import OptimizerConfig
-from robokit.opt.var_values import Var, VarKey, VarValues, VectorVar
-from robokit.terms.simulation.sim_context import SimContext
-from robokit.terms.task import Context, ResidualTask
+from robokit.opt.optimizer import Context, OptimizerConfig, ResidualCost
+from robokit.opt.qp.optimizer import compute_cholesky_func, compute_triangular_solve_func, solve_qp_func
+from robokit.opt.var_values import Var, VarValues, VectorVar
 from robokit.utils.warp_utils import wp_device_type
 
 
@@ -29,9 +20,7 @@ f64 = wp.float64  # Warp 1.10 (the last for Python 3.8) types f64(x) as int-only
 _STEP_SIZES = np.r_[np.logspace(0, -3, 9), 0.0]  # line-search step sizes
 _FD_ROWS = 2**15  # most finite-difference rows stepped at once
 _UNBOUNDED = 1e30  # stands in for an infinite control bound
-_BOX_QP_MAX_ITER = wp.constant(100)
-_ARMIJO_DECREASE = wp.constant(0.1)  # the box QP line search's sufficient decrease
-_ARMIJO_SHRINK = wp.constant(0.6)
+_QP_KERNELS: Dict[int, Any] = {}  # `_solve_ilqr_qp_kernel`'s, by control count
 
 
 # --- derivative kernels -----------------------------------------------------
@@ -126,63 +115,6 @@ def _compute_gauss_newton_kernel(
 
 
 # --- backward pass kernels --------------------------------------------------
-@wp.func
-def _compute_cholesky_func(
-    matrix: wp.array2d(dtype=f64), mu: f64, free: wp.array(dtype=int), factor: wp.array2d(dtype=f64)
-) -> int:
-    """Factor `matrix + mu I` on the free rows and columns, identity elsewhere; return 0 unless positive definite."""
-    for i in range(matrix.shape[0]):
-        for j in range(i + 1):
-            if free[i] == 0 or free[j] == 0:
-                factor[i, j] = f64(0.0)  # pyright: ignore[reportArgumentType]
-                if i == j:
-                    factor[i, j] = f64(1.0)  # pyright: ignore[reportArgumentType]
-            else:
-                s = matrix[i, j]
-                if i == j:
-                    s += mu
-                for m in range(j):
-                    s -= factor[i, m] * factor[j, m]
-                if i == j:
-                    if not (s > f64(0.0)):  # pyright: ignore[reportArgumentType]
-                        return 0
-                    factor[i, i] = wp.sqrt(s)
-                else:
-                    factor[i, j] = s / factor[j, j]
-    return 1
-
-
-@wp.func
-def _compute_cho_solve_func(factor: wp.array2d(dtype=f64), b: wp.array(dtype=f64)):
-    """Overwrite `b` with `(L L')^-1 b` for the Cholesky factor `L`."""
-    n = factor.shape[0]
-    for i in range(n):
-        s = b[i]
-        for j in range(i):
-            s -= factor[i, j] * b[j]
-        b[i] = s / factor[i, i]
-    for ii in range(n):
-        i = n - 1 - ii
-        s = b[i]
-        for j in range(i + 1, n):
-            s -= factor[j, i] * b[j]
-        b[i] = s / factor[i, i]
-
-
-@wp.func
-def _compute_box_qp_cost_func(
-    quu: wp.array2d(dtype=f64), qu: wp.array(dtype=f64), mu: f64, du: wp.array(dtype=f64)
-) -> f64:
-    """Return the box QP's cost of the step `du`, `du'(qu + (Quu + mu I) du / 2)`."""
-    value = f64(0.0)  # pyright: ignore[reportArgumentType]
-    for i in range(quu.shape[0]):
-        s = mu * du[i]
-        for j in range(quu.shape[0]):
-            s += quu[i, j] * du[j]
-        value += du[i] * (f64(0.5) * s + qu[i])  # pyright: ignore[reportArgumentType]
-    return value
-
-
 @wp.kernel
 def _compute_value_hess_ab_kernel(
     t: int,
@@ -225,99 +157,70 @@ def _compute_q_function_kernel(
     q_hess[instance, i, j] = s
 
 
-@wp.kernel
-def _solve_box_qp_kernel(
-    t: int,
-    q_grad: wp.array2d(dtype=f64),
-    q_hess: wp.array3d(dtype=f64),
-    ctrls: wp.array3d(dtype=float),
-    ctrl_lower: wp.array(dtype=f64),
-    ctrl_upper: wp.array(dtype=f64),
-    regularization: wp.array(dtype=f64),
-    ok: wp.array(dtype=int),
-    factors: wp.array3d(dtype=f64),  # (N, nu, nu) Cholesky factor of the free controls' Quu
-    free: wp.array2d(dtype=int),  # (N, nu) 1 where a control's bounds don't bind
-    steps: wp.array2d(dtype=f64),  # (N, nu)
-    directions: wp.array2d(dtype=f64),
-    trials: wp.array2d(dtype=f64),
-    grads: wp.array2d(dtype=f64),
-    quus: wp.array3d(dtype=f64),
-    qus: wp.array2d(dtype=f64),
-    feedforward: wp.array3d(dtype=float),  # (N, T + 1, nu), zero at the final knot
-):
-    """Solve knot t's box QP for its feedforward step, keeping the free controls' factor."""
-    instance = wp.tid()
-    if ok[instance] == 0:
-        return
-    factor, free_ctrls, du, direction = factors[instance], free[instance], steps[instance], directions[instance]
-    trial, grad, quu, qu = trials[instance], grads[instance], quus[instance], qus[instance]
-    ctrl_dim = qu.shape[0]
-    state_dim = q_hess.shape[1] - ctrl_dim
-    mu = regularization[instance]
-    for i in range(ctrl_dim):
-        qu[i] = q_grad[instance, state_dim + i]
-        free_ctrls[i] = 1
-        for j in range(ctrl_dim):
-            quu[i, j] = q_hess[instance, state_dim + i, state_dim + j]
-    if _compute_cholesky_func(quu, mu, free_ctrls, factor) == 0:
-        ok[instance] = 0
-        return
-    for i in range(ctrl_dim):
-        du[i] = -qu[i]
-    _compute_cho_solve_func(factor, du)  # the unconstrained step
-    out = int(0)
-    for i in range(ctrl_dim):
-        if du[i] < ctrl_lower[i] - f64(ctrls[instance, t, i]) or du[i] > ctrl_upper[i] - f64(ctrls[instance, t, i]):
-            out = 1
-    if out == 1:  # projected Newton (Tassa 2014) from the next knot's step
-        value = f64(1e300)  # pyright: ignore[reportArgumentType]
-        for i in range(ctrl_dim):
-            lower, upper = ctrl_lower[i] - f64(ctrls[instance, t, i]), ctrl_upper[i] - f64(ctrls[instance, t, i])
-            du[i] = wp.clamp(f64(feedforward[instance, t + 1, i]), lower, upper)
-        for _ in range(_BOX_QP_MAX_ITER):
-            grad_norm, num_free = f64(0.0), int(0)  # pyright: ignore[reportArgumentType]
-            for i in range(ctrl_dim):
-                s = qu[i] + mu * du[i]
-                for j in range(ctrl_dim):
-                    s += quu[i, j] * du[j]
-                grad[i] = s
-                lower, upper = ctrl_lower[i] - f64(ctrls[instance, t, i]), ctrl_upper[i] - f64(ctrls[instance, t, i])
-                free_ctrls[i] = 1
-                if (du[i] <= lower and s > f64(0.0)) or (du[i] >= upper and s < f64(0.0)):  # pyright: ignore[reportArgumentType]
-                    free_ctrls[i] = 0
-                else:
-                    grad_norm += s * s
-                    num_free += 1
-            new_value = _compute_box_qp_cost_func(quu, qu, mu, du)
-            small = value - new_value < f64(1e-12) * (f64(1.0) + wp.abs(new_value))  # pyright: ignore[reportArgumentType, reportOperatorIssue]
-            if num_free == 0 or wp.sqrt(grad_norm) < f64(1e-8) or small:  # pyright: ignore[reportArgumentType, reportOperatorIssue]
-                break
-            value = new_value
-            _compute_cholesky_func(quu, mu, free_ctrls, factor)
-            for i in range(ctrl_dim):
-                direction[i] = -grad[i] * f64(free_ctrls[i])
-            _compute_cho_solve_func(factor, direction)
-            slope = f64(0.0)  # pyright: ignore[reportArgumentType]
-            for i in range(ctrl_dim):
-                slope += grad[i] * direction[i]
-            a = f64(1.0)  # pyright: ignore[reportArgumentType]
-            while a > f64(1e-12):  # pyright: ignore[reportArgumentType, reportOperatorIssue]  # projected Armijo
-                for i in range(ctrl_dim):
-                    lower, upper = (
-                        ctrl_lower[i] - f64(ctrls[instance, t, i]),
-                        ctrl_upper[i] - f64(ctrls[instance, t, i]),
-                    )
-                    trial[i] = wp.clamp(du[i] + a * direction[i], lower, upper)
-                if _compute_box_qp_cost_func(quu, qu, mu, trial) - value <= f64(_ARMIJO_DECREASE) * a * slope:  # pyright: ignore[reportOperatorIssue]
-                    break
-                a *= f64(_ARMIJO_SHRINK)
-            if a <= f64(1e-12):  # pyright: ignore[reportArgumentType, reportOperatorIssue]
-                break
-            for i in range(ctrl_dim):
-                du[i] = trial[i]
-        _compute_cholesky_func(quu, mu, free_ctrls, factor)  # gains on the free controls only
-    for j in range(ctrl_dim):
-        feedforward[instance, t, j] = float(du[j])
+@wp.struct
+class _QPScratch:
+    """The box QP's per-instance scratch: its active set, step, `Quu`, `Qu`, bounds and working matrices."""
+
+    active: wp.array2d(dtype=int)  # (N, nu)
+    steps: wp.array2d(dtype=f64)  # (N, nu)
+    quus: wp.array3d(dtype=f64)  # (N, nu, nu)
+    qus: wp.array2d(dtype=f64)  # (N, nu)
+    lowers: wp.array2d(dtype=f64)  # (N, nu)
+    uppers: wp.array2d(dtype=f64)  # (N, nu)
+    basis: wp.array3d(dtype=f64)  # (N, nu, nu)
+    gram: wp.array3d(dtype=f64)  # (N, nu, nu)
+    vecs: wp.array3d(dtype=f64)  # (N, 5, nu)
+
+
+def _solve_ilqr_qp_kernel(nu: int) -> Any:
+    """Build the kernel solving knot t's box QP for its feedforward step, keeping the free controls' factor."""
+    if nu in _QP_KERNELS:
+        return _QP_KERNELS[nu]
+    solve = solve_qp_func(nu, f64)
+
+    def solve_ilqr_qp(  # pragma: no cover (a Warp kernel body)
+        t: int,
+        q_grad: wp.array2d(dtype=f64),
+        q_hess: wp.array3d(dtype=f64),
+        ctrls: wp.array3d(dtype=float),
+        ctrl_lower: wp.array(dtype=f64),
+        ctrl_upper: wp.array(dtype=f64),
+        regularization: wp.array(dtype=f64),
+        no_rows: wp.array2d(dtype=float),  # (0, nu): the QP has bounds only
+        no_offsets: wp.array(dtype=float),
+        ok: wp.array(dtype=int),
+        factors: wp.array3d(dtype=f64),  # (N, nu, nu) Cholesky factor of the free controls' Quu
+        free: wp.array2d(dtype=int),  # (N, nu) 1 where a control's bounds don't bind
+        scratch: _QPScratch,  # pyright: ignore[reportGeneralTypeIssues]
+        feedforward: wp.array3d(dtype=float),  # (N, T + 1, nu), zero at the final knot
+    ):
+        instance = wp.tid()
+        if ok[instance] == 0:
+            return
+        quu, qu, du = scratch.quus[instance], scratch.qus[instance], scratch.steps[instance]
+        state_dim = q_hess.shape[1] - nu
+        for i in range(nu):
+            qu[i] = q_grad[instance, state_dim + i]
+            scratch.lowers[instance, i] = ctrl_lower[i] - f64(ctrls[instance, t, i])
+            scratch.uppers[instance, i] = ctrl_upper[i] - f64(ctrls[instance, t, i])
+            for j in range(nu):
+                quu[i, j] = q_hess[instance, state_dim + i, state_dim + j]
+        mu = regularization[instance]
+        lower, upper, factor = scratch.lowers[instance], scratch.uppers[instance], factors[instance]
+        status = solve(
+            quu, qu, mu, no_rows, no_offsets, 0, lower, upper, du, free[instance], scratch.active[instance], factor,
+            scratch.basis[instance], scratch.gram[instance], scratch.vecs[instance],
+        )  # fmt: skip
+        if status != 1:
+            ok[instance] = 0
+            return
+        compute_cholesky_func(quu, mu, free[instance], factor)  # the free controls' factor, for the gains
+        for j in range(nu):
+            feedforward[instance, t, j] = float(du[j])
+
+    solve_ilqr_qp.__name__ = solve_ilqr_qp.__qualname__ = f"_solve_ilqr_qp_{nu}"
+    _QP_KERNELS[nu] = wp.kernel(enable_backward=False, module="unique")(solve_ilqr_qp)
+    return _QP_KERNELS[nu]
 
 
 @wp.kernel
@@ -339,7 +242,8 @@ def _compute_gains_kernel(
     gains = columns[instance, column]
     for i in range(ctrl_dim):
         gains[i] = -q_hess[instance, state_dim + i, column] * f64(free[instance, i])
-    _compute_cho_solve_func(factors[instance], gains)
+    compute_triangular_solve_func(factors[instance], gains, ctrl_dim, 0)
+    compute_triangular_solve_func(factors[instance], gains, ctrl_dim, 1)
     for i in range(ctrl_dim):
         feedback[instance, t, i, column] = float(gains[i] * f64(free[instance, i]))
 
@@ -374,26 +278,31 @@ def _compute_value_function_kernel(
     state_dim, ctrl_dim = value_grad.shape[1], feedforward.shape[2]
     if m < i:
         return
-    a, b = f64(q_hess[instance, i, m]), f64(q_hess[instance, m, i])  # qxx is full: H's xx block plus A' Vxx A
+    hess_im, hess_mi = (
+        f64(q_hess[instance, i, m]),
+        f64(q_hess[instance, m, i]),
+    )  # qxx is full: H's xx block plus A' Vxx A
     for j in range(ctrl_dim):
-        a += f64(feedback[instance, t, j, i]) * q_gain[instance, j, m] + q_hess[instance, state_dim + j, i] * f64(
+        hess_im += f64(feedback[instance, t, j, i]) * q_gain[instance, j, m] + q_hess[instance, state_dim + j, i] * f64(
             feedback[instance, t, j, m]
         )
-        b += f64(feedback[instance, t, j, m]) * q_gain[instance, j, i] + q_hess[instance, state_dim + j, m] * f64(
+        hess_mi += f64(feedback[instance, t, j, m]) * q_gain[instance, j, i] + q_hess[instance, state_dim + j, m] * f64(
             feedback[instance, t, j, i]
         )
-    value_hess[instance, i, m] = f64(0.5) * (a + b)  # pyright: ignore[reportArgumentType]
-    value_hess[instance, m, i] = f64(0.5) * (a + b)  # pyright: ignore[reportArgumentType]
+    value_hess[instance, i, m] = f64(0.5) * (hess_im + hess_mi)  # pyright: ignore[reportArgumentType]
+    value_hess[instance, m, i] = f64(0.5) * (hess_im + hess_mi)  # pyright: ignore[reportArgumentType]
     if m == i:
-        s = f64(q_grad[instance, i])
+        grad_i = f64(q_grad[instance, i])
         for j in range(ctrl_dim):
-            qk = f64(q_grad[instance, state_dim + j])
+            ctrl_grad_at_feedforward = f64(q_grad[instance, state_dim + j])
             for p in range(ctrl_dim):
-                qk += q_hess[instance, state_dim + j, state_dim + p] * f64(feedforward[instance, t, p])
-            s += f64(feedback[instance, t, j, i]) * qk + q_hess[instance, state_dim + j, i] * f64(
-                feedforward[instance, t, j]
-            )
-        value_grad[instance, i] = s
+                ctrl_grad_at_feedforward += q_hess[instance, state_dim + j, state_dim + p] * f64(
+                    feedforward[instance, t, p]
+                )
+            grad_i += f64(feedback[instance, t, j, i]) * ctrl_grad_at_feedforward + q_hess[
+                instance, state_dim + j, i
+            ] * f64(feedforward[instance, t, j])
+        value_grad[instance, i] = grad_i
 
 
 # --- rollout kernels --------------------------------------------------------
@@ -410,42 +319,42 @@ def _compute_rollout_ctrls_kernel(
     step_sizes: wp.array(dtype=float),
     ctrl_lower: wp.array(dtype=float),
     ctrl_upper: wp.array(dtype=float),
-    state_diffs: wp.array2d(dtype=float),  # (W, ndx) each world's state less its reference
+    state_diffs: wp.array2d(dtype=float),  # (W, ndx) each rollout's state less its reference
     rollout_ctrls: wp.array2d(dtype=float),  # (W, nu)
     ctrl_history: wp.array3d(dtype=float),  # (T + 1, W, nu)
 ):
-    """Compute each world's clipped knot-t control `u + alpha k + K dx` (zero at the final knot) and record it."""
-    world = wp.tid()
-    instance = world // num_step_sizes  # pyright: ignore[reportOperatorIssue]
-    step_size = world % num_step_sizes  # pyright: ignore[reportOperatorIssue]
+    """Compute each rollout's clipped knot-t control `u + alpha k + K dx` (zero at the final knot) and record it."""
+    rollout = wp.tid()
+    instance = rollout // num_step_sizes  # pyright: ignore[reportOperatorIssue]
+    step_size = rollout % num_step_sizes  # pyright: ignore[reportOperatorIssue]
     for j in range(rollout_ctrls.shape[1]):
         u = float(0.0)
         if final == 0:
-            alpha, fb = float(step_sizes[step_size]), float(0.0)
+            alpha, feedback_ctrl = float(step_sizes[step_size]), float(0.0)
             for m in range(state_diffs.shape[1]):
-                fb += feedback[instance, t, j, m] * state_diffs[world, m]
+                feedback_ctrl += feedback[instance, t, j, m] * state_diffs[rollout, m]
             if feedback_cap > 0.0:
-                cap = feedback_cap * 0.5 * (ctrl_upper[j] - ctrl_lower[j])
-                fb = wp.clamp(fb, -cap, cap)
+                feedback_limit = feedback_cap * 0.5 * (ctrl_upper[j] - ctrl_lower[j])
+                feedback_ctrl = wp.clamp(feedback_ctrl, -feedback_limit, feedback_limit)
             if scale_feedback == 1:
-                u = ctrls[instance, t, j] + alpha * fb
+                u = ctrls[instance, t, j] + alpha * feedback_ctrl
             else:
-                u = ctrls[instance, t, j] + alpha * feedforward[instance, t, j] + fb
+                u = ctrls[instance, t, j] + alpha * feedforward[instance, t, j] + feedback_ctrl
         u = wp.clamp(u, ctrl_lower[j], ctrl_upper[j])
-        rollout_ctrls[world, j] = u
-        ctrl_history[t, world, j] = u
+        rollout_ctrls[rollout, j] = u
+        ctrl_history[t, rollout, j] = u
 
 
 @wp.kernel
 def _compute_rollout_costs_kernel(num_knots: int, residuals: wp.array2d(dtype=float), costs: wp.array(dtype=f64)):
-    """Compute each world's rollout cost, `0.5 |r|^2` over its knots' residuals (knot-major rows)."""
-    world = wp.tid()
+    """Compute each rollout's cost, `0.5 |r|^2` over its knots' residuals (knot-major rows)."""
+    rollout = wp.tid()
     s = f64(0.0)  # pyright: ignore[reportArgumentType]
     for t in range(num_knots):
         for m in range(residuals.shape[1]):
-            v = f64(residuals[t * costs.shape[0] + world, m])
+            v = f64(residuals[t * costs.shape[0] + rollout, m])
             s += f64(0.5) * v * v  # pyright: ignore[reportArgumentType]
-    costs[world] = s
+    costs[rollout] = s
 
 
 @wp.kernel
@@ -469,7 +378,7 @@ def _accept_best_rollout_kernel(
 ):
     """Accept knot t of each instance's cheapest rollout: of the step sizes, or nominal, of the feedback scales."""
     instance, t = wp.tid()  # pyright: ignore[reportAssignmentType, reportGeneralTypeIssues]
-    batch_size, horizon, num_worlds = costs.shape[0], ctrls.shape[1], rollout_costs.shape[0]
+    batch_size, horizon, num_rollouts = costs.shape[0], ctrls.shape[1], rollout_costs.shape[0]
     best, value = int(-1), f64(1e300)  # pyright: ignore[reportArgumentType]
     for a in range(num_step_sizes):
         v = rollout_costs[instance * num_step_sizes + a]
@@ -485,11 +394,11 @@ def _accept_best_rollout_kernel(
         if t == 0:
             costs[instance] = value
     elif nominal == 1 or improved:  # take any best step
-        world = instance * num_step_sizes + wp.max(best, 0)
-        source, take = t * num_worlds + world, 1
+        rollout = instance * num_step_sizes + wp.max(best, 0)
+        source, take = t * num_rollouts + rollout, 1
         if t < horizon:
             for j in range(ctrls.shape[2]):
-                ctrls[instance, t, j] = ctrl_history[t, world, j]
+                ctrls[instance, t, j] = ctrl_history[t, rollout, j]
             if nominal == 0:
                 for i in range(gains.shape[2]):
                     for j in range(gains.shape[3]):
@@ -518,27 +427,31 @@ def _set_shifted_init_kernel(
     """Set the initial guess to the last solution `shift` knots on, linear between knots and held at the end."""
     instance, t = wp.tid()  # pyright: ignore[reportAssignmentType, reportGeneralTypeIssues]
     batch_size, horizon = ctrls.shape[0], ctrls.shape[1]
-    at = wp.min(float(t) + shift, float(horizon))
-    lo = wp.min(int(at), horizon - 1)
-    lo_rows[t * batch_size + instance] = lo * batch_size + instance
-    hi_rows[t * batch_size + instance] = (lo + 1) * batch_size + instance
-    fractions[t * batch_size + instance] = at - float(lo)
+    knot_time = wp.min(float(t) + shift, float(horizon))
+    knot_before = wp.min(int(knot_time), horizon - 1)
+    lo_rows[t * batch_size + instance] = knot_before * batch_size + instance
+    hi_rows[t * batch_size + instance] = (knot_before + 1) * batch_size + instance
+    fractions[t * batch_size + instance] = knot_time - float(knot_before)
     if t == horizon:
         return
-    at = wp.min(float(t) + shift, float(horizon - 1))
-    lo = wp.min(int(at), horizon - 2)
-    f = at - float(lo)
+    knot_time = wp.min(float(t) + shift, float(horizon - 1))
+    knot_before = wp.min(int(knot_time), horizon - 2)
+    fraction = knot_time - float(knot_before)
     for j in range(ctrls.shape[2]):
-        init_ctrls[instance, t, j] = (1.0 - f) * ctrls[instance, lo, j] + f * ctrls[instance, lo + 1, j]
+        init_ctrls[instance, t, j] = (1.0 - fraction) * ctrls[instance, knot_before, j] + fraction * ctrls[
+            instance, knot_before + 1, j
+        ]
         for i in range(gains.shape[3]):
-            init_gains[instance, t, j, i] = (1.0 - f) * gains[instance, lo, j, i] + f * gains[instance, lo + 1, j, i]
+            init_gains[instance, t, j, i] = (1.0 - fraction) * gains[instance, knot_before, j, i] + fraction * gains[
+                instance, knot_before + 1, j, i
+            ]
 
 
 @wp.kernel
 def _set_scaled_residuals_kernel(
-    knot: int,  # the rows' clock step, or -1: each row's, from `world_steps`
+    knot: int,  # the rows' clock step, or -1: each row's, from `row_steps`
     final_knot: int,  # the final knot's clock step
-    world_steps: wp.array(dtype=wp.vec2i),
+    row_steps: wp.array(dtype=wp.vec2i),
     column_scales: wp.array2d(dtype=float),  # (nr, 2) square roots of each column's running and terminal scales
     residuals: wp.array2d(dtype=float),
 ):
@@ -546,7 +459,7 @@ def _set_scaled_residuals_kernel(
     row, column = wp.tid()  # pyright: ignore[reportAssignmentType, reportGeneralTypeIssues]
     t = knot
     if knot < 0:
-        t = world_steps[row][1]
+        t = row_steps[row][1]
     residuals[row, column] = residuals[row, column] * column_scales[column, wp.where(t == final_knot, 1, 0)]
 
 
@@ -559,13 +472,16 @@ def _set_scaled_rows_kernel(scale: wp.array(dtype=float), x: wp.array2d(dtype=fl
 
 # --- optimizer --------------------------------------------------------------
 class Dynamics:
-    """Batched discrete dynamics `x_next = step(x, u)` on `Var` states; subclasses implement `step`.
+    """Batched discrete dynamics `x_next = step(x, u)` on `Var` states; subclasses implement `step` and set the keys.
 
     Args:
         nu: Controls per step.
         ctrl_range: `(nu, 2)` control bounds, infinite where unbounded; None leaves every control unbounded.
-        steps_per_knot: Steps of the terms' clock (`SimContext.CLOCK`) one `step` spans.
+        steps_per_knot: Steps of the terms' clock one `step` spans.
     """
+
+    state_key: Enum  # the key the terms read the states by
+    action_key: Enum  # the key the terms read the controls by
 
     def __init__(self, nu: int, ctrl_range: Optional[np.ndarray] = None, steps_per_knot: int = 1):
         self.nu = nu
@@ -579,19 +495,23 @@ class Dynamics:
             x: States, a Var of `batch_size`.
             u: `(batch_size, nu)` float32 controls.
             x_next: The next states, a Var like `x`.
-            finite_differences: The rows are finite-difference steps: step them alike (a simulator: one contact order).
+            finite_differences: The rows are finite-difference steps: step them alike.
         """
         raise NotImplementedError
 
-    def get_context(self, batch_size: int, finite_differences: bool = False) -> Dict[Context, Any]:
-        """Return what the terms read of the worlds `step` steps, as they stand after each step.
+    def get_context(
+        self, batch_size: int, clock: wp.array, num_instances: int, row_steps: Optional[wp.array] = None
+    ) -> Dict[Context, Any]:
+        """Return what the terms read of the states `step` steps, as they stand after each step.
 
         Args:
-            batch_size: States per step.
-            finite_differences: As in `step`.
+            batch_size: States per step: the instances' rollouts, instance-major, or finite-difference rows.
+            clock: Device ints `[t0, t, horizon]`: the rollout started at step `t0` and has just taken step `t`.
+            num_instances: Instances the states belong to.
+            row_steps: `(batch_size,)` `wp.vec2i` (instance, step) of each finite-difference row; None: rollouts.
 
         Returns:
-            The terms' context (`SimContext` for a simulator); empty by default.
+            The terms' context; empty by default.
         """
         return {}
 
@@ -633,7 +553,7 @@ class ILQROptimizer:
 
     Args:
         dynamics: Batched dynamics.
-        terms: Residual terms of `VarKey.STATE` and `VarKey.ACTION`; the cost is `0.5 |r|^2` after every step.
+        terms: Residual terms of the dynamics' `state_key` and `action_key`; the cost is `0.5 |r|^2` after every step.
         config: Solver settings.
         device: Warp device.
         scales: `(num_terms, 2)` scales of each term's cost: at every knot but the final one, and at the final one.
@@ -643,13 +563,15 @@ class ILQROptimizer:
     def __init__(
         self,
         dynamics: Dynamics,
-        terms: Sequence[ResidualTask],
+        terms: Sequence[ResidualCost],
         config: Optional[ILQROptimizerConfig] = None,
         device: Optional[wp_device_type] = None,
         scales: Optional[np.ndarray] = None,
     ):
         self.dynamics = dynamics
         self.terms = list(terms)
+        if any(t.hard for t in self.terms):
+            raise ValueError("ILQROptimizer takes no hard terms; use QPOptimizer")
         self.scales = np.ones((len(self.terms), 2)) if scales is None else np.asarray(scales, dtype=float)
         self.config = config if config is not None else ILQROptimizerConfig()
         self.device = wp.get_device(device)
@@ -658,16 +580,16 @@ class ILQROptimizer:
         self._graph: Optional[wp.Graph] = None
 
     def set_start(self, x0: Var, step: int = 0):
-        """Start the next solves from `x0`, at sim step `step` of the terms' references.
+        """Start the next solves from `x0`, at step `step` of the terms' clock.
 
         Args:
             x0: Start states, a Var of `batch_size` instances.
-            step: Sim step of the terms' references at the start.
+            step: The terms' clock at the start.
         """
         if self._x0 is None:
             self._x0 = x0.clone()
             self._x0_rows = wp.array(np.arange(x0.batch_size), dtype=int, device=self.device)
-            self._clock = wp.array([step, 0, 0], dtype=int, device=self.device)  # `SimContext.CLOCK`
+            self._clock = wp.array([step, 0, 0], dtype=int, device=self.device)  # (`Dynamics.get_context`'s clock)
         else:
             x0.gather(self._x0_rows, out=self._x0)
             self._clock[0:1].fill_(step)
@@ -733,7 +655,7 @@ class ILQROptimizer:
 
     # --- build ---
     def _build(self, plan: VectorVar):
-        """Allocate every buffer at the first plan's size and resolve the terms on the worlds they read."""
+        """Allocate every buffer at the first plan's size and resolve the terms on the rollouts they read."""
         config, dynamics, x0 = self.config, self.dynamics, self._x0
         assert x0 is not None
         batch_size = x0.batch_size
@@ -743,7 +665,7 @@ class ILQROptimizer:
         num_knots = horizon + 1  # the last knot has only the terminal cost
         knot_dim = state_dim + nu  # a knot's tangent columns: states, then controls
         num_step_sizes = len(_STEP_SIZES)
-        num_worlds = batch_size * num_step_sizes  # every step size of every instance, instance-major
+        num_rollouts = batch_size * num_step_sizes  # every step size of every instance, instance-major
         self._rows_per_knot = knot_dim + 1  # the unstepped knot, then one row per tangent column
         self._knots_per_chunk = min(max(1, _FD_ROWS // self._rows_per_knot), batch_size * num_knots)
         num_rows = self._knots_per_chunk * self._rows_per_knot
@@ -787,18 +709,18 @@ class ILQROptimizer:
         self._hi_states = states(num_knots * batch_size)
         self._shift_diffs = zeros(num_knots * batch_size, state_dim, dtype=f32)
 
-        # rollouts, knot-major (row t * num_worlds + world)
-        self._rollout_states = states((horizon + 2) * num_worlds)
-        self._rollout_knots = [self._rollout_states.view(num_worlds, t * num_worlds) for t in range(horizon + 2)]
-        self._rollout_refs = states(num_knots * num_worlds)
-        self._rollout_ref_knots = [self._rollout_refs.view(num_worlds, t * num_worlds) for t in range(num_knots)]
-        worlds = np.arange(num_worlds)
-        self._rollout_ref_rows = index([t * batch_size + worlds // num_step_sizes for t in range(num_knots)])
-        self._rollout_start_rows = index(worlds // num_step_sizes)
-        self._rollout_diffs = zeros(num_worlds, state_dim, dtype=f32)
-        self._rollout_ctrls = zeros(num_worlds, nu, dtype=f32)
-        self._rollout_ctrl_history = zeros(num_knots, num_worlds, nu, dtype=f32)
-        self._rollout_costs = zeros(num_worlds)
+        # rollouts, knot-major (row t * num_rollouts + rollout)
+        self._rollout_states = states((horizon + 2) * num_rollouts)
+        self._rollout_knots = [self._rollout_states.view(num_rollouts, t * num_rollouts) for t in range(horizon + 2)]
+        self._rollout_refs = states(num_knots * num_rollouts)
+        self._rollout_ref_knots = [self._rollout_refs.view(num_rollouts, t * num_rollouts) for t in range(num_knots)]
+        rollouts = np.arange(num_rollouts)
+        self._rollout_ref_rows = index([t * batch_size + rollouts // num_step_sizes for t in range(num_knots)])
+        self._rollout_start_rows = index(rollouts // num_step_sizes)
+        self._rollout_diffs = zeros(num_rollouts, state_dim, dtype=f32)
+        self._rollout_ctrls = zeros(num_rollouts, nu, dtype=f32)
+        self._rollout_ctrl_history = zeros(num_knots, num_rollouts, nu, dtype=f32)
+        self._rollout_costs = zeros(num_rollouts)
         self._costs_before = zeros(batch_size)
         self._taken_rows = zeros(num_knots * batch_size, dtype=i32)
         self._taken = zeros(num_knots * batch_size, dtype=i32)
@@ -820,18 +742,17 @@ class ILQROptimizer:
         self._fd_ctrls = zeros(num_rows, nu, dtype=f32)
         self._fd_next_diffs = zeros(num_rows, state_dim, dtype=f32)
         self._fd_step_sizes = zeros(num_rows)
-        self._fd_world_steps = zeros(num_rows, dtype=wp.vec2i)
+        self._fd_row_steps = zeros(num_rows, dtype=wp.vec2i)
 
-        # the terms, resolved on the rollouts' worlds and on the finite-difference rows
+        # the terms, resolved on the rollouts and on the finite-difference rows
         self._rollout_vars = [
-            VarValues({VarKey.STATE: x, VarKey.ACTION: VectorVar(self._rollout_ctrls)})
+            VarValues({dynamics.state_key: x, dynamics.action_key: VectorVar(self._rollout_ctrls)})
             for x in self._rollout_knots[:num_knots]
         ]
-        self._fd_vars = VarValues({VarKey.STATE: self._fd_states, VarKey.ACTION: VectorVar(self._fd_ctrls)})
-        shared = {SimContext.CLOCK: self._clock, SimContext.NUM_INSTANCES: batch_size}
-        rollout_context = {**dynamics.get_context(num_worlds), **shared, SimContext.WORLDS_PER_INSTANCE: num_step_sizes}
-        fd_context = {**dynamics.get_context(num_rows, True), **shared, SimContext.WORLDS_PER_INSTANCE: 1}
-        fd_context[SimContext.WORLD_STEPS] = self._fd_world_steps
+        keys = dynamics.state_key, dynamics.action_key
+        self._fd_vars = VarValues({keys[0]: self._fd_states, keys[1]: VectorVar(self._fd_ctrls)})
+        rollout_context = dynamics.get_context(num_rollouts, self._clock, batch_size)
+        fd_context = dynamics.get_context(num_rows, self._clock, batch_size, self._fd_row_steps)
         self._rollout_terms = [copy.copy(term) for term in self.terms]
         self._fd_terms = [copy.copy(term) for term in self.terms]
         for term in self._rollout_terms:
@@ -841,8 +762,8 @@ class ILQROptimizer:
         residual_dims = [term.residual_dim for term in self._rollout_terms]
         residual_dim = sum(residual_dims)
         self._column_scales = wp.array(np.repeat(np.sqrt(self.scales), residual_dims, axis=0), dtype=f32)
-        self._rollout_residuals = zeros(num_knots * num_worlds, residual_dim, dtype=f32)
-        knot_residuals = [self._rollout_residuals[t * num_worlds : (t + 1) * num_worlds] for t in range(num_knots)]
+        self._rollout_residuals = zeros(num_knots * num_rollouts, residual_dim, dtype=f32)
+        knot_residuals = [self._rollout_residuals[t * num_rollouts : (t + 1) * num_rollouts] for t in range(num_knots)]
         self._rollout_knot_residuals = cast(List[wp.array], knot_residuals)
         self._fd_residuals = zeros(num_rows, residual_dim, dtype=f32)
 
@@ -862,14 +783,14 @@ class ILQROptimizer:
         self._value_hess_ab = zeros(batch_size, state_dim, knot_dim)
         self._q_gain = zeros(batch_size, nu, state_dim)
         self._gain_columns = zeros(batch_size, state_dim, nu)
+        self._qp_no_rows, self._qp_no_offsets = zeros(0, nu, dtype=f32), zeros(0, dtype=f32)
         self._qp_factors = zeros(batch_size, nu, nu)
         self._qp_free = zeros(batch_size, nu, dtype=int)
-        self._qp_steps = zeros(batch_size, nu)
-        self._qp_directions = zeros(batch_size, nu)
-        self._qp_trials = zeros(batch_size, nu)
-        self._qp_grads = zeros(batch_size, nu)
-        self._qp_quus = zeros(batch_size, nu, nu)
-        self._qp_qus = zeros(batch_size, nu)
+        scratch = self._qp_scratch = _QPScratch()  # (the QP kernel's one argument)
+        scratch.active = zeros(batch_size, nu, dtype=int)
+        scratch.steps, scratch.qus, scratch.lowers, scratch.uppers = (zeros(batch_size, nu) for _ in range(4))
+        scratch.quus, scratch.basis, scratch.gram = (zeros(batch_size, nu, nu) for _ in range(3))
+        scratch.vecs = zeros(batch_size, 5, nu)
         self._feedforward = zeros(batch_size, num_knots, nu, dtype=f32)
         self._feedback = zeros(batch_size, horizon, nu, state_dim, dtype=f32)
         self._built = True
@@ -888,14 +809,14 @@ class ILQROptimizer:
         x0, config = self._x0, self.config
         assert x0 is not None
         batch_size, horizon, _ = self._ctrls.shape
-        num_worlds, num_step_sizes = self._rollout_ctrls.shape[0], self._step_sizes.shape[0]
+        num_rollouts, num_step_sizes = self._rollout_ctrls.shape[0], self._step_sizes.shape[0]
         x0.gather(self._rollout_start_rows, out=self._rollout_knots[0])
-        ref_states.gather(self._rollout_ref_rows, out=self._rollout_refs)  # each world's reference, every knot
+        ref_states.gather(self._rollout_ref_rows, out=self._rollout_refs)  # each rollout's reference, every knot
         for t in range(horizon + 1):
             self._rollout_ref_knots[t].difference(self._rollout_knots[t], out=self._rollout_diffs)
             wp.launch(
                 _compute_rollout_ctrls_kernel,
-                num_worlds,
+                num_rollouts,
                 inputs=[
                     t,
                     int(t == horizon),
@@ -918,7 +839,7 @@ class ILQROptimizer:
             self._compute_residuals(self._rollout_terms, self._rollout_vars[t], self._rollout_knot_residuals[t], step)
         wp.launch(
             _compute_rollout_costs_kernel,
-            num_worlds,
+            num_rollouts,
             inputs=[horizon + 1, self._rollout_residuals],
             outputs=[self._rollout_costs],
         )
@@ -961,7 +882,7 @@ class ILQROptimizer:
             self.states.gather(state_rows, out=self._fd_states)
             self._fd_states.integrate(self._fd_state_steps, out=self._fd_states)
             self.dynamics.step(self._fd_states, self._fd_ctrls, self._fd_next_states, finite_differences=True)
-            wp.copy(self._fd_world_steps, chunk_steps)
+            wp.copy(self._fd_row_steps, chunk_steps)
             self._compute_residuals(self._fd_terms, self._fd_vars, self._fd_residuals, -1)
             self._fd_next_states.gather(self._fd_unstepped_rows, out=self._fd_unstepped_states)
             self._fd_unstepped_states.difference(self._fd_next_states, out=self._fd_next_diffs)
@@ -978,14 +899,14 @@ class ILQROptimizer:
                 outputs=[self._cost_grad, self._cost_hess],
             )
 
-    def _compute_residuals(self, terms: List[ResidualTask], var: VarValues, out: wp.array, knot: int):
-        """Compute every term's scaled residuals of `var` at clock step `knot` (-1: each row's), side by side in `out`."""
+    def _compute_residuals(self, terms: List[ResidualCost], var: VarValues, out: wp.array, knot: int):
+        """Write each term's scaled residuals of `var` at step `knot` (each row's own if -1) side by side in `out`."""
         offset = 0
         for term in terms:
             term.precompute(var)
             term.compute_weighted_residual(var, out_residual=out, row_offset=offset)
             offset += term.residual_dim
-        inputs = [knot, self._ctrls.shape[1] * self.dynamics.steps_per_knot, self._fd_world_steps, self._column_scales]
+        inputs = [knot, self._ctrls.shape[1] * self.dynamics.steps_per_knot, self._fd_row_steps, self._column_scales]
         wp.launch(_set_scaled_residuals_kernel, out.shape, inputs=inputs, outputs=[out])
 
     # --- backward pass ---
@@ -1021,7 +942,7 @@ class ILQROptimizer:
                 outputs=[self._q_grad, self._q_hess],
             )
             wp.launch(
-                _solve_box_qp_kernel,
+                _solve_ilqr_qp_kernel(self.dynamics.nu),
                 batch_size,
                 inputs=[
                     t,
@@ -1031,17 +952,14 @@ class ILQROptimizer:
                     self._ctrl_lower64,
                     self._ctrl_upper64,
                     self._regularization,
+                    self._qp_no_rows,
+                    self._qp_no_offsets,
                 ],
                 outputs=[
                     self._backward_ok,
                     self._qp_factors,
                     self._qp_free,
-                    self._qp_steps,
-                    self._qp_directions,
-                    self._qp_trials,
-                    self._qp_grads,
-                    self._qp_quus,
-                    self._qp_qus,
+                    self._qp_scratch,
                     self._feedforward,
                 ],
             )

@@ -1,0 +1,263 @@
+<mujoco model="right_shadow_hand">
+  <compiler angle="radian"/>
+
+  <option impratio="10" cone="elliptic"/>
+
+  <default>
+    <default class="right_hand">
+      <mesh scale="0.001 0.001 0.001"/>
+      <joint armature="0.0002" damping="0.05" frictionloss="0.01" axis="1 0 0"/>
+      <general forcerange="-3 3" input="pos" biastype="affine" gainprm="5" biasprm="0 -5"/>
+      <default class="wrist">
+        <joint damping="0.5"/>
+        <default class="wrist_y">
+          <joint range="-0.523599 0.174533" axis="0 1 0"/>
+        </default>
+        <default class="wrist_x">
+          <joint range="-0.698132 0.488692"/>
+        </default>
+      </default>
+      <default class="thumb">
+        <default class="thbase">
+          <joint range="-1.0472 1.0472" axis="0 0 -1"/>
+        </default>
+        <default class="thproximal">
+          <joint range="0 1.22173"/>
+        </default>
+        <default class="thhub">
+          <joint range="-0.20944 0.20944"/>
+        </default>
+        <default class="thmiddle">
+          <joint range="-0.698132 0.698132" axis="0 -1 0"/>
+        </default>
+        <default class="thdistal">
+          <joint range="-0.261799 1.5708"/>
+        </default>
+      </default>
+      <default class="metacarpal">
+        <joint range="0 0.785398" axis="0.573576 0 0.819152"/>
+      </default>
+      <default class="knuckle">
+        <joint range="-0.349066 0.349066" axis="0 -1 0"/>
+      </default>
+      <default class="proximal">
+        <joint range="-0.261799 1.5708"/>
+      </default>
+      <default class="middle_distal">
+        <joint range="0 1.5708"/>
+      </default>
+      <default class="plastic">
+        <geom solref="0.005" solimp="0.5 0.99 0.0001"/>
+        <default class="plastic_visual">
+          <geom contype="0" conaffinity="0" group="2" material="black"/>
+        </default>
+        <default class="plastic_collision">
+          <geom group="3"/>
+        </default>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <material name="black" shininess="0.25" rgba="0.16355 0.16355 0.16355 1"/>
+    <material name="gray" specular="0" shininess="0.25" rgba="0.80848 0.80848 0.80848 1"/>
+    <material name="metallic" specular="0" shininess="0.25" rgba="0.9 0.9 0.9 1"/>
+  </asset>
+
+  <worldbody>
+    <body name="rh_palm" pos="0 0 0.034">
+      <inertial pos="0 0 0.035" quat="0.707107 0 0 0.707107" mass="0.3" diaginertia="0.0005287 0.0003581 0.000191"/>
+      <geom class="plastic_visual" size="0.0228741 0.0446409 0.0636295" pos="0.00740282 0.00013921 0.0435641" quat="0.712808 0.0458954 0.102819 0.692262" type="box"/>
+      <geom class="plastic_collision" size="0.031 0.0035 0.049" pos="0.011 0.0085 0.038" type="box"/>
+      <geom class="plastic_collision" size="0.018 0.0085 0.049" pos="-0.002 -0.0035 0.038" type="box"/>
+      <geom class="plastic_collision" size="0.013 0.0085 0.005" pos="0.029 -0.0035 0.082" type="box"/>
+      <geom class="plastic_collision" size="0.013 0.007 0.009" pos="0.0265 -0.001 0.07" quat="0.987241 0.0990545 0.0124467 0.124052" type="box"/>
+      <geom class="plastic_collision" size="0.0105 0.0135 0.012" pos="0.0315 -0.0085 0.001" type="box"/>
+      <geom class="plastic_collision" size="0.011 0.0025 0.015" pos="0.0125 -0.015 0.004" quat="0.971338 0 0 -0.237703" type="box"/>
+      <geom class="plastic_collision" size="0.009 0.012 0.002" pos="0.011 0 0.089" type="box"/>
+      <geom class="plastic_collision" size="0.01 0.012 0.02" pos="-0.03 0 0.009" type="box"/>
+      <site name="grasp_site" pos="0 -0.035 0.09" group="4"/>
+      <body name="rh_ffknuckle" pos="0.033 0 0.095">
+        <inertial pos="0 0 0" quat="0.5 0.5 -0.5 0.5" mass="0.008" diaginertia="3.2e-07 2.6e-07 2.6e-07"/>
+        <joint name="rh_FFJ4" class="knuckle"/>
+        <geom class="plastic_visual" size="0.00610648 0.00903585 0.00899515" pos="-3.85166e-07 -1.40622e-05 0.000498653" quat="0.971776 0.235808 0.00220482 -0.00634309" type="box" material="metallic"/>
+        <geom class="plastic_collision" size="0.009 0.009" quat="0.707107 0 0.707107 0" type="cylinder"/>
+        <body name="rh_ffproximal">
+          <inertial pos="0 0 0.0225" quat="0.707107 0 0 0.707107" mass="0.03" diaginertia="1e-05 9.8e-06 1.8e-06"/>
+          <joint name="rh_FFJ3" class="proximal"/>
+          <geom class="plastic_visual" size="0.0091152 0.0100018 0.0299633" pos="1.65887e-06 -0.000981521 0.0219767" quat="0.707164 -0.00420723 0.00420301 0.707024" type="box"/>
+          <geom class="plastic_collision" size="0.009 0.02" pos="0 0 0.025" type="capsule"/>
+          <body name="rh_ffmiddle" pos="0 0 0.045">
+            <inertial pos="0 0 0.0125" quat="0.707107 0 0 0.707107" mass="0.017" diaginertia="2.7e-06 2.6e-06 8.7e-07"/>
+            <joint name="rh_FFJ2" class="middle_distal"/>
+            <geom class="plastic_visual" size="0.00847678 0.0090003 0.0199666" pos="5.10916e-08 -0.000499872 0.011991" quat="0.707109 8.54127e-05 -9.61245e-05 0.707105" type="box"/>
+            <geom class="plastic_collision" size="0.009 0.0125" pos="0 0 0.0125" type="capsule"/>
+            <body name="rh_ffdistal" pos="0 0 0.025">
+              <inertial pos="0 0 0.0130769" quat="0.707107 0 0 0.707107" mass="0.013" diaginertia="1.28092e-06 1.12092e-06 5.3e-07"/>
+              <joint name="rh_FFJ1" class="middle_distal"/>
+              <geom class="plastic_visual" size="0.00721173 0.00858845 0.0136551" pos="-2.76121e-05 -0.00013786 0.0183649" quat="0.703036 -0.000949562 0.000952501 0.711153" type="box"/>
+              <geom class="plastic_collision" size="0.00721173 0.00858845 0.0136551" pos="-2.76121e-05 -0.00013786 0.0183649" quat="0.703036 -0.000949562 0.000952501 0.711153" type="box"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="rh_mfknuckle" pos="0.011 0 0.099">
+        <inertial pos="0 0 0" quat="0.5 0.5 -0.5 0.5" mass="0.008" diaginertia="3.2e-07 2.6e-07 2.6e-07"/>
+        <joint name="rh_MFJ4" class="knuckle"/>
+        <geom class="plastic_visual" size="0.00610648 0.00903585 0.00899515" pos="-3.85166e-07 -1.40622e-05 0.000498653" quat="0.971776 0.235808 0.00220482 -0.00634309" type="box" material="metallic"/>
+        <geom class="plastic_collision" size="0.009 0.009" quat="0.707107 0 0.707107 0" type="cylinder"/>
+        <body name="rh_mfproximal">
+          <inertial pos="0 0 0.0225" quat="0.707107 0 0 0.707107" mass="0.03" diaginertia="1e-05 9.8e-06 1.8e-06"/>
+          <joint name="rh_MFJ3" class="proximal"/>
+          <geom class="plastic_visual" size="0.0091152 0.0100018 0.0299633" pos="1.65887e-06 -0.000981521 0.0219767" quat="0.707164 -0.00420723 0.00420301 0.707024" type="box"/>
+          <geom class="plastic_collision" size="0.009 0.02" pos="0 0 0.025" type="capsule"/>
+          <body name="rh_mfmiddle" pos="0 0 0.045">
+            <inertial pos="0 0 0.0125" quat="0.707107 0 0 0.707107" mass="0.017" diaginertia="2.7e-06 2.6e-06 8.7e-07"/>
+            <joint name="rh_MFJ2" class="middle_distal"/>
+            <geom class="plastic_visual" size="0.00847678 0.0090003 0.0199666" pos="5.10916e-08 -0.000499872 0.011991" quat="0.707109 8.54127e-05 -9.61245e-05 0.707105" type="box"/>
+            <geom class="plastic_collision" size="0.009 0.0125" pos="0 0 0.0125" type="capsule"/>
+            <body name="rh_mfdistal" pos="0 0 0.025">
+              <inertial pos="0 0 0.0130769" quat="0.707107 0 0 0.707107" mass="0.013" diaginertia="1.28092e-06 1.12092e-06 5.3e-07"/>
+              <joint name="rh_MFJ1" class="middle_distal"/>
+              <geom class="plastic_visual" size="0.00721173 0.00858845 0.0136551" pos="-2.76121e-05 -0.00013786 0.0183649" quat="0.703036 -0.000949562 0.000952501 0.711153" type="box"/>
+              <geom class="plastic_collision" size="0.00721173 0.00858845 0.0136551" pos="-2.76121e-05 -0.00013786 0.0183649" quat="0.703036 -0.000949562 0.000952501 0.711153" type="box"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="rh_rfknuckle" pos="-0.011 0 0.095">
+        <inertial pos="0 0 0" quat="0.5 0.5 -0.5 0.5" mass="0.008" diaginertia="3.2e-07 2.6e-07 2.6e-07"/>
+        <joint name="rh_RFJ4" class="knuckle" axis="0 1 0"/>
+        <geom class="plastic_visual" size="0.00610648 0.00903585 0.00899515" pos="-3.85166e-07 -1.40622e-05 0.000498653" quat="0.971776 0.235808 0.00220482 -0.00634309" type="box" material="metallic"/>
+        <geom class="plastic_collision" size="0.009 0.009" quat="0.707107 0 0.707107 0" type="cylinder"/>
+        <body name="rh_rfproximal">
+          <inertial pos="0 0 0.0225" quat="0.707107 0 0 0.707107" mass="0.03" diaginertia="1e-05 9.8e-06 1.8e-06"/>
+          <joint name="rh_RFJ3" class="proximal"/>
+          <geom class="plastic_visual" size="0.0091152 0.0100018 0.0299633" pos="1.65887e-06 -0.000981521 0.0219767" quat="0.707164 -0.00420723 0.00420301 0.707024" type="box"/>
+          <geom class="plastic_collision" size="0.009 0.02" pos="0 0 0.025" type="capsule"/>
+          <body name="rh_rfmiddle" pos="0 0 0.045">
+            <inertial pos="0 0 0.0125" quat="0.707107 0 0 0.707107" mass="0.017" diaginertia="2.7e-06 2.6e-06 8.7e-07"/>
+            <joint name="rh_RFJ2" class="middle_distal"/>
+            <geom class="plastic_visual" size="0.00847678 0.0090003 0.0199666" pos="5.10916e-08 -0.000499872 0.011991" quat="0.707109 8.54127e-05 -9.61245e-05 0.707105" type="box"/>
+            <geom class="plastic_collision" size="0.009 0.0125" pos="0 0 0.0125" type="capsule"/>
+            <body name="rh_rfdistal" pos="0 0 0.025">
+              <inertial pos="0 0 0.0130769" quat="0.707107 0 0 0.707107" mass="0.013" diaginertia="1.28092e-06 1.12092e-06 5.3e-07"/>
+              <joint name="rh_RFJ1" class="middle_distal"/>
+              <geom class="plastic_visual" size="0.00721173 0.00858845 0.0136551" pos="-2.76121e-05 -0.00013786 0.0183649" quat="0.703036 -0.000949562 0.000952501 0.711153" type="box"/>
+              <geom class="plastic_collision" size="0.00721173 0.00858845 0.0136551" pos="-2.76121e-05 -0.00013786 0.0183649" quat="0.703036 -0.000949562 0.000952501 0.711153" type="box"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="rh_lfmetacarpal" pos="-0.033 0 0.02071">
+        <inertial pos="0 0 0.04" quat="0.707107 0 0 0.707107" mass="0.03" diaginertia="1.638e-05 1.45e-05 4.272e-06"/>
+        <joint name="rh_LFJ5" class="metacarpal" axis="0.573576 0 0.819152"/>
+        <geom class="plastic_visual" size="0.012017 0.019723 0.0328144" pos="0.00319005 0.000234647 0.0407922" quat="0.708096 -0.096004 -0.0664004 0.696401" type="box"/>
+        <geom class="plastic_collision" size="0.011 0.012 0.025" pos="0.002 0 0.033" type="box"/>
+        <body name="rh_lfknuckle" pos="0 0 0.06579">
+          <inertial pos="0 0 0" quat="0.5 0.5 -0.5 0.5" mass="0.008" diaginertia="3.2e-07 2.6e-07 2.6e-07"/>
+          <joint name="rh_LFJ4" class="knuckle" axis="0 1 0"/>
+          <geom class="plastic_visual" size="0.00610648 0.00903585 0.00899515" pos="-3.85166e-07 -1.40622e-05 0.000498653" quat="0.971776 0.235808 0.00220482 -0.00634309" type="box" material="metallic"/>
+          <geom class="plastic_collision" size="0.009 0.009" quat="0.707107 0 0.707107 0" type="cylinder"/>
+          <body name="rh_lfproximal">
+            <inertial pos="0 0 0.0225" quat="0.707107 0 0 0.707107" mass="0.03" diaginertia="1e-05 9.8e-06 1.8e-06"/>
+            <joint name="rh_LFJ3" class="proximal"/>
+            <geom class="plastic_visual" size="0.0091152 0.0100018 0.0299633" pos="1.65887e-06 -0.000981521 0.0219767" quat="0.707164 -0.00420723 0.00420301 0.707024" type="box"/>
+            <geom class="plastic_collision" size="0.009 0.02" pos="0 0 0.025" type="capsule"/>
+            <body name="rh_lfmiddle" pos="0 0 0.045">
+              <inertial pos="0 0 0.0125" quat="0.707107 0 0 0.707107" mass="0.017" diaginertia="2.7e-06 2.6e-06 8.7e-07"/>
+              <joint name="rh_LFJ2" class="middle_distal"/>
+              <geom class="plastic_visual" size="0.00847678 0.0090003 0.0199666" pos="5.10916e-08 -0.000499872 0.011991" quat="0.707109 8.54127e-05 -9.61245e-05 0.707105" type="box"/>
+              <geom class="plastic_collision" size="0.009 0.0125" pos="0 0 0.0125" type="capsule"/>
+              <body name="rh_lfdistal" pos="0 0 0.025">
+                <inertial pos="0 0 0.0130769" quat="0.707107 0 0 0.707107" mass="0.013" diaginertia="1.28092e-06 1.12092e-06 5.3e-07"/>
+                <joint name="rh_LFJ1" class="middle_distal"/>
+                <geom class="plastic_visual" size="0.00721173 0.00858845 0.0136551" pos="-2.76121e-05 -0.00013786 0.0183649" quat="0.703036 -0.000949562 0.000952501 0.711153" type="box"/>
+                <geom class="plastic_collision" size="0.00721173 0.00858845 0.0136551" pos="-2.76121e-05 -0.00013786 0.0183649" quat="0.703036 -0.000949562 0.000952501 0.711153" type="box"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="rh_thbase" pos="0.034 -0.00858 0.029" quat="0.92388 0 0.382683 0">
+        <inertial pos="0 0 0" mass="0.01" diaginertia="1.6e-07 1.6e-07 1.6e-07"/>
+        <joint name="rh_THJ5" class="thbase"/>
+        <geom class="plastic_collision" size="0.013"/>
+        <body name="rh_thproximal">
+          <inertial pos="0 0 0.019" mass="0.04" diaginertia="1.36e-05 1.36e-05 3.13e-06"/>
+          <joint name="rh_THJ4" class="thproximal"/>
+          <geom class="plastic_visual" size="0.0127702 0.0129475 0.0304265" pos="-0.000132258 -5.76745e-05 0.018743" quat="0.981552 -0.000106853 0.000537607 0.191194" type="box"/>
+          <geom class="plastic_collision" size="0.0105 0.009" pos="0 0 0.02" type="capsule"/>
+          <body name="rh_thhub" pos="0 0 0.038">
+            <inertial pos="0 0 0" mass="0.005" diaginertia="1e-06 1e-06 3e-07"/>
+            <joint name="rh_THJ3" class="thhub"/>
+            <geom class="plastic_collision" size="0.011"/>
+            <body name="rh_thmiddle">
+              <inertial pos="0 0 0.016" mass="0.02" diaginertia="5.1e-06 5.1e-06 1.21e-06"/>
+              <joint name="rh_THJ2" class="thmiddle"/>
+              <geom class="plastic_visual" size="0.0108155 0.0110451 0.0258091" pos="-2.02723e-05 -4.50536e-05 0.0151669" quat="1 -1.17394e-09 -0.000451774 2.5985e-06" type="box"/>
+              <geom class="plastic_collision" size="0.009 0.009" pos="0 0 0.012" type="capsule"/>
+              <geom class="plastic_collision" size="0.01" pos="0 0 0.03"/>
+              <body name="rh_thdistal" pos="0 0 0.032" quat="0.707107 0 0 -0.707107">
+                <inertial pos="0 0 0.0145588" quat="0.707107 0 0 0.707107" mass="0.017" diaginertia="2.37794e-06 2.27794e-06 1e-06"/>
+                <joint name="rh_THJ1" class="thdistal"/>
+                <geom class="plastic_visual" size="0.00892775 0.0105834 0.0158246" pos="-9.51339e-07 0.000122939 0.0191941" quat="0.707151 -0.00115987 0.00108412 0.707061" type="box"/>
+                <geom class="plastic_collision" size="0.00892775 0.0105834 0.0158246" pos="-9.51339e-07 0.000122939 0.0191941" quat="0.707151 -0.00115987 0.00108412 0.707061" type="box"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude body1="rh_thproximal" body2="rh_thmiddle"/>
+    <exclude body1="rh_palm" body2="rh_ffproximal"/>
+    <exclude body1="rh_palm" body2="rh_mfproximal"/>
+    <exclude body1="rh_palm" body2="rh_rfproximal"/>
+    <exclude body1="rh_lfmetacarpal" body2="rh_lfproximal"/>
+    <exclude body1="rh_ffknuckle" body2="rh_mfknuckle"/>
+    <exclude body1="rh_mfknuckle" body2="rh_rfknuckle"/>
+  </contact>
+
+  <tendon>
+    <fixed name="rh_FFJ0" springlength="0">
+      <joint joint="rh_FFJ2" coef="1"/>
+      <joint joint="rh_FFJ1" coef="1"/>
+    </fixed>
+    <fixed name="rh_MFJ0" springlength="0">
+      <joint joint="rh_MFJ2" coef="1"/>
+      <joint joint="rh_MFJ1" coef="1"/>
+    </fixed>
+    <fixed name="rh_RFJ0" springlength="0">
+      <joint joint="rh_RFJ2" coef="1"/>
+      <joint joint="rh_RFJ1" coef="1"/>
+    </fixed>
+    <fixed name="rh_LFJ0" springlength="0">
+      <joint joint="rh_LFJ2" coef="1"/>
+      <joint joint="rh_LFJ1" coef="1"/>
+    </fixed>
+  </tendon>
+
+  <actuator>
+    <general name="rh_A_THJ5" class="thbase" joint="rh_THJ5"/>
+    <general name="rh_A_THJ4" class="thproximal" joint="rh_THJ4"/>
+    <general name="rh_A_THJ3" class="thhub" joint="rh_THJ3"/>
+    <general name="rh_A_THJ2" class="thmiddle" joint="rh_THJ2"/>
+    <general name="rh_A_THJ1" class="thdistal" joint="rh_THJ1"/>
+    <general name="rh_A_FFJ4" class="knuckle" joint="rh_FFJ4"/>
+    <general name="rh_A_FFJ3" class="proximal" joint="rh_FFJ3"/>
+    <general name="rh_A_FFJ0" class="middle_distal" tendon="rh_FFJ0"/>
+    <general name="rh_A_MFJ4" class="knuckle" joint="rh_MFJ4"/>
+    <general name="rh_A_MFJ3" class="proximal" joint="rh_MFJ3"/>
+    <general name="rh_A_MFJ0" class="middle_distal" tendon="rh_MFJ0"/>
+    <general name="rh_A_RFJ4" class="knuckle" joint="rh_RFJ4"/>
+    <general name="rh_A_RFJ3" class="proximal" joint="rh_RFJ3"/>
+    <general name="rh_A_RFJ0" class="middle_distal" tendon="rh_RFJ0"/>
+    <general name="rh_A_LFJ5" class="metacarpal" joint="rh_LFJ5"/>
+    <general name="rh_A_LFJ4" class="knuckle" joint="rh_LFJ4"/>
+    <general name="rh_A_LFJ3" class="proximal" joint="rh_LFJ3"/>
+    <general name="rh_A_LFJ0" class="middle_distal" tendon="rh_LFJ0"/>
+  </actuator>
+</mujoco>

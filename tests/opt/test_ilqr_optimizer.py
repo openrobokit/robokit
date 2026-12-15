@@ -8,12 +8,12 @@ import numpy as np
 import pytest
 import warp as wp
 
+from robokit.costs.simulation import ControlCost, SensorCost
 from robokit.opt import VarValues, VectorVar
 from robokit.opt.ilqr_optimizer import ILQROptimizer, ILQROptimizerConfig
-from robokit.terms.simulation import ControlTask, SensorTask
 
 
-pendulum = import_module("robokit.examples.opt.07_ilqr_pendulum")
+pendulum = import_module("robokit.examples.optimization.basic.07_ilqr_pendulum")
 DEVICE = "cuda" if wp.is_cuda_available() else "cpu"
 
 SLIDE = """<mujoco><option timestep="0.02"/><worldbody><geom type="plane" size="1 1 0.1" condim="1"/>
@@ -41,16 +41,17 @@ def _make_pendulum(batch: int, horizon: int, **config) -> tuple:
 
 class TestILQROptimizer:
     def test_solves_lower_the_cost(self):
-        """Taking only improving steps, every solve from the last plan lowers the pendulums' cost or keeps it, below the first plan's, with the torques in their bounds."""
+        """With only improving steps, repeated solves never raise the pendulums' cost and keep the torques in bounds."""
         optimizer, plan = _make_pendulum(3, 30, improve=True)
         costs = [optimizer.solve(plan)[1].numpy().copy() for _ in range(5)]
         initial, initial_plan = _make_pendulum(3, 30, max_iter=0)
         first = initial.solve(initial_plan)[1].numpy()
-        assert (costs[0] < first).all() and (np.diff(costs, axis=0) <= 0).all()
+        assert (costs[0] < first).all()
+        assert (np.diff(costs, axis=0) <= 0).all()
         assert np.abs(plan.x.numpy()).max() <= pendulum.LIMIT
 
     def test_shifted_warm_start_replays_the_solution(self):
-        """From the solution's second state, `solve(shift=1)` without iterations replays it one knot on: the nominal rollout follows the shifted policy, where the feedback sees no error."""
+        """From the solution's second state, `solve(shift=1)` without iterations replays the solution one knot on."""
         optimizer, plan = _make_pendulum(2, 20)
         optimizer.solve(plan)
         states, us = optimizer.states.x.numpy().reshape(21, 2, 2), plan.x.numpy().copy()
@@ -66,7 +67,7 @@ class TestILQROptimizer:
         np.testing.assert_allclose(out.x.numpy()[:, :18], us[:, 1:19], atol=1e-6)
 
     def test_states_difference_inverts_integrate(self):
-        """For vectors, joint positions with free, ball and hinge joints, and both together in a `VarValues`: `x.integrate(x.difference(y))` is `y`, also on views at an offset."""
+        """`x.integrate(x.difference(y))` is `y` for vectors, free, ball and hinge joints, and both in a `VarValues`."""
         mujoco = pytest.importorskip("mujoco")
         QposVar = pytest.importorskip("robokit.sim").QposVar
         model = mujoco.MjModel.from_xml_string("""<mujoco><worldbody><body><freejoint/><geom size=".1"/>
@@ -95,7 +96,7 @@ class TestILQROptimizer:
 
     @pytest.mark.parametrize("free", [False, True])
     def test_jacobians_match_mujoco(self, free: bool):
-        """A ball on a frictionless floor (free: on a free joint, tilted): every knot's float32 forward differences match MuJoCo's float64 central ones (`mjd_transitionFD`) along the zero-control rollout, after the contact's first knot (where central differences straddle its onset)."""
+        """For a ball on a frictionless floor, the forward differences match MuJoCo's `mjd_transitionFD`."""
         mujoco = pytest.importorskip("mujoco")
         pytest.importorskip("mujoco_warp")
         sim = pytest.importorskip("robokit.sim")
@@ -105,11 +106,11 @@ class TestILQROptimizer:
         x0[:, 0], x0[:, nq] = [0.0, 0.2], [0.5, -0.3]
         if free:  # z, a tilted quaternion
             x0[:, 2:7] = [0.1, np.cos(0.2), 0.0, 0.6 * np.sin(0.2), 0.8 * np.sin(0.2)]
-        dynamics = sim.SimDynamics(sim.MjWarpSim(model, 1))
+        dynamics = sim.SimDynamics(sim.build_sim(model, "mjwarp", 1))
 
         weight, ref = np.zeros(model.nsensordata), np.zeros((1, model.nsensordata))
         weight[0], weight[3 if free else 1], ref[0, 0] = 0.5, 0.045, 0.5  # x to 0.5, slowly (its velocity sensor)
-        terms = [SensorTask(ref, weight), ControlTask(0.005)]  # with little force
+        terms = [SensorCost(ref, weight), ControlCost(0.005)]  # with little force
         with wp.ScopedDevice(DEVICE):
             optimizer = ILQROptimizer(dynamics, terms, ILQROptimizerConfig(state_eps=1e-4), device=DEVICE)
             optimizer.set_start(dynamics.build_state(x0[:, :nq], x0[:, nq:]))

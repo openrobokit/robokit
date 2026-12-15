@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Dict
 
 from robokit.assets import fetch
-from robokit.utils.ee_coord_utils import HandCoordinateSpec
+from robokit.assets.robots.end_effectors import hand_axes
 
 
 _DIR = fetch(
@@ -39,8 +39,8 @@ CAPSULE_SELF_COLLISION_IGNORE_PATH_RIGHT: Path = _DIR / "robots/self_collision/s
 SPHERE_SELF_COLLISION_IGNORE_PATH_RIGHT: Path = _DIR / "robots/self_collision/shadow_hand_right/ignore.sphere.yml"
 MOUNT_LINK_NAME_RIGHT: str = "forearm"
 MOUNT_LINK_NAME_LEFT: str = "forearm"
-EE_COORD_SPEC_RIGHT = HandCoordinateSpec(palm_forward_axis="-y", four_fingers_up_axis="z")
-EE_COORD_SPEC_LEFT = HandCoordinateSpec(palm_forward_axis="-y", four_fingers_up_axis="z")
+EE_COORD_SPEC_RIGHT = hand_axes.SHADOW_HAND_RIGHT
+EE_COORD_SPEC_LEFT = hand_axes.SHADOW_HAND_LEFT
 MOUNT_COORD_SPEC_RIGHT = EE_COORD_SPEC_RIGHT.mount_spec
 MOUNT_COORD_SPEC_LEFT = EE_COORD_SPEC_LEFT.mount_spec
 REST_Q_RIGHT: Dict[str, float] = dict.fromkeys(

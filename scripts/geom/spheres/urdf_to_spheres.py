@@ -1,6 +1,6 @@
-"""Build foam (https://github.com/CoMMALab/foam) in Docker; convert URDF spherization output to robokit sphere YAML.
+"""Fit spheres to a URDF with foam (https://github.com/CoMMALab/foam), built in Docker, and write robokit sphere YAML.
 
-Usage (host):
+Usage:
     uv run scripts/geom/spheres/urdf_to_spheres.py --urdf /path/robot.urdf --output /path/robot_spheres.yaml
     uv run scripts/geom/spheres/urdf_to_spheres.py --urdf robot.urdf --output out.yaml --branch 8 --depth 1
 """

@@ -44,7 +44,7 @@ class SO3Jlog(torch.autograd.Function):
             device=theta_wp.device,
         )
 
-        result_shape = original_shape[:-1] + (3, 3)
+        result_shape = (*original_shape[:-1], 3, 3)
         return jac_output.view(result_shape)
 
     @staticmethod

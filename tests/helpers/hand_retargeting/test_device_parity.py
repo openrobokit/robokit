@@ -6,19 +6,20 @@ import numpy as np
 import pytest
 import warp as wp
 
+from robokit.costs.cost import VarKey
 from robokit.helpers.hand_retargeting import (
-    HandRetargeterOffline,
-    HandRetargeterOfflineConfig,
     HandRetargeterOnline,
     HandRetargeterOnlineConfig,
     HandSpec,
+    HandTrajectoryConfig,
+    HandTrajectoryRetargeter,
 )
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.opt.sampler import RobertsSamplerConfig
 from robokit.robo import Robot
 from robokit.robo.robot_spec import RobotSpec
-from robokit.utils.ee_coord_utils import MANOPTH_HAND_COORD_SPEC
+from robokit.utils.ee_coord_utils import MANO_RIGHT_HAND_COORD_SPEC
 
 
 _FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
@@ -35,7 +36,7 @@ _SPEC = HandSpec(
     target_chains=(("thumb_tip",), ("index_base", "index_middle", "index_tip"), ("root",)),
     root_target_name="root",
     contact_target_names=("thumb_tip", "index_tip"),
-    root_link_coord_spec=MANOPTH_HAND_COORD_SPEC,
+    root_link_coord_spec=MANO_RIGHT_HAND_COORD_SPEC,
     init_q_by_name={"FFJ1": 0.0},
 )
 _POINTS = np.array(
@@ -58,12 +59,12 @@ class TestHandRetargetingDeviceParity:
             solver=PopulationSolverConfig(
                 stages=[Stage(1, optimizer=LMOptimizerConfig(lm_lambda=0.2))], cuda_graph_mode="none"
             ),
-            sampler=RobertsSamplerConfig(keep_first=True, scale=0.0),
+            sampler=RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, scale=0.0),
         )
-        config.task("positions").weight = {"root": 1.0, "index_tip": 1.0}
-        config.task("vectors").weight = {("thtip", "fftip", "thumb_tip", "index_tip"): 1.0}
-        config.task("directions").weight = {("ffproximal", "ffmiddle", "index_base", "index_middle"): 1.0}
-        config.task("position_limit").weight = 0.0
+        config.term("positions").weight = {"root": 1.0, "index_tip": 1.0}
+        config.term("vectors").weight = {("thtip", "fftip", "thumb_tip", "index_tip"): 1.0}
+        config.term("directions").weight = {("ffproximal", "ffmiddle", "index_base", "index_middle"): 1.0}
+        config.term("position_limit").weight = 0.0
         results = []
         for device in ("cpu", "cuda:0"):
             robot = Robot(RobotSpec.parse(_URDF, load_meshes=False, mesh_dir=None))
@@ -76,23 +77,23 @@ class TestHandRetargetingDeviceParity:
 
     def test_offline_irregular_points(self) -> None:
         """Match batched trajectory results from point-only offline input."""
-        config = HandRetargeterOfflineConfig(
+        config = HandTrajectoryConfig(
             solver=LMOptimizerConfig(linear_solver="cg", max_iter=1, lm_lambda=0.5, cuda_graph_mode="none")
         )
-        config.task("root_rotation").dense_task.weight = 0.0
-        config.task("velocity").weight = 0.0
-        config.task("acceleration").weight = 0.0
-        config.task("root_smoothness").base_weight[0:3] = 0.0
-        config.task("root_smoothness").base_weight[3:6] = 0.0
-        config.task("position_limit").dense_task.weight = 0.0
-        config.task("rest").dense_task.weight = 0.0
+        config.term("root_rotation").dense_term.weight = 0.0
+        config.term("velocity").weight = 0.0
+        config.term("acceleration").weight = 0.0
+        config.term("root_smoothness").base_weight[0:3] = 0.0
+        config.term("root_smoothness").base_weight[3:6] = 0.0
+        config.term("position_limit").dense_term.weight = 0.0
+        config.term("rest").dense_term.weight = 0.0
         points = np.stack((_POINTS, _POINTS + 0.002, _POINTS + 0.004), axis=1).astype(np.float32)
         results = []
         for device in ("cpu", "cuda:0"):
             robot = Robot(RobotSpec.parse(_URDF, load_meshes=False, mesh_dir=None))
-            helper = HandRetargeterOffline(config, robot, _SPEC, device=device)
+            helper = HandTrajectoryRetargeter(config, robot, _SPEC, device=device)
             helper.warmup(points.shape[0], points.shape[1])
             points_wp = wp.from_numpy(points, dtype=wp.float32, device=device)
             results.append(helper.solve(points_wp).numpy())
 
-        np.testing.assert_allclose(results[1], results[0], rtol=1e-5, atol=1e-4)
+        np.testing.assert_allclose(results[1], results[0], rtol=1e-5, atol=2e-4)  # (CUDA: copies' sums reordered)

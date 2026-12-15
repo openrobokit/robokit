@@ -10,8 +10,9 @@ if TYPE_CHECKING:
     import torch
     from jaxtyping import Float
 
-from robokit.lie.se3 import se3_from_matrix, se3_to_matrix  # noqa: F401 (se3_to_matrix used in doctests)
+from robokit.lie.se3 import se3_from_matrix, se3_to_matrix
 from robokit.robo.robot_kernels import (
+    JointMove,
     compute_com_kernel,
     compute_forward_kinematics_accum_kernel,
     compute_forward_kinematics_local_kernel,
@@ -23,12 +24,14 @@ from robokit.robo.robot_kernels import (
 )
 from robokit.robo.robot_spec import RobotSpec
 from robokit.robo.robot_state import RobotState
-from robokit.utils.warp_utils import wp_device_type, wp_vec7  # noqa: F401 (used in doctests)
+from robokit.utils.warp_utils import wp_device_type, wp_vec7
+
+
+_NO_MOVE = JointMove()  # forward kinematics alone
 
 
 class Robot:
-    """
-    Robot model backed by Warp.
+    """Robot model backed by Warp.
 
     Examples:
         >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
@@ -66,15 +69,14 @@ class Robot:
         ee_link_names: Optional[Union[Sequence[str], str]] = None,
         self_collision_ignore_path: Optional[Union[str, Path]] = None,
     ) -> "Robot":
-        """
-        Load a robot model from a URDF/MJCF path, description string, or parsed `yourdfpy.URDF`.
+        """Load a robot model from a URDF/MJCF path, description string, or parsed `yourdfpy.URDF`.
 
         Args:
             robot_description_or_path: URDF/MJCF file path, description string, or already-parsed `yourdfpy.URDF`.
             load_meshes: Load link visual/collision meshes.
             mesh_dir: Directory to resolve mesh files against.
             load_collision_spheres: Load collision spheres from `collision_spheres_path`.
-            collision_spheres_path: YAML file with per-link collision spheres and optional `self_collision_link_buffers`.
+            collision_spheres_path: YAML with per-link collision spheres and optional `self_collision_link_buffers`.
             base_link_name: Base link; defaults to the URDF root.
             ee_link_names: End-effector link name(s).
             self_collision_ignore_path: YAML file with link pairs self-collision terms skip.
@@ -107,20 +109,16 @@ class Robot:
         q: Optional[Union[wp.array, np.ndarray]] = None,
         T_world_base: Optional[wp.array] = None,
     ) -> RobotState:
-        """
-        Build a robot state for the given joint positions (defaults to `zero_q`).
+        """A state at joints `q` (default `zero_q`); numpy `q` goes to `T_world_base`'s device, else Warp's default.
 
         Example:
             >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
             >>> robot = Robot.load(load_robot_description("panda_description"))
-            >>> robot.state().q.shape
-            (1, 8)
+            >>> robot.state().q.shape, robot.state(np.zeros((1, 8))).device == robot.state().device
+            ((1, 8), True)
         """
         if q is not None and isinstance(q, np.ndarray):
-            if T_world_base is not None:
-                device = T_world_base.device
-            else:
-                device = wp.get_device("cpu")
+            device = T_world_base.device if T_world_base is not None else wp.get_device()
             q = wp.from_numpy(q.astype(np.float32), dtype=wp.float32, device=device)
         elif q is None:
             q = self.spec.get_tensors().zero_q
@@ -129,8 +127,7 @@ class Robot:
         return RobotState(robot=self, q=q, T_world_base=T_world_base)
 
     def forward_kinematics(self, state: RobotState, use_sequential: Optional[bool] = None) -> RobotState:
-        """
-        Compute forward kinematics for given joint positions; returns a state with all link transforms.
+        """Compute forward kinematics for given joint positions; returns a state with all link transforms.
 
         Example:
             >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
@@ -140,7 +137,9 @@ class Robot:
             >>> state = robot.forward_kinematics(state)
             >>> hand_idx = robot.spec.link_names.index("panda_hand")
             >>> link_pose = state.T_world_link[:, hand_idx]
-            >>> expected = np.array([6.0860e-02, -4.7547e-12, 7.6373e-01, 0.0382, 0.9193, 0.3808, 0.0922], dtype=np.float32)
+            >>> expected = np.array(
+            ...     [6.0860e-02, -4.7547e-12, 7.6373e-01, 0.0382, 0.9193, 0.3808, 0.0922], dtype=np.float32
+            ... )
             >>> expected = wp.from_numpy(expected, dtype=wp_vec7)
             >>> np.allclose(se3_to_matrix(link_pose).numpy(), se3_to_matrix(expected).numpy(), atol=1e-4)
             True
@@ -148,12 +147,15 @@ class Robot:
             >>> state = robot.state(q=q, T_world_base=T_world_base)
             >>> state = robot.forward_kinematics(state)
             >>> link_pose = state.T_world_link[:, hand_idx]
-            >>> expected = np.array([1.76371783, 2.0, 2.93915576, -0.24222432, 0.71524162, 0.29626278, -0.58478125], dtype=np.float32)
+            >>> expected = np.array(
+            ...     [1.76371783, 2.0, 2.93915576, -0.24222432, 0.71524162, 0.29626278, -0.58478125], dtype=np.float32
+            ... )
             >>> expected = wp.from_numpy(expected, dtype=wp_vec7)
             >>> np.allclose(se3_to_matrix(link_pose).numpy(), se3_to_matrix(expected).numpy(), atol=1e-4)
             True
         """
         ne, st = state.num_elements, state.spec_tensors
+        move = state.__dict__.pop("_move", None) or _NO_MOVE  # `RobotState.integrate`'s into this state (CUDA warps)
         q_2d = state.q.reshape((ne, self.spec.num_actuated_joints))
         base_flat = state.T_world_base.flatten()
         outputs = [
@@ -208,6 +210,7 @@ class Robot:
                     st.local_collision_sphere_centers if with_points else None,
                     st.collision_spheres_link_indices if with_points else None,
                     st.local_link_bounding_sphere_centers if with_points else None,
+                    move,
                 ],
                 outputs=[
                     *outputs,
@@ -276,15 +279,16 @@ class Robot:
         T_world_base: "Optional[Float[np.ndarray, '... 4 4']]" = None,
         device: Optional[str] = None,
     ) -> "Float[np.ndarray, '... num_links 4 4']":
-        """
-        Compute forward kinematics as `4x4` matrices for NumPy arrays, without an autograd round trip.
+        """Forward kinematics as `4x4` matrices for NumPy arrays, shaped like `q`'s leading dims, without autograd.
 
         Example:
             >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
             >>> robot = Robot.load(load_robot_description("panda_description"))
-            >>> q = np.zeros((1, robot.spec.num_actuated_joints), dtype=np.float32)
+            >>> q = np.zeros((2, robot.spec.num_actuated_joints), dtype=np.float32)
             >>> robot.forward_kinematics_via_matrix_numpy(q).shape
-            (1, 13, 4, 4)
+            (2, 13, 4, 4)
+            >>> robot.forward_kinematics_via_matrix_numpy(q[0]).shape
+            (13, 4, 4)
         """
         wp_device = wp.get_device(device)
         base = None
@@ -296,7 +300,8 @@ class Robot:
             q=wp.from_numpy(np.ascontiguousarray(q, dtype=np.float32), dtype=wp.float32, device=wp_device),
             T_world_base=base,
         )
-        return se3_to_matrix(self.forward_kinematics(state).T_world_link).numpy()
+        T_world_link = se3_to_matrix(self.forward_kinematics(state).T_world_link).numpy()
+        return T_world_link.reshape(*np.shape(q)[:-1], *T_world_link.shape[-3:])
 
     def _state_from_numpy(
         self,
@@ -322,17 +327,19 @@ class Robot:
         T_world_base: "Optional[Float[np.ndarray, '... 7']]" = None,
         device: Optional[str] = None,
     ) -> "Float[np.ndarray, '... num_links 7']":
-        """
-        Compute world link poses as translation-first 7D poses for NumPy arrays.
+        """World link poses as translation-first 7D poses for NumPy arrays, shaped like `q`'s leading dims.
 
         Example:
             >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
             >>> robot = Robot.load(load_robot_description("panda_description"))
-            >>> q = np.zeros((1, robot.spec.num_actuated_joints), dtype=np.float32)
+            >>> q = np.zeros((2, robot.spec.num_actuated_joints), dtype=np.float32)
             >>> robot.forward_kinematics_numpy(q).shape
-            (1, 13, 7)
+            (2, 13, 7)
+            >>> robot.forward_kinematics_numpy(q[0]).shape
+            (13, 7)
         """
-        return self.forward_kinematics(self._state_from_numpy(q, T_world_base, device)).T_world_link.numpy()
+        T_world_link = self.forward_kinematics(self._state_from_numpy(q, T_world_base, device)).T_world_link.numpy()
+        return T_world_link.reshape(*np.shape(q)[:-1], *T_world_link.shape[-2:])
 
     def compute_center_of_mass_numpy(
         self,
@@ -340,8 +347,7 @@ class Robot:
         T_world_base: "Optional[Float[np.ndarray, '... 7']]" = None,
         device: Optional[str] = None,
     ) -> "Float[np.ndarray, '... 3']":
-        """
-        Compute the whole-body center of mass in world frame for NumPy arrays.
+        """The whole-body center of mass in world frame for NumPy arrays, shaped like `q`'s leading dims.
 
         Example:
             >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
@@ -350,14 +356,11 @@ class Robot:
             >>> np.allclose(robot.compute_center_of_mass_numpy(q)[0], [0.0232, 0.0061, 0.6062], atol=1e-4)
             True
         """
-        return self.compute_center_of_mass(self._state_from_numpy(q, T_world_base, device)).com_world.numpy()
+        com_world = self.compute_center_of_mass(self._state_from_numpy(q, T_world_base, device)).com_world.numpy()
+        return com_world.reshape(*np.shape(q)[:-1], 3)
 
     def compute_motion_subspace(self, state: RobotState) -> RobotState:
-        """Store robot joint Jacobians in state for `state.get_link_jacobian()`.
-
-        Base layouts:
-        - Fixed base: joint columns only.
-        - Floating base: prepend J_base, giving shape [batch, 6, 6 + num_dofs].
+        """Store joint Jacobians in `state` for `state.get_link_jacobian()`; a floating base prepends 6 base columns.
 
         Example:
             >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
@@ -367,16 +370,26 @@ class Robot:
             >>> state = robot.state(q=q, T_world_base=T_world_base)
             >>> state = robot.compute_motion_subspace(state)
             >>> J = state.get_link_jacobian(robot.spec.link_names.index("panda_hand"), "body")
-            >>> np.allclose(J.numpy()[0, 0, :6], np.array([0.693, 0.7071, 0.1405, -0.54, 0.5207, 0.043], dtype=np.float32), atol=1e-4)
+            >>> np.allclose(
+            ...     J.numpy()[0, 0, :6],
+            ...     np.array([0.693, 0.7071, 0.1405, -0.54, 0.5207, 0.043], dtype=np.float32),
+            ...     atol=1e-4,
+            ... )
             True
             >>> J = state.get_link_jacobian(robot.spec.link_names.index("panda_hand"), "spatial")
-            >>> np.allclose(J.numpy()[0, 0, 6:], np.array([0.0001, -3., 1.8641, 3.2647, -1.4346, 3.0467, -0.3974, 0.], dtype=np.float32), atol=1e-3)
+            >>> np.allclose(
+            ...     J.numpy()[0, 0, 6:],
+            ...     np.array([0.0001, -3.0, 1.8641, 3.2647, -1.4346, 3.0467, -0.3974, 0.0], dtype=np.float32),
+            ...     atol=1e-3,
+            ... )
             True
-            >>> np.allclose(J.numpy()[0, 0, :6], np.array([0.0001, 0., 1., -2., -3., 0.0001], dtype=np.float32), atol=1e-3)
+            >>> np.allclose(
+            ...     J.numpy()[0, 0, :6], np.array([0.0001, 0.0, 1.0, -2.0, -3.0, 0.0001], dtype=np.float32), atol=1e-3
+            ... )
             True
         """
         if not state.q.requires_grad:  # the parallel FK writes the subspace with the links once its buffer exists
-            state.S_world
+            _ = state.S_world
             return self.forward_kinematics(state)
         if not state.is_fk_computed:
             state = self.forward_kinematics(state)
@@ -395,8 +408,7 @@ class Robot:
         return state
 
     def compute_center_of_mass(self, state: RobotState) -> RobotState:
-        """
-        Compute the whole-body center of mass in world frame into `state.com_world`.
+        """Compute the whole-body center of mass in world frame into `state.com_world`.
 
         Example:
             >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
@@ -426,8 +438,7 @@ class Robot:
 
     # --- collision transforms ---
     def transform_collision_spheres(self, state: RobotState) -> RobotState:
-        """
-        Compute the collision sphere centers in world frame.
+        """Compute the collision sphere centers in world frame.
 
         Args:
             state: The robot state.
@@ -445,8 +456,7 @@ class Robot:
         if not self.spec.has_collision_spheres:
             return state
         if not state.q.requires_grad:  # the parallel FK writes the spheres with the links once their buffers exist
-            state.collision_sphere_centers_world
-            state.link_bounding_sphere_centers_world
+            _ = state.collision_sphere_centers_world, state.link_bounding_sphere_centers_world
             return self.forward_kinematics(state)
 
         if not state.is_fk_computed:
@@ -476,8 +486,7 @@ class Robot:
         return state
 
     def transform_collision_capsules(self, state: RobotState) -> RobotState:
-        """
-        Compute the per-link capsule segment endpoints (a, b) in world frame.
+        """Compute the per-link capsule segment endpoints (a, b) in world frame.
 
         Example:
             >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
@@ -530,8 +539,7 @@ class Robot:
         analytical_backward: bool = True,
         record_cmd: bool = False,
     ) -> "Float[torch.Tensor, '... num_links 4 4']":
-        """
-        Compute differentiable forward kinematics as `4x4` matrices for torch tensors.
+        """Compute differentiable forward kinematics as `4x4` matrices for torch tensors.
 
         Example:
             >>> import torch
@@ -545,19 +553,19 @@ class Robot:
 
         if T_world_base is None:
             base = torch.eye(4, device=q.device, dtype=torch.float32)
-            base = torch.broadcast_to(base, q.shape[:-1] + (4, 4))
+            base = torch.broadcast_to(base, (*q.shape[:-1], 4, 4))
         else:
             base = T_world_base.to(device=q.device, dtype=torch.float32)
-            base = torch.broadcast_to(base, q.shape[:-1] + (4, 4))
+            base = torch.broadcast_to(base, (*q.shape[:-1], 4, 4))
 
         if analytical_backward:
             from robokit.robo.robot_torch_wrappers import WarpForwardKinematicsMatrix
 
-            return WarpForwardKinematicsMatrix.apply(self.spec, q, base, record_cmd)  # type: ignore
+            return WarpForwardKinematicsMatrix.apply(self.spec, q, base, record_cmd)  # pyright: ignore[reportReturnType]
         else:
             from robokit.robo.robot_torch_wrappers import WarpForwardKinematicsMatrixAutodiff
 
-            return WarpForwardKinematicsMatrixAutodiff.apply(self.spec, q, base)  # type: ignore
+            return WarpForwardKinematicsMatrixAutodiff.apply(self.spec, q, base)  # pyright: ignore[reportReturnType]
 
     def transform_link_points_torch(
         self,
@@ -586,13 +594,12 @@ class Robot:
         """
         from robokit.robo.robot_torch_wrappers import WarpTransformLinkPoints
 
-        return WarpTransformLinkPoints.apply(T_world_link, local_points, point_link_indices)  # type: ignore
+        return WarpTransformLinkPoints.apply(T_world_link, local_points, point_link_indices)  # pyright: ignore[reportReturnType]
 
     def map_to_full_joint_values_torch(
         self, actuated_values: "Float[torch.Tensor, '... num_actuated_joints']"
     ) -> "Float[torch.Tensor, '... num_joints']":
-        """
-        Expand actuated joint values to all joints (mimic joints follow their controlling joint).
+        """Expand actuated joint values to all joints (mimic joints follow their controlling joint).
 
         Example:
             >>> import torch
@@ -636,8 +643,7 @@ class Robot:
         rng: Optional[np.random.Generator] = None,
         device: wp_device_type = None,
     ) -> wp.array:
-        """
-        Sample joint positions uniformly within the actuated joint limits.
+        """Sample joint positions uniformly within the actuated joint limits.
 
         Example:
             >>> from robot_descriptions.loaders.yourdfpy import load_robot_description
