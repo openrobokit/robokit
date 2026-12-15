@@ -62,7 +62,7 @@ def inverse_tf_mat_func(tf_mat: wp.mat44) -> wp.mat44:
         r00, r01, r02, nx,
         r10, r11, r12, ny,
         r20, r21, r22, nz,
-        0.0, 0.0, 0.0, 1.0,  # type: ignore
+        0.0, 0.0, 0.0, 1.0,  # pyright: ignore[reportArgumentType]
     )
     # fmt: on
 

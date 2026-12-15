@@ -1,0 +1,29 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  iiwa_link_0:
+  - iiwa_link_1  # Adjacent
+  - iiwa_link_2  # Default
+  iiwa_link_1:
+  - iiwa_link_2  # Adjacent
+  - iiwa_link_3  # Default
+  - iiwa_link_4  # Never
+  iiwa_link_2:
+  - iiwa_link_3  # Adjacent
+  - iiwa_link_4  # Default
+  - iiwa_link_6  # Never
+  - iiwa_link_7  # Never
+  iiwa_link_3:
+  - iiwa_link_4  # Adjacent
+  - iiwa_link_5  # Default
+  - iiwa_link_6  # Never
+  - iiwa_link_7  # Never
+  iiwa_link_4:
+  - iiwa_link_5  # Adjacent
+  - iiwa_link_6  # Default
+  - iiwa_link_7  # Never
+  iiwa_link_5:
+  - iiwa_link_6  # Adjacent
+  - iiwa_link_7  # Always
+  iiwa_link_6:
+  - iiwa_link_7  # Adjacent

@@ -1,10 +1,9 @@
 """Session-scoped robot fixtures shared across the entire test suite."""
 
-import importlib
-import sys
-import types
+import os
+import socket
 from pathlib import Path
-from typing import Dict, Iterator, Sequence
+from typing import Sequence
 
 import numpy as np
 import pytest
@@ -12,14 +11,17 @@ import trimesh
 import warp as wp
 from robot_descriptions.loaders.yourdfpy import load_robot_description
 
+import tests.robot_stubs  # noqa: F401  (before test modules import robot_descriptions models or Hub assets)
+from robokit.opt.fused import FusionError
 from robokit.robo import Robot
 from robokit.robo.robot_spec import RobotSpec
 
 
 def _torch_available() -> bool:
     try:
-        import torch  # noqa: F401
+        import torch
 
+        torch._dynamo.config.disable = True  # `torch.compile` runs eagerly: faster on CPU, and coverage sees its lines
         return True
     except (ImportError, ValueError, OSError):
         return False
@@ -27,31 +29,35 @@ def _torch_available() -> bool:
 
 _HAS_TORCH = _torch_available()
 
-
-def pytest_configure(config: pytest.Config):
-    """Block Hub access before collection, including download-on-import assets."""
-    patch = pytest.MonkeyPatch()
-    config.add_cleanup(patch.undo)
-    patch.setenv("HF_HUB_OFFLINE", "1")
-    import huggingface_hub
-    from huggingface_hub import constants
-
-    patch.setattr(constants, "HF_HUB_OFFLINE", True)
-
-    def deny_hf(*args, **kwargs):
-        raise AssertionError("Tests must use local fixtures; Hugging Face access is forbidden.")
-
-    patch.setattr(huggingface_hub, "snapshot_download", deny_hf)
-    patch.setattr(huggingface_hub, "hf_hub_download", deny_hf)
-    patch.setattr(huggingface_hub.HfApi, "repo_info", deny_hf)
-    patch.setattr(huggingface_hub.HfApi, "list_repo_tree", deny_hf)
+# CI runners differ in CPU; a generic CPU target keeps Warp's cached CPU kernels valid on all of them.
+if os.environ.get("CI"):
+    wp.config.cpu_compiler_flags = ""
 
 
 def pytest_ignore_collect(collection_path, config):
-    if not _HAS_TORCH and collection_path.suffix == ".py" and collection_path.name.startswith("test_"):
-        text = collection_path.read_text()
-        if "pytestmark = pytest.mark.torch" in text:
-            return True
+    """Without torch, skip torch-marked test files, and folders of only those (their conftest may import it)."""
+    if _HAS_TORCH:
+        return None
+    if collection_path.is_dir():
+        tests = list(collection_path.rglob("test_*.py"))
+    elif collection_path.suffix == ".py" and collection_path.name.startswith("test_"):
+        tests = [collection_path]
+    else:
+        return None
+    if tests and all("pytestmark = pytest.mark.torch" in p.read_text() for p in tests):
+        return True
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Warp 1.8 and 1.9 fuse nothing, nor 1.10 to 1.12 on CUDA: a test needing a fused problem skips there."""
+    report = (yield).get_result()
+    if (
+        call.excinfo is not None
+        and call.excinfo.errisinstance(FusionError)
+        and "or newer fuses" in str(call.excinfo.value)
+    ):
+        report.outcome, report.longrepr = "skipped", (str(item.path), item.location[1] or 0, str(call.excinfo.value))
 
 
 def pytest_collection_modifyitems(config, items):
@@ -61,23 +67,26 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(pytest.mark.skip(reason="requires PyTorch"))
 
 
+@pytest.fixture(autouse=True, scope="session")
+def no_network():
+    """No test downloads: a connection to anything but this machine raises, locally as in CI."""
+
+    def local_only(connect):
+        def call(sock: socket.socket, address):
+            host = address[0] if isinstance(address, tuple) else address
+            if sock.family in (socket.AF_INET, socket.AF_INET6) and host not in ("127.0.0.1", "::1", "localhost"):
+                raise OSError(f"tests must not use the network (connecting to {address}); serve a fixture instead")
+            return connect(sock, address)
+
+        return call
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(socket.socket, "connect", local_only(socket.socket.connect))
+        patch.setattr(socket.socket, "connect_ex", local_only(socket.socket.connect_ex))
+        yield
+
+
 _FIXTURES = Path(__file__).resolve().parent / "fixtures"
-HAND_PRESETS = (
-    "ability",
-    "allegro",
-    "barrett",
-    "dclaw",
-    "inspire",
-    "leap",
-    "paxini",
-    "shadow",
-    "sharpa",
-    "svh",
-    "xarm7_ability",
-    "xarm7_mano",
-    "xarm7_xhand",
-    "xhand",
-)
 
 
 @pytest.fixture(scope="session")
@@ -121,32 +130,6 @@ def allegro_hand_robot():
     return Robot.load(load_robot_description("allegro_hand_description"))
 
 
-@pytest.fixture
-def franka_assets(monkeypatch: pytest.MonkeyPatch):
-    """robokit's Franka asset module, pointed at local fixtures so no test fetches it from the Hub."""
-    from robokit.assets.robots import arms
-
-    module = types.ModuleType("robokit.assets.robots.arms.franka_panda")
-    module.URDF_PATH = _FIXTURES / "franka_panda_v2.urdf"  # mesh files absent: the demos load it without meshes
-    module.COLLISION_SPHERE_PATH = _FIXTURES / "franka_panda_collision_spheres.yaml"
-    module.SPHERE_SELF_COLLISION_IGNORE_PATH = _FIXTURES / "franka_self_collision_ignore.yml"
-    monkeypatch.setitem(sys.modules, module.__name__, module)
-    monkeypatch.setattr(arms, "franka_panda", module, raising=False)
-    return module
-
-
-@pytest.fixture
-def hand_presets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Dict[str, types.ModuleType]]:
-    """Every hand-retargeting preset by name; their asset modules fetch into `tmp_path`, so no test reaches the Hub."""
-    from robokit import assets
-
-    monkeypatch.setattr(assets, "fetch", lambda *args, **kwargs: tmp_path)
-    before = set(sys.modules)
-    yield {name: importlib.import_module(f"robokit.helpers.hand_retargeting.presets.{name}") for name in HAND_PRESETS}
-    for name in set(sys.modules) - before:  # forget modules whose asset paths point into tmp_path
-        del sys.modules[name]
-
-
 @pytest.fixture(scope="session")
 def robot(request: pytest.FixtureRequest) -> Robot:
     """Robot chosen by indirect parametrization, e.g. `parametrize("robot", ["panda_description"], indirect=True)`."""
@@ -172,7 +155,7 @@ def plane_mesh_x(x: float, half_extent: float = 10.0) -> trimesh.Trimesh:
 
 
 def dense_jacobian(task, var) -> np.ndarray:
-    """Assemble a sparse task's weighted Jacobian as a dense `(batch, residual_dim, tangent_dim)` array."""
+    """Assemble a sparse term's weighted Jacobian as a dense `(batch, residual_dim, tangent_dim)` array."""
     pattern = task.compute_sparse_jacobian_pattern(var)
     values = task.compute_weighted_sparse_jacobian_values(var).numpy()
     out = np.zeros((var.batch_size, task.residual_dim, var.tangent_dim), dtype=np.float64)

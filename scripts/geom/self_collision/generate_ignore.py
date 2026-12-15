@@ -1,17 +1,4 @@
-"""Generate a robot's per-backend self-collision ignore set as `<out-stem>.<backend>.{yml,srdf}` (curobo YAML + SRDF).
-
-Sample configurations and classify link-pair collisions (MoveIt style) with one backend:
-
-- ``fcl``     — pinocchio/FCL on the URDF collision meshes (the geometric ground truth).
-- ``sphere``  — robokit collision-sphere pairs (use for a sphere SelfCollisionTask).
-- ``capsule`` — robokit per-link capsules (use for a capsule SelfCollisionTask).
-
-Classification:
-
-- **Adjacent**: same rigid body / one non-fixed joint apart — touching by design.
-- **Default**: collide at the default pose (q=0).
-- **Always**: collide in >= --always-frac of the sampled configs (over-approximation artifacts).
-- **Never**: collide in 0% of the sampled configs (safe to skip for speed).
+"""Generate a robot's self-collision ignore set from the link pairs that never or always collide in sampled poses.
 
 Usage:
     uv run scripts/geom/self_collision/generate_ignore.py robot.urdf --backend fcl
@@ -151,7 +138,7 @@ def _robokit_collider(robot: Robot, representation: str):
     if representation == "sphere":
         link_idx_of_geom = np.asarray(spec.collision_spheres_link_indices)
         radii = np.asarray(spec.collision_sphere_radii, np.float64)
-        geom_links = sorted(set(int(x) for x in link_idx_of_geom))
+        geom_links = sorted({int(x) for x in link_idx_of_geom})
         link_geoms = {li: np.where(link_idx_of_geom == li)[0] for li in geom_links}
     else:
         radii = np.asarray(spec.link_capsule_radii, np.float64)
@@ -230,13 +217,13 @@ def generate(
     # adjacent: robokit rigid-body adjacency (same body, or one non-fixed joint apart)
     jt, pj, lp = spec.joint_types, spec.parent_joint_indices, spec.link_parent_joint_indices
 
-    def _anc(j: int) -> int:
+    def _ancestor(j: int) -> int:
         while j >= 0 and jt[j] == JointType.FIXED:
             j = int(pj[j])
         return j
 
-    body_of = {i: _anc(int(lp[i])) for i in range(spec.num_links)}
-    adjacent_bodies = {frozenset((j, _anc(int(pj[j])))) for j in range(len(jt)) if jt[j] != JointType.FIXED}
+    body_of = {i: _ancestor(int(lp[i])) for i in range(spec.num_links)}
+    adjacent_bodies = {frozenset((j, _ancestor(int(pj[j])))) for j in range(len(jt)) if jt[j] != JointType.FIXED}
     adjacent = {
         (a, b)
         for a, b in link_pairs
@@ -283,8 +270,7 @@ def generate(
     ]
     for a in sorted(ignore):
         yaml_lines.append(f"  {a}:")
-        for b in sorted(ignore[a]):
-            yaml_lines.append(f"  - {b}  # {reason_of[(a, b)]}")
+        yaml_lines.extend(f"  - {b}  # {reason_of[(a, b)]}" for b in sorted(ignore[a]))
     yaml_path = out_dir / f"{stem}.{backend}.yml"
     yaml_path.write_text("\n".join(yaml_lines) + "\n")
 

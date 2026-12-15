@@ -1,26 +1,17 @@
 # pyright: reportMissingImports=false
-"""Compare causal hand retargeters on DexYCB captures, resetting each method per capture and writing results.csv.
+"""Compare causal hand retargeters on a hand-object dataset's clips, resetting each method per clip; write results.csv.
 
-Human-hand events per capture:
-- Pinch: closest thumb-index approach below `pinch_threshold`.
-- Open: widest thumb-index gap above `open_threshold`.
-
-GPU execution:
-1. Split captures across `--gpus` ranks.
-2. Pool their frame and event results.
-
+Usage:
     uv run scripts/benchmark/hand_retargeting_online/run_benchmark.py --methods all --gpus 4,5,6,7 --workers-per-gpu 3
+    uv run scripts/benchmark/hand_retargeting_online/run_benchmark.py --dataset hot3d --max-frames 30000 --methods all
 """
 
 # /// script
 # requires-python = ">=3.10"
 # dependencies = [
 #   "robokit[pt-cu126]",
-#   "warp-lang==1.10.1",
+#   "warp-lang==1.13.0",
 #   "dex-retargeting",
-#   "jax[cuda12]>=0.6.2",
-#   "pyroki @ git+https://github.com/chungmin99/pyroki.git@d139cbec229a22d9d1232e0b26fdbc0ac66c90f2",
-#   "loguru",
 #   "scipy",
 #   "setuptools<81",
 #   "tqdm",
@@ -37,39 +28,30 @@ GPU execution:
 # torch = { index = "pytorch-cu126" }
 # ///
 
-import csv
+import importlib
 import os
 import pickle
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Literal, Sequence, Tuple
+from typing import Any, Dict, Literal, Sequence, Tuple
 
-
-# Prevent JAX (used by Pyroki) from preallocating ~75% of GPU memory and starving warp.
-os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
 try:
     import dex_wrapper
 except ImportError:  # optional baseline; run with --methods robokit
     dex_wrapper = None
 import numpy as np
-
-
-try:
-    import pyroki_wrapper
-except ImportError:  # optional baseline; run with --methods robokit
-    pyroki_wrapper = None
 import robokit_wrapper
 import tyro
 import warp as wp
 from scipy.spatial.transform import Rotation
 from tqdm import tqdm
 
-from robokit.assets.body_models import mano
-from robokit.assets.datasets import dexycb
+from robokit.assets import RUNS_DIR
+from robokit.assets.datasets import HandDataset, gigahands, hot3d, oakink2, taco
 from robokit.assets.robots.end_effectors import (
     ability_hand,
     allegro_hand,
@@ -81,34 +63,68 @@ from robokit.assets.robots.end_effectors import (
     sharpa_hand,
     xhand,
 )
+from robokit.costs.dense.self_collision_cost import compute_active_collision_pairs
 from robokit.helpers.hand_retargeting import HandRetargeterOnlineConfig, HandSpec
-from robokit.helpers.hand_retargeting.dexycb_utils import DexYCBVideoDataset, load_dexycb_keypoints
 from robokit.helpers.hand_retargeting.presets import ability, allegro, inspire, leap, paxini, shadow, sharpa, svh
 from robokit.helpers.hand_retargeting.presets import xhand as xhand_preset
 from robokit.robo import Robot
 from robokit.robo.robot_spec import RobotSpec
-from robokit.terms.dense.self_collision_task import compute_active_collision_pairs
+from robokit.utils.benchmark_utils import write_csv
 from robokit.utils.warp_utils import wp_vec7
 
 
-BENCHMARK_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(BENCHMARK_DIR.parents[2]))
+@dataclass(frozen=True)
+class Bench:
+    """This folder and its outputs, the clips' rate, the metrics, and the methods' table labels."""
+
+    root: Path = Path(__file__).resolve().parent
+    output_dir: Path = RUNS_DIR / "benchmark/hand_retargeting_online"
+    fps: float = 30.0  # every dataset's clips come at 30 fps
+    # per-frame / per-event component -> (its mean's metric, scale); each also gets a 95% CI bootstrapped over captures
+    component_metrics: Dict[str, Tuple[str, float]] = field(
+        default_factory=lambda: {
+            "time_ms": ("time_ms", 1.0),
+            "pos_err_m": ("pos_err_m", 1.0),
+            "pinch_hits": ("pinch_success_percent", 100.0),
+            "pinch_same_frame_hits": ("pinch_same_frame_percent", 100.0),
+            "open_hits": ("open_success_percent", 100.0),
+            "joint_vel": ("joint_vel", 1.0),
+            "joint_acc": ("joint_acc", 1.0),
+            "deadline_misses": ("deadline_30hz_miss_percent", 100.0),
+            "joint_limit_violations": ("joint_limit_violation_percent", 100.0),
+            "self_collisions": ("self_collision_percent", 100.0),
+        }
+    )
+    method_labels: Dict[str, str] = field(
+        default_factory=lambda: {
+            "dex-position": "Dex-Retargeting (position)",
+            "dex": "Dex-Retargeting (DexPilot)",
+            "robokit": "RetargetingKit (optimization, Ours)",
+        }
+    )
+    titles: Dict[str, str] = field(
+        default_factory=lambda: {
+            "dexycb": "DexYCB",
+            "oakink2": "OakInk2",
+            "gigahands": "GigaHands",
+            "taco": "TACO",
+            "arctic": "ARCTIC",
+            "grab": "GRAB",
+            "hot3d": "HOT3D",
+            "h2o": "H2O",
+            "ho3d": "HO-3D",
+            "hoi4d": "HOI4D",
+            "parahome": "ParaHome",
+            "hocap": "HO-Cap",
+            "oakink": "OakInk",
+        }
+    )
 
 
-FPS = 30.0  # DexYCB's capture rate
-# per-frame / per-event component -> (its mean's metric, scale); each also gets a 95% CI bootstrapped over captures
-COMPONENT_METRICS = {
-    "time_ms": ("time_ms", 1.0),
-    "pos_err_m": ("pos_err_m", 1.0),
-    "pinch_hits": ("pinch_success_percent", 100.0),
-    "pinch_same_frame_hits": ("pinch_same_frame_percent", 100.0),
-    "open_hits": ("open_success_percent", 100.0),
-    "joint_vel": ("joint_vel", 1.0),
-    "joint_acc": ("joint_acc", 1.0),
-    "deadline_misses": ("deadline_30hz_miss_percent", 100.0),
-    "joint_limit_violations": ("joint_limit_violation_percent", 100.0),
-    "self_collisions": ("self_collision_percent", 100.0),
-}
+BENCH = Bench()
+sys.path.insert(0, str(BENCH.root.parents[2]))
+
+
 METRIC_ORDER = [
     "time_ms",
     "time_ms_median",
@@ -124,33 +140,13 @@ METRIC_ORDER = [
     "joint_limit_violation_percent",
     "self_collision_percent",
     "self_collision_max_depth_mm",
-    *[f"{name}_ci95" for name, _ in COMPONENT_METRICS.values()],
+    *[f"{name}_ci95" for name, _ in BENCH.component_metrics.values()],
 ]
 # the table keeps Dex-Retargeting's metrics; self-collision is computed but not reported
 PUBLIC_METRICS = [key for key in METRIC_ORDER if not key.startswith("self_collision")]
-COLUMNS = ["source", "method", "hands", *PUBLIC_METRICS]
 
 
-def _run_info() -> str:
-    """Where the numbers came from: card, CPU, commit and date. Timings mean nothing without them."""
-    gpu = subprocess.run(
-        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, check=False
-    ).stdout.splitlines()
-    cpu = [line for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")]
-    commit = subprocess.run(
-        ["git", "-C", str(BENCHMARK_DIR), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False
-    )
-    return (
-        f"gpu={gpu[0].strip() if gpu else 'unknown'}"
-        f" | cpu={cpu[0].split(':', 1)[1].strip() if cpu else 'unknown'}"
-        f" | commit={commit.stdout.strip() or 'unknown'}"
-        f" | date={datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
-    )
-
-
-ALL_METHODS: tuple[str, ...] = ("dex-position", "dex", "pyroki", "robokit")
 # three distinct hands: four fingers (allegro), many joints (shadow), coupled joints (inspire)
-RIGHT_HANDS = ("allegro", "shadow", "inspire")
 HAND_PRESETS = {
     "allegro": (
         allegro.spec,
@@ -199,26 +195,8 @@ HAND_PRESETS = {
         xhand.SPHERE_SELF_COLLISION_IGNORE_PATH_RIGHT,
     ),
 }
-METHOD_LABELS = {
-    "dex-position": "Dex-Retargeting (position)",
-    "dex": "Dex-Retargeting (DexPilot)",
-    "pyroki": "PyRoKi",
-    "robokit": "RetargetingKit (optimization, Ours)",
-}
-
-_BENCHMARK_SPEC = HAND_PRESETS[RIGHT_HANDS[0]][0]
-_BENCHMARK_TARGET_INDEX = {name: index for index, name in enumerate(_BENCHMARK_SPEC.target_names)}
-HAND_SKELETON_EDGES: list[Tuple[int, int]] = []
-for target_group in _BENCHMARK_SPEC.target_chains:
-    chain = (_BENCHMARK_SPEC.root_target_name, *target_group)
-    HAND_SKELETON_EDGES.extend(
-        (_BENCHMARK_TARGET_INDEX[origin], _BENCHMARK_TARGET_INDEX[task]) for origin, task in zip(chain, chain[1:])
-    )
-
 # MANO wrist frame -> the operator frame the online retargeters take (dex-retargeting's OPERATOR2MANO_RIGHT)
 OPERATOR2MANO = np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]], dtype=np.float32)
-OUTPUT_DIR = BENCHMARK_DIR / "outputs"
-_DEFAULT_CSV_PATH = str(BENCHMARK_DIR / "results.csv")
 
 
 def resolve_hand_urdf(hand_name: str) -> str:
@@ -227,11 +205,13 @@ def resolve_hand_urdf(hand_name: str) -> str:
 
 @dataclass
 class BenchmarkConfig:
-    """Run config: DexYCB right-hand captures retargeted onto each of `hands`."""
+    """Run config: a dataset's right-hand clips retargeted onto each of `hands`."""
 
+    dataset: HandDataset = "dexycb"
     hands: list[str] = field(default_factory=lambda: ["shadow"])
-    methods: Literal["both", "all", "comparison", "robokit", "dex", "dex-position", "pyroki"] = "both"
-    num_captures: int = 0  # 0: every capture
+    methods: Literal["both", "all", "comparison", "robokit", "dex", "dex-position"] = "both"
+    num_captures: int = 0  # 0: every clip, in name order
+    max_frames: int = 0  # >0: clips in a fixed shuffled order (seed 0) until this many frames, then in name order
     pinch_threshold: float = 0.03
     pinch_lookahead_frames: int = 40
     open_threshold: float = 0.08
@@ -240,7 +220,7 @@ class BenchmarkConfig:
     rank: int = -1  # set by the `gpus` launcher
     world_size: int = 1
     save_csv: bool = True
-    csv_path: str = _DEFAULT_CSV_PATH
+    csv_path: str = str(BENCH.root / "results.csv")
 
 
 @dataclass(frozen=True)
@@ -265,10 +245,8 @@ def _empty_metrics() -> Dict[str, float]:
 def _selected_methods(methods: str) -> tuple[str, ...]:
     if methods == "both":
         return ("robokit", "dex")
-    if methods == "all":
-        return ALL_METHODS
-    if methods == "comparison":
-        return ("dex-position", "dex", "pyroki", "robokit")
+    if methods in ("all", "comparison"):
+        return ("dex-position", "dex", "robokit")
     return (methods,)
 
 
@@ -297,7 +275,7 @@ def neutral_keypoint_scaling(
     target_index = {name: index for index, name in enumerate(spec.target_names)}
     contact_names = set(spec.contact_target_names)
     span_pairs = [
-        pair for pair in config.task("vectors").weight if pair[2] == spec.root_target_name and pair[3] in contact_names
+        pair for pair in config.term("vectors").weight if pair[2] == spec.root_target_name and pair[3] in contact_names
     ]
     if not span_pairs:
         raise ValueError("Hand preset has no root-to-contact vector correspondences.")
@@ -356,7 +334,7 @@ def compute_metric_components(
     # shared target: each fingertip (preset's wrist-to-tip link) about the wrist, human scaled by robot/human span ratio
     points = (spec.root_target_name, *spec.contact_target_names)
     assert points[1] == "thumb_tip"
-    tips = {pair[3]: pair[1] for pair in config.task("vectors").weight if pair[2] == spec.root_target_name}
+    tips = {pair[3]: pair[1] for pair in config.term("vectors").weight if pair[2] == spec.root_target_name}
     link_names = [spec.target_link_names[points[0]], *[tips[name] for name in points[1:]]]
     links = [robot.spec.link_names.index(name) for name in link_names]
     human = keypoints[:, [spec.target_names.index(name) for name in points]]
@@ -417,8 +395,8 @@ def compute_metric_components(
     thumb, index = (links[points.index(name)] for name in ("thumb_tip", "index_tip"))
     thumb_index_gap = np.linalg.norm(link_positions[:, thumb] - link_positions[:, index], axis=1)
 
-    vel = np.diff(qpos_reordered, axis=0)[~first[1:]] * FPS  # (frame pairs within a capture, joints)
-    acc = np.diff(qpos_reordered, n=2, axis=0)[~(first[1:-1] | first[2:])] * FPS * FPS
+    vel = np.diff(qpos_reordered, axis=0)[~first[1:]] * BENCH.fps  # (frame pairs within a capture, joints)
+    acc = np.diff(qpos_reordered, n=2, axis=0)[~(first[1:-1] | first[2:])] * BENCH.fps * BENCH.fps
     lower, upper = robot.spec.actuated_joint_limits.T
     limit_excess = np.maximum(np.maximum(lower - qpos_reordered, qpos_reordered - upper), 0.0)
 
@@ -432,7 +410,7 @@ def compute_metric_components(
         "open_hits": per_frame_min_dist[open_idx] > open_threshold,
         "joint_vel": np.abs(vel).ravel().astype(np.float64),
         "joint_acc": np.abs(acc).ravel().astype(np.float64),
-        "deadline_misses": np.asarray(per_frame_times_s) > 1.0 / FPS,  # every frame, first ones included
+        "deadline_misses": np.asarray(per_frame_times_s) > 1.0 / BENCH.fps,  # every frame, first ones included
         "joint_limit_violations": limit_excess.ravel() > 1e-6,
         "self_collisions": collision_depth > 1e-3,  # spheres overlap by more than 1 mm
         "self_collision_depth_m": collision_depth,
@@ -463,7 +441,7 @@ def metrics_from_components(parts: Sequence[Dict[str, np.ndarray]]) -> Dict[str,
     metrics["time_ms_median"] = float(np.median(np.concatenate([p["time_ms"] for p in parts])))
     depth = np.concatenate([p["self_collision_depth_m"] for p in parts])
     metrics["self_collision_max_depth_mm"] = float(depth.max() * 1000) if len(depth) else float("nan")
-    for key, (name, scale) in COMPONENT_METRICS.items():
+    for key, (name, scale) in BENCH.component_metrics.items():
         values = np.concatenate([part[key] for part in parts]).astype(np.float64)
         captures = np.concatenate([part[f"{key}_capture"] + o for part, o in zip(parts, offsets)])
         sums = np.bincount(captures, weights=values, minlength=num_captures)
@@ -493,36 +471,30 @@ def _run_method_on_keypoints(
     joint_names: Sequence[str] = ()
 
     if method_name == "robokit":
-        label = METHOD_LABELS[method_name]
+        label = BENCH.method_labels[method_name]
         qpos, T_world_base, times, joint_names = robokit_wrapper.run(
             keypoints, run_context.robot, run_context.spec, run_context.params, starts
         )
     elif method_name == "dex":
-        label = METHOD_LABELS[method_name]
+        label = BENCH.method_labels[method_name]
         if dex_wrapper.has_variant_config(hand_name, urdf_path, "dexpilot", side="right"):
             qpos, times, joint_names = dex_wrapper.run(keypoints, urdf_path, hand_name, starts, side="right")
         else:
             error = "dex-retargeting dexpilot config not available"
-    elif method_name == "dex-position":
-        label = METHOD_LABELS[method_name]
+    else:
+        label = BENCH.method_labels[method_name]
         if dex_wrapper.has_position_config(hand_name, side="right"):
             qpos, T_world_base, times, joint_names = dex_wrapper.run_position(keypoints, urdf_path, hand_name, starts)
         else:
             error = "dex-retargeting position config not available"
-    else:
-        label = METHOD_LABELS[method_name]
-        if pyroki_wrapper.supports_benchmark_hand(hand_name, "right"):
-            qpos, T_world_base, times, joint_names = pyroki_wrapper.run(keypoints, urdf_path, hand_name, starts)
-        else:
-            error = f"{method_name} has no right-hand benchmark implementation for `{hand_name}`"
     return label, error, qpos, T_world_base, times, joint_names
 
 
 def _csv_rows_for_title(
-    title: str, per_method: Dict[str, Dict[str, Dict[str, float]]], labels: Sequence[str]
-) -> list[list[str | int | float]]:
-    """One row per method: metrics averaged over hands; a hand with no result marks the whole row nan."""
-    rows: list[list[str | int | float]] = []
+    title: str, per_method: Dict[str, Dict[str, Dict[str, float]]], labels: Sequence[str], counts: Dict[str, Any]
+) -> list[Dict[str, Any]]:
+    """One row per method: metrics averaged over hands, then `counts`; a hand with no result marks the row nan."""
+    rows: list[Dict[str, Any]] = []
     for label in labels:
         per_hand_metrics = per_method[label]
         skipped = any(np.isnan(m["pos_err_m"]) for m in per_hand_metrics.values())
@@ -531,39 +503,77 @@ def _csv_rows_for_title(
             if skipped
             else {k: float(np.mean([per_hand_metrics[h][k] for h in per_hand_metrics])) for k in METRIC_ORDER}
         )
-        rows.append([title, label, len(per_hand_metrics), *[avg[k] for k in PUBLIC_METRICS]])
+        metrics = {k: avg[k] for k in PUBLIC_METRICS}
+        rows.append({"source": title, "method": label, "hands": len(per_hand_metrics), **metrics, **counts})
     return rows
 
 
-def main(cfg: BenchmarkConfig):
-    """Load DexYCB, retarget it (split across ranks with `gpus`), pool every frame and event, write results.csv."""
-    OUTPUT_DIR.mkdir(exist_ok=True)
-    selected_methods = _selected_methods(cfg.methods)
-    data_path = OUTPUT_DIR / "dexycb.pkl"  # every capture's operator-frame keypoints, starts and events
+def load_dataset(cfg: BenchmarkConfig) -> Dict[str, Any]:
+    """Each chosen clip's operator-frame keypoints, starts and events, loaded each run; ranks read the launcher's."""
+    BENCH.output_dir.mkdir(parents=True, exist_ok=True)
+    data_path = BENCH.output_dir / f"{cfg.dataset}_{cfg.num_captures}_{cfg.max_frames}.pkl"
     if cfg.rank >= 0:
-        data = pickle.loads(data_path.read_bytes())
-    else:
-        keypoints, starts, pinch_frames, open_frames = [], [], [], []
-        num_captures = cfg.num_captures or len(DexYCBVideoDataset(dexycb.DIR, is_right=True))
-        for index in tqdm(range(num_captures), desc="loading DexYCB"):
-            capture = load_dexycb_keypoints(dexycb.DIR, mano.DIR, index)
-            R_world_wrist = Rotation.from_quat(capture["wrist_quat_wxyz"][:, [1, 2, 3, 0]]).as_matrix()
-            points = capture["keypoints"] - capture["keypoints"][:, :1]
-            points = np.einsum("fji,fkj->fki", R_world_wrist, points) @ OPERATOR2MANO
-            gap = np.linalg.norm(points[:, 4] - points[:, 8], axis=1)  # thumb-index tip gap
-            start = sum(map(len, keypoints))
-            starts.append(start)
-            if gap.min() < cfg.pinch_threshold:
-                pinch_frames.append(start + int(gap.argmin()))
-            if gap.max() > cfg.open_threshold:
-                open_frames.append(start + int(gap.argmax()))
-            keypoints.append(points.astype(np.float32))
-        data = dict(
-            keypoints=np.concatenate(keypoints), starts=starts, pinch_frames=pinch_frames, open_frames=open_frames
-        )
-        data_path.write_bytes(pickle.dumps(data))
+        return pickle.loads(data_path.read_bytes())
+    module = importlib.import_module(f"robokit.assets.datasets.{cfg.dataset}")
+    names = module.clip_names()
+    if cfg.max_frames:
+        names = [names[i] for i in np.random.default_rng(0).permutation(len(names))]
+    names = names[: cfg.num_captures or len(names)]
+    # each clip's download, one per file (GigaHands: per session), so threads never fetch the same file at once
+    fetchers = {
+        "oakink2": oakink2.anno_path,
+        "gigahands": gigahands.session_dir,
+        "taco": taco.clip_dir,
+        "hot3d": hot3d.clip_dir,
+    }
+    fetch = fetchers.get(cfg.dataset)
+    clips, total = [], 0
+    with ThreadPoolExecutor(16) as pool:  # downloads overlap, chunk by chunk, while clips are loaded in order
+        for chunk in range(0, len(names), 16):
+            batch = names[chunk : chunk + 16]
+            if fetch:
+                list(pool.map(fetch, sorted({n.split("/")[0] if cfg.dataset == "gigahands" else n for n in batch})))
+            for name in tqdm(batch, desc=f"loading {BENCH.titles[cfg.dataset]}"):
+                hand = module.load_clip(name)[0]["right"]
+                keypoints, q_wxyz_world_wrist = hand["keypoints"], hand["q_wxyz_world_wrist"]
+                if len(keypoints) >= 2:
+                    clips.append((name, keypoints, q_wxyz_world_wrist))
+                    total += len(keypoints)
+                if cfg.max_frames and total >= cfg.max_frames:
+                    break
+            if cfg.max_frames and total >= cfg.max_frames:
+                break
+    keypoints, starts, pinch_frames, open_frames = [], [], [], []
+    for _, world_keypoints, q_wxyz_world_wrist in sorted(clips, key=lambda clip: clip[0]):
+        R_world_wrist = Rotation.from_quat(q_wxyz_world_wrist[:, [1, 2, 3, 0]]).as_matrix()
+        points = world_keypoints - world_keypoints[:, :1]
+        points = np.einsum("fji,fkj->fki", R_world_wrist, points) @ OPERATOR2MANO
+        gap = np.linalg.norm(points[:, 4] - points[:, 8], axis=1)  # thumb-index tip gap
+        start = sum(map(len, keypoints))
+        starts.append(start)
+        if gap.min() < cfg.pinch_threshold:
+            pinch_frames.append(start + int(gap.argmin()))
+        if gap.max() > cfg.open_threshold:
+            open_frames.append(start + int(gap.argmax()))
+        keypoints.append(points.astype(np.float32))
+    data = {
+        "keypoints": np.concatenate(keypoints),
+        "starts": starts,
+        "pinch_frames": pinch_frames,
+        "open_frames": open_frames,
+        "clips": sorted(clip[0] for clip in clips),
+    }
+    data_path.write_bytes(pickle.dumps(data))
+    return data
+
+
+def main(cfg: BenchmarkConfig):
+    """Load the dataset, retarget it (split across ranks with `gpus`), pool every frame and event, write results.csv."""
+    selected_methods = _selected_methods(cfg.methods)
+    data = load_dataset(cfg)
+    title = BENCH.titles[cfg.dataset]
     print(
-        f"DexYCB: {len(data['starts'])} captures, {len(data['keypoints'])} frames, "
+        f"{title}: {len(data['starts'])} captures, {len(data['keypoints'])} frames, "
         f"{len(data['pinch_frames'])} pinch and {len(data['open_frames'])} open events"
     )
     # Score every method against the same measured ruler over every capture, not any method's own scale.
@@ -577,13 +587,14 @@ def main(cfg: BenchmarkConfig):
         processes = []
         for rank in range(world_size):
             args = [sys.executable, __file__, "--rank", str(rank), "--world-size", str(world_size)]
-            args += ["--methods", cfg.methods, "--hands", *cfg.hands]
-            log = (OUTPUT_DIR / f"rank_{rank}.log").open("w")
+            args += ["--dataset", cfg.dataset, "--num-captures", str(cfg.num_captures)]
+            args += ["--max-frames", str(cfg.max_frames), "--methods", cfg.methods, "--hands", *cfg.hands]
+            log = (BENCH.output_dir / f"rank_{rank}.log").open("w")
             env = dict(os.environ, CUDA_VISIBLE_DEVICES=gpus[rank // cfg.workers_per_gpu])
             processes.append(subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT))
         if any(p.wait() for p in processes):
-            raise RuntimeError(f"a rank failed, see {OUTPUT_DIR}/rank_*.log")
-        parts = [pickle.loads((OUTPUT_DIR / f"rank_{rank}.pkl").read_bytes()) for rank in range(world_size)]
+            raise RuntimeError(f"a rank failed, see {BENCH.output_dir}/rank_*.log")
+        parts = [pickle.loads((BENCH.output_dir / f"rank_{rank}.pkl").read_bytes()) for rank in range(world_size)]
     else:
         bounds = [*data["starts"], len(data["keypoints"])]
         a, b = (
@@ -637,11 +648,10 @@ def main(cfg: BenchmarkConfig):
                 saved = dict(qpos=qpos, base_pose=np.zeros((0, 7)) if base is None else base, **comp)
                 part[hand_name, method_name] = (label, dict(saved, joint_names=np.asarray(joints)))
         if cfg.rank >= 0:
-            (OUTPUT_DIR / f"rank_{cfg.rank}.pkl").write_bytes(pickle.dumps(part))
+            (BENCH.output_dir / f"rank_{cfg.rank}.pkl").write_bytes(pickle.dumps(part))
             return
         parts = [part]
 
-    rows: list[list[str | int | float]] = []
     per_method: Dict[str, Dict[str, Dict[str, float]]] = {}
     for hand_name in cfg.hands:
         method_results: list[BenchmarkMethodResult] = []
@@ -653,7 +663,9 @@ def main(cfg: BenchmarkConfig):
             # each method's joints and per-frame scores over every capture, for inspect_cases.py
             pooled = {k: np.concatenate([s[k] for _, s in solved]) for k in solved[0][1] if k != "joint_names"}
             np.savez(
-                OUTPUT_DIR / f"dexycb.{hand_name}.{method_name}.npz", joint_names=solved[0][1]["joint_names"], **pooled
+                BENCH.output_dir / f"{cfg.dataset}.{hand_name}.{method_name}.npz",
+                joint_names=solved[0][1]["joint_names"],
+                **pooled,
             )
             metrics = metrics_from_components([s for _, s in solved])
             per_method.setdefault(label, {})[hand_name] = metrics
@@ -662,15 +674,12 @@ def main(cfg: BenchmarkConfig):
             f"\n=== {hand_name} (metric scale {scales[hand_name]:.3f}, RoboKit aims at {HAND_PRESETS[hand_name][1].target_scale:.3f}) ==="
         )
         print(_format_table(method_results))
-    rows += _csv_rows_for_title("DexYCB", per_method, list(per_method))
+    counts = {"hand_names": " ".join(cfg.hands), "captures": len(data["starts"]), "frames": len(data["keypoints"])}
+    counts.update(pinch_events=len(data["pinch_frames"]), open_events=len(data["open_frames"]))
+    rows = _csv_rows_for_title(title, per_method, list(per_method), counts)
 
     if cfg.save_csv:
-        run_info = _run_info()
-        with open(cfg.csv_path, "w", newline="") as handle:
-            handle.write(f"# {run_info}\n")
-            writer = csv.writer(handle)
-            writer.writerow(COLUMNS)
-            writer.writerows(rows)
+        write_csv(cfg.csv_path, rows, key=["source", "method", "hand_names", "captures"])
         print(f"\nsaved {cfg.csv_path}")
 
 

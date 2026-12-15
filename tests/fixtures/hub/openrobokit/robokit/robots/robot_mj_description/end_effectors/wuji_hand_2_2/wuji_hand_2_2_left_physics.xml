@@ -1,0 +1,242 @@
+<mujoco model="wuji_hand_2_2_left_physics">
+  <compiler angle="radian"/>
+
+  <option timestep="0.01" integrator="implicitfast" iterations="20"/>
+
+  <default>
+    <default class="left_main">
+      <joint armature="0.0002"/>
+    </default>
+  </default>
+
+  <asset>
+    <material name="left_matte_black" specular="0.2" shininess="0.1" rgba="0 0 0 1"/>
+    <material name="left_metal_silver" specular="1" shininess="0.8" reflectance="0.2" rgba="0.64 0.66 0.69 1"/>
+    <material name="left_sensor_pad" specular="0.3" shininess="0.3" rgba="0 0 0 1"/>
+  </asset>
+
+  <worldbody>
+    <body name="left_mount">
+      <joint name="left_pos_x" type="slide" axis="1 0 0"/>
+      <joint name="left_pos_y" type="slide" axis="0 1 0"/>
+      <joint name="left_pos_z" type="slide"/>
+      <joint name="left_rot_x" axis="1 0 0"/>
+      <joint name="left_rot_y" axis="0 1 0"/>
+      <joint name="left_rot_z"/>
+      <body name="left_l_mount">
+        <inertial pos="-0.00285228 0.00108479 -0.0169638" quat="0.0606868 0.833558 -0.181407 -0.518257" mass="0.069" diaginertia="2.60473e-05 2.50881e-05 1.69285e-05"/>
+        <geom size="0.0237665 0.032868 0.0363707" pos="-0.00157683 -0.000643747 -0.0139749" quat="0.0756688 0.597874 -0.0104444 0.797942" type="box" contype="0" conaffinity="0" group="1" rgba="0 0 0 1" density="0" material="left_matte_black"/>
+        <geom size="0.0237665 0.032868 0.0363707" pos="-0.00157683 -0.000643747 -0.0139749" quat="0.0756688 0.597874 -0.0104444 0.797942" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+        <site name="left_palm" group="4"/>
+        <body name="left_l_wrist" pos="0.00300066 0 -0.0285015" quat="1 0 0 -8.16918e-06">
+          <inertial pos="-0.00231819 0.00322549 -0.0364146" quat="-0.684841 -0.154274 0.0893339 0.706549" mass="0.2323" diaginertia="0.00014996 9.35662e-05 7.76783e-05"/>
+          <geom size="0.0166167 0.0395317 0.0438787" pos="-0.00838092 0.00270801 -0.0405001" quat="0.721392 -0.0648304 -0.1228 0.678462" type="box" contype="0" conaffinity="0" group="1" rgba="0 0 0 1" density="0" material="left_matte_black"/>
+          <geom size="0.0166167 0.0395317 0.0438787" pos="-0.00838092 0.00270801 -0.0405001" quat="0.721392 -0.0648304 -0.1228 0.678462" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+          <site name="left_l_wrist_imu_frame" size="0.002" pos="-0.0128367 0.00768247 -0.0309845" quat="0.403346 0.563726 -0.442107 0.569268" group="4" rgba="0 1 0 1"/>
+          <body name="left_l_thumb_proximal" pos="0.0177342 -0.00843768 -0.015889" quat="0.617674 0.0652634 -0.73022 -0.2846">
+            <inertial pos="-0.000478235 0.000999068 -0.00724395" quat="0.963902 -0.0810547 -0.21386 -0.136334" mass="0.011" diaginertia="8.28216e-07 7.7349e-07 6.26397e-07"/>
+            <joint name="left_l_thumb_cmc_flex" range="-1.187 1.291" actuatorfrcrange="-0.6 0.6" armature="0.0005" axis="-1 0 0"/>
+            <geom size="0.0112258 0.0115517 0.0154671" pos="0.000177912 0.0012932 -0.00796614" quat="0.943118 0.0458005 -0.0463371 0.326012" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+            <geom size="0.0112258 0.0115517 0.0154671" pos="0.000177912 0.0012932 -0.00796614" quat="0.943118 0.0458005 -0.0463371 0.326012" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+            <body name="left_l_thumb_proximal_abd" pos="0.000247878 0.000536583 -0.0147535" quat="0.934711 -0.0919298 0.342518 0.023367">
+              <inertial pos="-0.000160945 0.000312786 -0.01309" quat="0.863259 0.0053859 0.0176988 0.504422" mass="0.0336" diaginertia="4.1533e-06 4.02389e-06 1.2778e-06"/>
+              <joint name="left_l_thumb_cmc_abd" range="-1.484 0.698" actuatorfrcrange="-0.6 0.6" armature="0.0005" axis="0 1 0"/>
+              <geom size="0.00917283 0.00927602 0.0237714" pos="-3.93714e-05 -9.33042e-06 -0.016552" quat="0.870567 -0.0185792 0.00241681 0.491693" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+              <geom size="0.00917283 0.00927602 0.0237714" pos="-3.93714e-05 -9.33042e-06 -0.016552" quat="0.870567 -0.0185792 0.00241681 0.491693" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+              <body name="left_l_thumb_middle" pos="-4.20091e-05 2.67627e-05 -0.0324956" quat="0.959136 0.012206 0.0418768 -0.279563">
+                <inertial pos="3.99334e-05 4.24938e-09 -0.0174991" quat="0.999796 2.12507e-06 0.0201841 6.52671e-05" mass="0.0381" diaginertia="6.39541e-06 6.36e-06 1.2815e-06"/>
+                <joint name="left_l_thumb_mcp" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                <geom size="0.00932314 0.00900017 0.0246973" pos="4.99697e-05 -3.62356e-12 -0.0175007" quat="0.999782 -5.72242e-06 0.0208571 -0.000153539" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                <geom size="0.00932314 0.00900017 0.0246973" pos="4.99697e-05 -3.62356e-12 -0.0175007" quat="0.999782 -5.72242e-06 0.0208571 -0.000153539" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                <body name="left_l_thumb_distal" pos="5e-05 0 -0.035">
+                  <inertial pos="0.000924917 0.00340721 -0.00899802" quat="-0.147718 0.707632 0.689516 0.0447552" mass="0.0057" diaginertia="6.48868e-07 5.49639e-07 1.84353e-07"/>
+                  <joint name="left_l_thumb_ip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                  <geom size="0.00700281 0.00842978 0.0191737" pos="-6.64041e-05 0.00325394 -0.0116119" quat="0.70155 0.101643 -0.0909504 0.699446" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                  <geom size="0.00700281 0.00842978 0.0191737" pos="-6.64041e-05 0.00325394 -0.0116119" quat="0.70155 0.101643 -0.0909504 0.699446" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  <site name="l_thumb_tip" size="0.002" pos="0.000441886 0.00147203 -0.0298672" group="3" rgba="1 0 0 1"/>
+                  <body name="left_l_thumb_tip_sensor_frame">
+                    <inertial pos="4.48194e-06 -0.00146056 -0.0167776" quat="0.698604 0.112318 0.114026 -0.697378" mass="0.006" diaginertia="3.78781e-07 3.03766e-07 2.2458e-07"/>
+                    <geom size="0.00821794 0.00988636 0.0138915" pos="-1.07371e-05 -0.00072251 -0.0176979" quat="0.695051 0.127458 -0.126526 0.696168" type="box" contype="0" conaffinity="0" group="1" rgba="0 0 0 1" density="0" material="left_sensor_pad"/>
+                    <geom size="0.00821794 0.00988636 0.0138915" pos="-1.07371e-05 -0.00072251 -0.0176979" quat="0.695051 0.127458 -0.126526 0.696168" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+          <body name="left_l_index_finger_proximal" pos="0.0249177 0.00302555 -0.0692018" quat="0.995012 0.0171758 -0.0855119 -0.0484133">
+            <inertial pos="0.000867682 0.00162696 -0.00715622" quat="0.97773 0.0861216 0.159194 0.106229" mass="0.0116" diaginertia="9.41146e-07 8.91019e-07 7.2808e-07"/>
+            <joint name="left_l_index_finger_mcp_flex" range="-1.047 1.57" actuatorfrcrange="-2 2" armature="0.0005" axis="-1 0 0"/>
+            <geom size="0.0095143 0.0099943 0.014871" pos="-9.99061e-06 0.00081557 -0.00747247" quat="0.994318 0.0550798 0.0117643 0.0903267" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+            <geom size="0.0095143 0.0099943 0.014871" pos="-9.99061e-06 0.00081557 -0.00747247" quat="0.994318 0.0550798 0.0117643 0.0903267" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+            <body name="left_l_index_finger_proximal_abd" pos="0 0.0012 -0.0145">
+              <inertial pos="8.23908e-08 -1.25842e-07 -0.0187998" quat="0.965607 1.7288e-05 -2.73341e-06 0.260006" mass="0.0339" diaginertia="7.01477e-06 7.01412e-06 9.14585e-07"/>
+              <joint name="left_l_index_finger_mcp_abd" range="-0.698 0.698" actuatorfrcrange="-0.2 0.2" armature="0.0002" axis="0 1 0"/>
+              <geom size="0.00907922 0.00907922 0.0258001" pos="5.69312e-07 2.08877e-07 -0.0188" quat="0.946679 9.69565e-06 -1.32299e-05 0.322177" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+              <geom size="0.00907922 0.00907922 0.0258001" pos="5.69312e-07 2.08877e-07 -0.0188" quat="0.946679 9.69565e-06 -1.32299e-05 0.322177" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+              <body name="left_l_index_finger_middle" pos="0 0 -0.0376">
+                <inertial pos="1.4272e-07 0.000247724 -0.0190365" quat="0.707335 -0.0108028 0.0107866 0.706713" mass="0.0212" diaginertia="2.47796e-06 2.40526e-06 6.52493e-07"/>
+                <joint name="left_l_index_finger_pip" range="-1.047 2.094" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                <geom size="0.00760621 0.00800488 0.0217273" pos="-3.40947e-06 8.68016e-05 -0.0147288" quat="0.707365 -0.00482841 0.00499889 0.706814" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                <geom size="0.00760621 0.00800488 0.0217273" pos="-3.40947e-06 8.68016e-05 -0.0147288" quat="0.707365 -0.00482841 0.00499889 0.706814" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                <body name="left_l_index_finger_distal" pos="0 0 -0.0295">
+                  <inertial pos="4.36335e-05 0.00274527 -0.00718945" quat="-0.0999079 0.699974 0.699091 0.106426" mass="0.0049" diaginertia="4.6276e-07 3.64189e-07 1.7592e-07"/>
+                  <joint name="left_l_index_finger_dip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                  <geom size="0.00698905 0.00806394 0.0170312" pos="9.14727e-05 0.00284531 -0.00956058" quat="0.700462 0.0987457 -0.105081 0.698971" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                  <geom size="0.00698905 0.00806394 0.0170312" pos="9.14727e-05 0.00284531 -0.00956058" quat="0.700462 0.0987457 -0.105081 0.698971" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  <site name="l_index_finger_tip" size="0.002" pos="-3.35366e-05 -0.000137601 -0.0245946" group="3" rgba="1 0 0 1"/>
+                  <body name="left_l_index_finger_tip_sensor_frame">
+                    <inertial pos="1.03985e-06 -0.00116187 -0.0149688" quat="0.14843 -0.691297 0.691412 0.148414" mass="0.0029" diaginertia="1.17274e-07 9.67783e-08 6.3096e-08"/>
+                    <geom size="0.00651342 0.00789564 0.0120513" pos="4.62889e-07 -0.000280229 -0.0152424" quat="0.688856 0.159915 -0.159927 0.688715" type="box" contype="0" conaffinity="0" group="1" rgba="0 0 0 1" density="0" material="left_sensor_pad"/>
+                    <geom size="0.00651342 0.00789564 0.0120513" pos="4.62889e-07 -0.000280229 -0.0152424" quat="0.688856 0.159915 -0.159927 0.688715" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+          <body name="left_l_middle_finger_proximal" pos="0.00334795 0.00800304 -0.0738435" quat="0.999799 0.0169472 -0.0106886 0.000547002">
+            <inertial pos="0.000867682 0.00162696 -0.00715622" quat="0.97773 0.0861216 0.159194 0.106229" mass="0.0116" diaginertia="9.41146e-07 8.91019e-07 7.2808e-07"/>
+            <joint name="left_l_middle_finger_mcp_flex" range="-1.047 1.57" actuatorfrcrange="-2 2" armature="0.0005" axis="-1 0 0"/>
+            <geom size="0.0095143 0.0099943 0.014871" pos="-9.99061e-06 0.00081557 -0.00747247" quat="0.994318 0.0550798 0.0117643 0.0903267" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+            <geom size="0.0095143 0.0099943 0.014871" pos="-9.99061e-06 0.00081557 -0.00747247" quat="0.994318 0.0550798 0.0117643 0.0903267" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+            <body name="left_l_middle_finger_proximal_abd" pos="0 0.0012 -0.0145">
+              <inertial pos="8.23908e-08 -1.25842e-07 -0.0187998" quat="0.965607 1.7288e-05 -2.73341e-06 0.260006" mass="0.0339" diaginertia="7.01477e-06 7.01412e-06 9.14585e-07"/>
+              <joint name="left_l_middle_finger_mcp_abd" range="-0.698 0.698" actuatorfrcrange="-0.2 0.2" armature="0.0002" axis="0 1 0"/>
+              <geom size="0.00907922 0.00907922 0.0258001" pos="5.69312e-07 2.08877e-07 -0.0188" quat="0.946679 9.69565e-06 -1.32299e-05 0.322177" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+              <geom size="0.00907922 0.00907922 0.0258001" pos="5.69312e-07 2.08877e-07 -0.0188" quat="0.946679 9.69565e-06 -1.32299e-05 0.322177" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+              <body name="left_l_middle_finger_middle" pos="0 0 -0.0376">
+                <inertial pos="1.4272e-07 0.000247724 -0.0190365" quat="0.707335 -0.0108028 0.0107866 0.706713" mass="0.0212" diaginertia="2.47796e-06 2.40526e-06 6.52493e-07"/>
+                <joint name="left_l_middle_finger_pip" range="-1.047 2.094" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                <geom size="0.00760621 0.00800488 0.0217273" pos="-3.40947e-06 8.68016e-05 -0.0147288" quat="0.707365 -0.00482841 0.00499889 0.706814" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                <geom size="0.00760621 0.00800488 0.0217273" pos="-3.40947e-06 8.68016e-05 -0.0147288" quat="0.707365 -0.00482841 0.00499889 0.706814" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                <body name="left_l_middle_finger_distal" pos="0 0 -0.0295">
+                  <inertial pos="4.36335e-05 0.00274527 -0.00718945" quat="-0.0999079 0.699974 0.699091 0.106426" mass="0.0049" diaginertia="4.6276e-07 3.64189e-07 1.7592e-07"/>
+                  <joint name="left_l_middle_finger_dip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                  <geom size="0.00698905 0.00806394 0.0170312" pos="9.14727e-05 0.00284531 -0.00956058" quat="0.700462 0.0987457 -0.105081 0.698971" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                  <geom size="0.00698905 0.00806394 0.0170312" pos="9.14727e-05 0.00284531 -0.00956058" quat="0.700462 0.0987457 -0.105081 0.698971" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  <site name="l_middle_finger_tip" size="0.002" pos="-3.35366e-05 -0.000137601 -0.0245946" group="3" rgba="1 0 0 1"/>
+                  <body name="left_l_middle_finger_tip_sensor_frame">
+                    <inertial pos="1.03985e-06 -0.00116187 -0.0149688" quat="0.14843 -0.691297 0.691412 0.148414" mass="0.0029" diaginertia="1.17274e-07 9.67783e-08 6.3096e-08"/>
+                    <geom size="0.00651342 0.00789564 0.0120513" pos="4.62889e-07 -0.000280229 -0.0152424" quat="0.688856 0.159915 -0.159927 0.688715" type="box" contype="0" conaffinity="0" group="1" rgba="0 0 0 1" density="0" material="left_sensor_pad"/>
+                    <geom size="0.00651342 0.00789564 0.0120513" pos="4.62889e-07 -0.000280229 -0.0152424" quat="0.688856 0.159915 -0.159927 0.688715" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+          <body name="left_l_ring_finger_proximal" pos="-0.0176131 0.00529263 -0.0660038" quat="0.997917 0.00534081 0.0548242 0.0335767">
+            <inertial pos="0.000867682 0.00162696 -0.00715622" quat="0.97773 0.0861216 0.159194 0.106229" mass="0.0116" diaginertia="9.41146e-07 8.91019e-07 7.2808e-07"/>
+            <joint name="left_l_ring_finger_mcp_flex" range="-1.047 1.57" actuatorfrcrange="-2 2" armature="0.0005" axis="-1 0 0"/>
+            <geom size="0.0095143 0.0099943 0.014871" pos="-9.99061e-06 0.00081557 -0.00747247" quat="0.994318 0.0550798 0.0117643 0.0903267" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+            <geom size="0.0095143 0.0099943 0.014871" pos="-9.99061e-06 0.00081557 -0.00747247" quat="0.994318 0.0550798 0.0117643 0.0903267" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+            <body name="left_l_ring_finger_proximal_abd" pos="0 0.0012 -0.0145">
+              <inertial pos="8.23908e-08 -1.25842e-07 -0.0187998" quat="0.965607 1.7288e-05 -2.73341e-06 0.260006" mass="0.0339" diaginertia="7.01477e-06 7.01412e-06 9.14585e-07"/>
+              <joint name="left_l_ring_finger_mcp_abd" range="-0.698 0.698" actuatorfrcrange="-0.2 0.2" armature="0.0002" axis="0 1 0"/>
+              <geom size="0.00907922 0.00907922 0.0258001" pos="5.69312e-07 2.08877e-07 -0.0188" quat="0.946679 9.69565e-06 -1.32299e-05 0.322177" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+              <geom size="0.00907922 0.00907922 0.0258001" pos="5.69312e-07 2.08877e-07 -0.0188" quat="0.946679 9.69565e-06 -1.32299e-05 0.322177" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+              <body name="left_l_ring_finger_middle" pos="0 0 -0.0376">
+                <inertial pos="1.4272e-07 0.000247724 -0.0190365" quat="0.707335 -0.0108028 0.0107866 0.706713" mass="0.0212" diaginertia="2.47796e-06 2.40526e-06 6.52493e-07"/>
+                <joint name="left_l_ring_finger_pip" range="-1.047 2.094" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                <geom size="0.00760621 0.00800488 0.0217273" pos="-3.40947e-06 8.68016e-05 -0.0147288" quat="0.707365 -0.00482841 0.00499889 0.706814" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                <geom size="0.00760621 0.00800488 0.0217273" pos="-3.40947e-06 8.68016e-05 -0.0147288" quat="0.707365 -0.00482841 0.00499889 0.706814" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                <body name="left_l_ring_finger_distal" pos="0 0 -0.0295">
+                  <inertial pos="4.36335e-05 0.00274527 -0.00718945" quat="-0.0999079 0.699974 0.699091 0.106426" mass="0.0049" diaginertia="4.6276e-07 3.64189e-07 1.7592e-07"/>
+                  <joint name="left_l_ring_finger_dip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                  <geom size="0.00698905 0.00806394 0.0170312" pos="9.14728e-05 0.00284531 -0.00956058" quat="0.700462 0.0987457 -0.105081 0.698971" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                  <geom size="0.00698905 0.00806394 0.0170312" pos="9.14728e-05 0.00284531 -0.00956058" quat="0.700462 0.0987457 -0.105081 0.698971" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  <site name="l_ring_finger_tip" size="0.002" pos="-3.35366e-05 -0.000137601 -0.0245946" group="3" rgba="1 0 0 1"/>
+                  <body name="left_l_ring_finger_tip_sensor_frame">
+                    <inertial pos="1.03986e-06 -0.00116187 -0.0149688" quat="0.14843 -0.691297 0.691412 0.148414" mass="0.0029" diaginertia="1.17274e-07 9.67783e-08 6.3096e-08"/>
+                    <geom size="0.00651342 0.00789564 0.0120513" pos="4.62901e-07 -0.000280229 -0.0152424" quat="0.688856 0.159915 -0.159927 0.688715" type="box" contype="0" conaffinity="0" group="1" rgba="0 0 0 1" density="0" material="left_sensor_pad"/>
+                    <geom size="0.00651342 0.00789564 0.0120513" pos="4.62901e-07 -0.000280229 -0.0152424" quat="0.688856 0.159915 -0.159927 0.688715" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+          <body name="left_l_pinky_proximal" pos="-0.0355382 0.000433168 -0.0564763" quat="0.991884 0.00528714 0.108745 0.0656783">
+            <inertial pos="0.000882017 0.0016363 -0.00715363" quat="0.977396 0.0868712 0.158158 0.110164" mass="0.0116" diaginertia="9.42399e-07 8.91189e-07 7.27819e-07"/>
+            <joint name="left_l_pinky_mcp_flex" range="-1.047 1.57" actuatorfrcrange="-2 2" armature="0.0005" axis="-1 0 0"/>
+            <geom size="0.00936262 0.00983724 0.0148689" pos="-2.9453e-05 0.000795316 -0.00746566" quat="0.995477 0.0542535 0.0129476 0.07691" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+            <geom size="0.00936262 0.00983724 0.0148689" pos="-2.9453e-05 0.000795316 -0.00746566" quat="0.995477 0.0542535 0.0129476 0.07691" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+            <body name="left_l_pinky_proximal_abd" pos="0 0.0012 -0.0145">
+              <inertial pos="1.15975e-06 4.56539e-07 -0.0167852" quat="0.775302 2.7452e-05 -5.18001e-06 0.631591" mass="0.0304" diaginertia="5.37984e-06 5.37905e-06 8.17725e-07"/>
+              <joint name="left_l_pinky_mcp_abd" range="-0.698 0.698" actuatorfrcrange="-0.2 0.2" armature="0.0002" axis="0 1 0"/>
+              <geom size="0.00774034 0.00774034 0.0237433" pos="-6.0013e-07 -3.02203e-07 -0.0168" quat="0.756621 2.06475e-05 2.08645e-06 0.653853" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+              <geom size="0.00774034 0.00774034 0.0237433" pos="-6.0013e-07 -3.02203e-07 -0.0168" quat="0.756621 2.06475e-05 2.08645e-06 0.653853" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+              <body name="left_l_pinky_middle" pos="0 0 -0.0336">
+                <inertial pos="-2.8724e-08 0.000264301 -0.0178856" quat="0.707256 -0.0112957 0.0112711 0.706777" mass="0.0188" diaginertia="2.05981e-06 1.98682e-06 5.85023e-07"/>
+                <joint name="left_l_pinky_pip" range="-1.047 2.094" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                <geom size="0.00758999 0.00800228 0.020748" pos="3.08302e-07 8.40946e-05 -0.0137512" quat="0.707224 -0.00498385 0.00497137 0.706955" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                <geom size="0.00758999 0.00800228 0.020748" pos="3.08302e-07 8.40946e-05 -0.0137512" quat="0.707224 -0.00498385 0.00497137 0.706955" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                <body name="left_l_pinky_distal" pos="0 0 -0.0275">
+                  <inertial pos="4.36335e-05 0.00292929 -0.00711646" quat="-0.108903 0.698631 0.697664 0.115409" mass="0.0049" diaginertia="4.6276e-07 3.64189e-07 1.7592e-07"/>
+                  <joint name="left_l_pinky_dip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" armature="0.0002" axis="-1 0 0"/>
+                  <geom size="0.00698905 0.00806394 0.0170312" pos="9.14727e-05 0.00309028 -0.00948423" quat="0.699134 0.107747 -0.114062 0.697562" type="box" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" density="0" material="left_metal_silver"/>
+                  <geom size="0.00698905 0.00806394 0.0170312" pos="9.14727e-05 0.00309028 -0.00948423" quat="0.699134 0.107747 -0.114062 0.697562" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  <site name="l_pinky_tip" size="0.002" pos="-3.35366e-05 0.000495058 -0.02459" group="3" rgba="1 0 0 1"/>
+                  <body name="left_l_pinky_tip_sensor_frame">
+                    <inertial pos="1.03985e-06 -0.000776458 -0.0149938" quat="0.157309 -0.689331 0.689446 0.157294" mass="0.0029" diaginertia="1.17274e-07 9.67783e-08 6.3096e-08"/>
+                    <geom size="0.00651342 0.00789564 0.0120513" pos="4.62978e-07 0.000111924 -0.0152446" quat="0.686742 0.168761 -0.168772 0.686601" type="box" contype="0" conaffinity="0" group="1" rgba="0 0 0 1" density="0" material="left_sensor_pad"/>
+                    <geom size="0.00651342 0.00789564 0.0120513" pos="4.62978e-07 0.000111924 -0.0152446" quat="0.686742 0.168761 -0.168772 0.686601" type="box" conaffinity="0" group="2" rgba="0.8 0.6 1 0.3"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude body1="left_l_wrist" body2="left_l_thumb_proximal"/>
+    <exclude body1="left_l_wrist" body2="left_l_thumb_proximal_abd"/>
+    <exclude body1="left_l_wrist" body2="left_l_index_finger_proximal"/>
+    <exclude body1="left_l_wrist" body2="left_l_index_finger_proximal_abd"/>
+    <exclude body1="left_l_wrist" body2="left_l_middle_finger_proximal"/>
+    <exclude body1="left_l_wrist" body2="left_l_middle_finger_proximal_abd"/>
+    <exclude body1="left_l_wrist" body2="left_l_ring_finger_proximal"/>
+    <exclude body1="left_l_wrist" body2="left_l_ring_finger_proximal_abd"/>
+    <exclude body1="left_l_wrist" body2="left_l_pinky_proximal"/>
+    <exclude body1="left_l_wrist" body2="left_l_pinky_proximal_abd"/>
+    <exclude body1="left_l_index_finger_distal" body2="left_l_index_finger_tip_sensor_frame"/>
+    <exclude body1="left_l_middle_finger_distal" body2="left_l_middle_finger_tip_sensor_frame"/>
+    <exclude body1="left_l_pinky_distal" body2="left_l_pinky_tip_sensor_frame"/>
+    <exclude body1="left_l_ring_finger_distal" body2="left_l_ring_finger_tip_sensor_frame"/>
+    <exclude body1="left_l_thumb_distal" body2="left_l_thumb_tip_sensor_frame"/>
+  </contact>
+
+  <actuator>
+    <general name="left_pos_x" joint="left_pos_x" biastype="affine" gainprm="5000" biasprm="0 -5000 -117.286"/>
+    <general name="left_pos_y" joint="left_pos_y" biastype="affine" gainprm="5000" biasprm="0 -5000 -117.286"/>
+    <general name="left_pos_z" joint="left_pos_z" biastype="affine" gainprm="5000" biasprm="0 -5000 -117.286"/>
+    <general name="left_rot_x" joint="left_rot_x" biastype="affine" gainprm="20" biasprm="0 -20 -0.776431"/>
+    <general name="left_rot_y" joint="left_rot_y" biastype="affine" gainprm="20" biasprm="0 -20 -0.811001"/>
+    <general name="left_rot_z" joint="left_rot_z" biastype="affine" gainprm="20" biasprm="0 -20 -0.256901"/>
+    <general name="left_l_THJ0" joint="left_l_thumb_cmc_flex" ctrlrange="-1.187 1.291" forcerange="-0.6 0.6" input="pos" biastype="affine" gainprm="0.408447" biasprm="0 -0.408447 -0.020882"/>
+    <general name="left_l_THJ1" joint="left_l_thumb_cmc_abd" ctrlrange="-1.484 0.698" forcerange="-0.6 0.6" input="pos" biastype="affine" gainprm="0.68586" biasprm="0 -0.68586 -0.0306109"/>
+    <general name="left_l_THJ2" joint="left_l_thumb_mcp" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.239111" biasprm="0 -0.239111 -0.0101815"/>
+    <general name="left_l_THJ3" joint="left_l_thumb_ip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.207361" biasprm="0 -0.207361 -0.00909699"/>
+    <general name="left_l_FFJ0" joint="left_l_index_finger_mcp_flex" ctrlrange="-1.047 1.57" forcerange="-2 2" input="pos" biastype="affine" gainprm="0.373522" biasprm="0 -0.373522 -0.0188227"/>
+    <general name="left_l_FFJ1" joint="left_l_index_finger_mcp_abd" ctrlrange="-0.698 0.698" forcerange="-0.2 0.2" input="pos" biastype="affine" gainprm="0.455924" biasprm="0 -0.455924 -0.0197982"/>
+    <general name="left_l_FFJ2" joint="left_l_index_finger_pip" ctrlrange="-1.047 2.094" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.243684" biasprm="0 -0.243684 -0.010477"/>
+    <general name="left_l_FFJ3" joint="left_l_index_finger_dip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.18027" biasprm="0 -0.18027 -0.00824021"/>
+    <general name="left_l_MFJ0" joint="left_l_middle_finger_mcp_flex" ctrlrange="-1.047 1.57" forcerange="-2 2" input="pos" biastype="affine" gainprm="0.368709" biasprm="0 -0.368709 -0.0184862"/>
+    <general name="left_l_MFJ1" joint="left_l_middle_finger_mcp_abd" ctrlrange="-0.698 0.698" forcerange="-0.2 0.2" input="pos" biastype="affine" gainprm="0.416425" biasprm="0 -0.416425 -0.0180329"/>
+    <general name="left_l_MFJ2" joint="left_l_middle_finger_pip" ctrlrange="-1.047 2.094" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.222186" biasprm="0 -0.222186 -0.0095922"/>
+    <general name="left_l_MFJ3" joint="left_l_middle_finger_dip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.194276" biasprm="0 -0.194276 -0.00915299"/>
+    <general name="left_l_RFJ0" joint="left_l_ring_finger_mcp_flex" ctrlrange="-1.047 1.57" forcerange="-2 2" input="pos" biastype="affine" gainprm="0.357182" biasprm="0 -0.357182 -0.0183766"/>
+    <general name="left_l_RFJ1" joint="left_l_ring_finger_mcp_abd" ctrlrange="-0.698 0.698" forcerange="-0.2 0.2" input="pos" biastype="affine" gainprm="0.429773" biasprm="0 -0.429773 -0.018677"/>
+    <general name="left_l_RFJ2" joint="left_l_ring_finger_pip" ctrlrange="-1.047 2.094" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.249302" biasprm="0 -0.249302 -0.0105951"/>
+    <general name="left_l_RFJ3" joint="left_l_ring_finger_dip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.228503" biasprm="0 -0.228503 -0.0099176"/>
+    <general name="left_l_LFJ0" joint="left_l_pinky_mcp_flex" ctrlrange="-1.047 1.57" forcerange="-2 2" input="pos" biastype="affine" gainprm="0.365533" biasprm="0 -0.365533 -0.018617"/>
+    <general name="left_l_LFJ1" joint="left_l_pinky_mcp_abd" ctrlrange="-0.698 0.698" forcerange="-0.2 0.2" input="pos" biastype="affine" gainprm="0.413931" biasprm="0 -0.413931 -0.0187322"/>
+    <general name="left_l_LFJ2" joint="left_l_pinky_pip" ctrlrange="-1.047 2.094" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.227294" biasprm="0 -0.227294 -0.00951005"/>
+    <general name="left_l_LFJ3" joint="left_l_pinky_dip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" input="pos" biastype="affine" gainprm="0.196472" biasprm="0 -0.196472 -0.0090173"/>
+  </actuator>
+
+  <sensor>
+    <accelerometer site="left_l_wrist_imu_frame" name="left_l_wrist_imu_acc"/>
+    <gyro site="left_l_wrist_imu_frame" name="left_l_wrist_imu_gyro"/>
+  </sensor>
+</mujoco>

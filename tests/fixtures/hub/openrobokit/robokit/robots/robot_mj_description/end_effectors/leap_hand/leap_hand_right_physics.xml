@@ -1,0 +1,219 @@
+<mujoco model="leap_hand_right_physics">
+  <compiler angle="radian"/>
+
+  <option timestep="0.01" integrator="implicitfast" iterations="20"/>
+
+  <default>
+    <default class="right_main"/>
+  </default>
+
+  <worldbody>
+    <body name="right_mount">
+      <joint name="right_pos_x" type="slide" axis="1 0 0"/>
+      <joint name="right_pos_y" type="slide" axis="0 1 0"/>
+      <joint name="right_pos_z" type="slide"/>
+      <joint name="right_rot_x" axis="1 0 0"/>
+      <joint name="right_rot_y" axis="0 1 0"/>
+      <joint name="right_rot_z"/>
+      <body name="right_base">
+        <site name="right_palm" group="4"/>
+        <body name="right_palm_lower" pos="0 0.038 0.098" quat="0.707109 0 -0.707105 0">
+          <inertial pos="0 0 0" quat="0.497095 0.495941 -0.509424 0.49742" mass="0.237" diaginertia="0.000529322 0.000354076 0.000260868"/>
+          <geom name="right_palm_lower_0" size="0.011 0.013 0.017" pos="-0.009 0.008 -0.011" type="box" conaffinity="0"/>
+          <geom name="right_palm_lower_1" size="0.011 0.013 0.017" pos="-0.009 -0.037 -0.011" type="box" conaffinity="0"/>
+          <geom name="right_palm_lower_2" size="0.011 0.013 0.017" pos="-0.009 -0.082 -0.011" type="box" conaffinity="0"/>
+          <geom name="right_palm_lower_3" size="0.029 0.01 0.023" pos="-0.066 -0.078 -0.0115" quat="0.989016 0 0 -0.147806" type="box" conaffinity="0"/>
+          <geom name="right_palm_lower_4" size="0.01 0.06 0.015" pos="-0.03 -0.035 -0.003" type="box" conaffinity="0"/>
+          <geom name="right_palm_lower_5" size="0.005 0.06 0.01" pos="-0.032 -0.035 -0.024" quat="0.923956 0 0.382499 0" type="box" conaffinity="0"/>
+          <geom name="right_palm_lower_6" size="0.012 0.058 0.023" pos="-0.048 -0.033 -0.0115" type="box" conaffinity="0"/>
+          <geom name="right_palm_lower_7" size="0.022 0.026 0.023" pos="-0.078 -0.053 -0.0115" type="box" conaffinity="0"/>
+          <geom name="right_palm_lower_8" size="0.002 0.018 0.017" pos="-0.098 -0.009 -0.006" type="box" conaffinity="0"/>
+          <geom name="right_palm_lower_9" size="0.022 0.028 0.002" pos="-0.078 -0.003 0.01" type="box" conaffinity="0"/>
+          <body name="right_mcp_joint" pos="-0.007 0.023 -0.0187" quat="0.500003 0.5 0.5 -0.499997">
+            <inertial pos="0 0 0" quat="0.388585 0.626468 -0.324549 0.592628" mass="0.044" diaginertia="1.47756e-05 1.31982e-05 6.0802e-06"/>
+            <joint name="right_1" range="-0.314 2.23" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+            <geom name="right_mcp_joint_0_index_10" size="0.01 0.003 0.017" pos="0 0.018 0.0147" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_1_index_11" size="0.014 0.02 0.01" pos="-0.027 0.042 0.015" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_2_index_12" size="0.017 0.003 0.01" pos="-0.0262 0.02 0.0146" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_3_index_13" size="0.01 0.012 0.004" pos="-0.0295 0.035 0.029" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_4_index_14" size="0.007 0.01 0.002" pos="0 0.005 0.03" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_5_index_15" size="0.007 0.01 0.002" pos="0 0.005 -0.001" type="box" conaffinity="0"/>
+            <body name="right_pip" pos="-0.0122 0.0381 0.0145" quat="0.500003 -0.5 -0.499997 0.5">
+              <inertial pos="0 0 0" quat="0.709913 0.704273 -0.000363157 0.00475427" mass="0.032" diaginertia="4.7981e-06 4.23406e-06 2.86184e-06"/>
+              <joint name="right_0" range="-1.047 1.047" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+              <geom name="right_pip_0_index_16" size="0.017 0.013 0.011" pos="0.0075 -0.0002 -0.011" type="box" conaffinity="0"/>
+              <body name="right_dip" pos="0.015 0.0143 -0.013" quat="0.500003 0.5 -0.5 0.499997">
+                <inertial pos="0 0 0" quat="-0.252689 0.659216 0.238844 0.666735" mass="0.037" diaginertia="6.68256e-06 6.24841e-06 5.02002e-06"/>
+                <joint name="right_2" range="-0.506 1.885" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+                <geom name="right_dip_0_index_17" size="0.008 0.003 0.013" pos="0 -0.02 0.015" type="box" conaffinity="0"/>
+                <geom name="right_dip_1_index_18" size="0.01 0.002 0.017" pos="0 -0.016 0.015" type="box" conaffinity="0"/>
+                <geom name="right_dip_2_index_19" size="0.007 0.01 0.002" pos="0 -0.0045 0.03" type="box" conaffinity="0"/>
+                <geom name="right_dip_3_index_20" size="0.007 0.01 0.002" pos="0 -0.0045 0" type="box" conaffinity="0"/>
+                <geom name="right_dip_4_index_21" size="0.017 0.011 0.013" pos="0.0075 -0.035 0.015" type="box" conaffinity="0"/>
+                <body name="right_fingertip" pos="0 -0.0361 0.0002">
+                  <inertial pos="0 0 0" quat="0.706755 0.706755 0.0223155 0.0223155" mass="0.016" diaginertia="3.37527e-06 2.863e-06 1.54873e-06"/>
+                  <joint name="right_3" range="-0.366 2.042" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+                  <geom name="right_fingertip_0_index_22" size="0.01 0.003 0.015" pos="0 -0.017 0.015" type="box" conaffinity="0"/>
+                  <geom name="right_fingertip_1_index_23" size="0.007 0.011 0.002" pos="0 -0.006 0.03" type="box" conaffinity="0"/>
+                  <geom name="right_fingertip_2_index_24" size="0.007 0.011 0.002" pos="0 -0.006 -0.001" type="box" conaffinity="0"/>
+                  <geom name="right_if_tip_index_25" size="0.01 0.012 0.016" pos="-0.0013 -0.0336 0.0145" quat="0.703574 0.709574 -0.0291989 -0.0251991" type="box" conaffinity="0"/>
+                  <site name="if_tip" pos="0 -0.05 0.015"/>
+                  <site name="right_index_tip" pos="0 -0.05 0.015" group="4"/>
+                  <body name="right_index_tip_head" pos="0 -0.048 0.015"/>
+                </body>
+              </body>
+            </body>
+          </body>
+          <body name="right_mcp_joint_2" pos="-0.0071 -0.0224 -0.0187" quat="0.500003 0.5 0.5 -0.499997">
+            <inertial pos="0 0 0" quat="0.388585 0.626468 -0.324549 0.592628" mass="0.044" diaginertia="1.47756e-05 1.31982e-05 6.0802e-06"/>
+            <joint name="right_5" range="-0.314 2.23" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+            <geom name="right_mcp_joint_2_0_middle_26" size="0.01 0.003 0.017" pos="0 0.018 0.0147" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_2_1_middle_27" size="0.014 0.02 0.01" pos="-0.027 0.042 0.015" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_2_2_middle_28" size="0.017 0.003 0.01" pos="-0.0262 0.02 0.0146" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_2_3_middle_29" size="0.01 0.012 0.004" pos="-0.0295 0.035 0.029" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_2_4_middle_30" size="0.007 0.01 0.002" pos="0 0.005 0.03" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_2_5_middle_31" size="0.007 0.01 0.002" pos="0 0.005 -0.001" type="box" conaffinity="0"/>
+            <body name="right_pip_2" pos="-0.0122 0.0381 0.0145" quat="0.500003 -0.5 -0.499997 0.5">
+              <inertial pos="0 0 0" quat="0.709913 0.704273 -0.000363157 0.00475427" mass="0.032" diaginertia="4.7981e-06 4.23406e-06 2.86184e-06"/>
+              <joint name="right_4" range="-1.047 1.047" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+              <geom name="right_pip_2_0_middle_32" size="0.017 0.013 0.011" pos="0.0075 -0.0002 -0.011" type="box" conaffinity="0"/>
+              <body name="right_dip_2" pos="0.015 0.0143 -0.013" quat="0.500003 0.5 -0.5 0.499997">
+                <inertial pos="0 0 0" quat="-0.252689 0.659216 0.238844 0.666735" mass="0.037" diaginertia="6.68256e-06 6.24841e-06 5.02002e-06"/>
+                <joint name="right_6" range="-0.506 1.885" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+                <geom name="right_dip_2_0_middle_33" size="0.008 0.003 0.013" pos="0 -0.02 0.015" type="box" conaffinity="0"/>
+                <geom name="right_dip_2_1_middle_34" size="0.01 0.002 0.017" pos="0 -0.016 0.015" type="box" conaffinity="0"/>
+                <geom name="right_dip_2_2_middle_35" size="0.007 0.01 0.002" pos="0 -0.0045 0.03" type="box" conaffinity="0"/>
+                <geom name="right_dip_2_3_middle_36" size="0.007 0.01 0.002" pos="0 -0.0045 0" type="box" conaffinity="0"/>
+                <geom name="right_dip_2_4_middle_37" size="0.017 0.011 0.013" pos="0.0075 -0.035 0.015" type="box" conaffinity="0"/>
+                <body name="right_fingertip_2" pos="0 -0.0361 0.0002">
+                  <inertial pos="0 0 0" quat="0.706755 0.706755 0.0223155 0.0223155" mass="0.016" diaginertia="3.37527e-06 2.863e-06 1.54873e-06"/>
+                  <joint name="right_7" range="-0.366 2.042" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+                  <geom name="right_fingertip_2_0_middle_38" size="0.01 0.003 0.015" pos="0 -0.017 0.015" type="box" conaffinity="0"/>
+                  <geom name="right_fingertip_2_1_middle_39" size="0.007 0.011 0.002" pos="0 -0.006 0.03" type="box" conaffinity="0"/>
+                  <geom name="right_fingertip_2_2_middle_40" size="0.007 0.011 0.002" pos="0 -0.006 -0.001" type="box" conaffinity="0"/>
+                  <geom name="right_mf_tip_middle_41" size="0.01 0.012 0.016" pos="-0.0013 -0.0336 0.0145" quat="0.703574 0.709574 -0.0291989 -0.0251991" type="box" conaffinity="0"/>
+                  <site name="mf_tip" pos="0 -0.05 0.015"/>
+                  <site name="right_middle_tip" pos="0 -0.05 0.015" group="4"/>
+                  <body name="right_middle_tip_head" pos="0 -0.048 0.015"/>
+                </body>
+              </body>
+            </body>
+          </body>
+          <body name="right_mcp_joint_3" pos="-0.00709 -0.0678 -0.0187" quat="0.500003 0.5 0.5 -0.499997">
+            <inertial pos="0 0 0" quat="0.388585 0.626468 -0.324549 0.592628" mass="0.044" diaginertia="1.47756e-05 1.31982e-05 6.0802e-06"/>
+            <joint name="right_9" range="-0.314 2.23" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+            <geom name="right_mcp_joint_3_0_ring_42" size="0.01 0.003 0.017" pos="0 0.018 0.0147" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_3_1_ring_43" size="0.014 0.02 0.01" pos="-0.027 0.042 0.015" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_3_2_ring_44" size="0.017 0.003 0.01" pos="-0.0262 0.02 0.0146" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_3_3_ring_45" size="0.01 0.012 0.004" pos="-0.0295 0.035 0.029" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_3_4_ring_46" size="0.007 0.01 0.002" pos="0 0.005 0.03" type="box" conaffinity="0"/>
+            <geom name="right_mcp_joint_3_5_ring_47" size="0.007 0.01 0.002" pos="0 0.005 -0.001" type="box" conaffinity="0"/>
+            <body name="right_pip_3" pos="-0.0122 0.0381 0.0145" quat="0.500003 -0.5 -0.499997 0.5">
+              <inertial pos="0 0 0" quat="0.709913 0.704273 -0.000363157 0.00475427" mass="0.032" diaginertia="4.7981e-06 4.23406e-06 2.86184e-06"/>
+              <joint name="right_8" range="-1.047 1.047" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+              <geom name="right_pip_3_0_ring_48" size="0.017 0.013 0.011" pos="0.0075 -0.0002 -0.011" type="box" conaffinity="0"/>
+              <body name="right_dip_3" pos="0.015 0.0143 -0.013" quat="0.500003 0.5 -0.5 0.499997">
+                <inertial pos="0 0 0" quat="-0.252689 0.659216 0.238844 0.666735" mass="0.037" diaginertia="6.68256e-06 6.24841e-06 5.02002e-06"/>
+                <joint name="right_10" range="-0.506 1.885" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+                <geom name="right_dip_3_0_ring_49" size="0.008 0.003 0.013" pos="0 -0.02 0.015" type="box" conaffinity="0"/>
+                <geom name="right_dip_3_1_ring_50" size="0.01 0.002 0.017" pos="0 -0.016 0.015" type="box" conaffinity="0"/>
+                <geom name="right_dip_3_2_ring_51" size="0.007 0.01 0.002" pos="0 -0.0045 0.03" type="box" conaffinity="0"/>
+                <geom name="right_dip_3_3_ring_52" size="0.007 0.01 0.002" pos="0 -0.0045 0" type="box" conaffinity="0"/>
+                <geom name="right_dip_3_4_ring_53" size="0.017 0.011 0.013" pos="0.0075 -0.035 0.015" type="box" conaffinity="0"/>
+                <body name="right_fingertip_3" pos="0 -0.03609 0.0002">
+                  <inertial pos="0 0 0" quat="0.706755 0.706755 0.0223155 0.0223155" mass="0.016" diaginertia="3.37527e-06 2.863e-06 1.54873e-06"/>
+                  <joint name="right_11" range="-0.366 2.042" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+                  <geom name="right_fingertip_3_0_ring_54" size="0.01 0.003 0.015" pos="0 -0.017 0.015" type="box" conaffinity="0"/>
+                  <geom name="right_fingertip_3_1_ring_55" size="0.007 0.011 0.002" pos="0 -0.006 0.03" type="box" conaffinity="0"/>
+                  <geom name="right_fingertip_3_2_ring_56" size="0.007 0.011 0.002" pos="0 -0.006 -0.001" type="box" conaffinity="0"/>
+                  <geom name="right_rf_tip_ring_57" size="0.01 0.012 0.016" pos="-0.0013 -0.0336 0.0145" quat="0.703574 0.709574 -0.0291989 -0.0251991" type="box" conaffinity="0"/>
+                  <site name="rf_tip" pos="0 -0.05 0.015"/>
+                  <site name="right_ring_tip" pos="0 -0.05 0.015" group="4"/>
+                  <body name="right_ring_tip_head" pos="0 -0.048 0.015"/>
+                </body>
+              </body>
+            </body>
+          </body>
+          <body name="right_thumb_temp_base" pos="-0.0693 -0.0012 -0.0216" quat="0.707109 0 0.707105 0">
+            <inertial pos="0 0 0" quat="0.709913 0.704273 -0.000363157 0.00475427" mass="0.032" diaginertia="4.7981e-06 4.23406e-06 2.86184e-06"/>
+            <joint name="right_12" range="-0.349 2.094" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+            <geom name="right_thumb_temp_base_0_thumb_58" size="0.017 0.013 0.011" pos="0.0075 -0.0002 -0.011" type="box" conaffinity="0"/>
+            <body name="right_thumb_pip" pos="0 0.0143 -0.013" quat="0.500003 0.5 -0.5 0.499997">
+              <inertial pos="0 0 0" mass="0.003" diaginertia="5.93e-07 5.49e-07 2.24e-07"/>
+              <joint name="right_13" range="-0.47 2.443" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+              <geom name="right_thumb_pip_0_thumb_59" size="0.009 0.0165 0.002" pos="0 0 -0.0015" type="box" conaffinity="0"/>
+              <geom name="right_thumb_pip_1_thumb_60" size="0.007 0.002 0.01" pos="0 -0.015 -0.013" type="box" conaffinity="0"/>
+              <geom name="right_thumb_pip_2_thumb_61" size="0.007 0.002 0.01" pos="0 0.015 -0.013" type="box" conaffinity="0"/>
+              <body name="right_thumb_dip" pos="0 0.0145 -0.017" quat="0.707109 -0.707105 0 0">
+                <inertial pos="0 0 0" quat="0.708624 0.704906 0.00637342 0.0303153" mass="0.038" diaginertia="8.48742e-06 7.67823e-06 3.82835e-06"/>
+                <joint name="right_14" range="-1.2 1.9" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+                <geom name="right_thumb_dip_0_thumb_62" size="0.01 0.02 0.012" pos="0 0.0105 -0.014" type="box" conaffinity="0"/>
+                <geom name="right_thumb_dip_1_thumb_63" size="0.01 0.002 0.016" pos="0 0.031 -0.015" type="box" conaffinity="0"/>
+                <geom name="right_thumb_dip_2_thumb_64" size="0.007 0.01 0.002" pos="0 0.042 0.001" type="box" conaffinity="0"/>
+                <geom name="right_thumb_dip_3_thumb_65" size="0.007 0.01 0.002" pos="0 0.042 -0.029" type="box" conaffinity="0"/>
+                <geom name="right_thumb_dip_4_thumb_66" size="0.005 0.012 0.009" pos="-0.0135 0.0175 -0.011656" type="box" conaffinity="0"/>
+                <body name="right_thumb_fingertip" pos="0 0.0466 0.0002" quat="1.32679e-06 0 0 1">
+                  <inertial pos="0 0 0" quat="0.704307 0.709299 0.00684799 -0.0282727" mass="0.049" diaginertia="2.03882e-05 1.98443e-05 4.32049e-06"/>
+                  <joint name="right_15" range="-1.34 1.88" actuatorfrcrange="-0.2196 0.2196" armature="0.00149376" damping="0.2" frictionloss="0.02" axis="0 0 -1" actuatorfrclimited="true"/>
+                  <geom name="right_thumb_fingertip_0_thumb_67" size="0.01 0.018 0.012" pos="0 -0.0085 -0.015" type="box" conaffinity="0"/>
+                  <geom name="right_thumb_fingertip_1_thumb_68" size="0.01 0.002 0.015" pos="0 -0.029 -0.014" type="box" conaffinity="0"/>
+                  <geom name="right_thumb_fingertip_2_thumb_69" size="0.004 0.012 0.009" pos="0.015 -0.0175 -0.0115" type="box" conaffinity="0"/>
+                  <geom name="right_th_tip_thumb_70" size="0.01 0.012 0.016" pos="-0.0013 -0.0456 -0.0145" quat="0.708087 0.705087 -0.0294995 -0.0243995" type="box" conaffinity="0"/>
+                  <site name="th_tip" pos="0 -0.06 -0.015"/>
+                  <site name="right_thumb_tip" pos="0 -0.06 -0.015" group="4"/>
+                  <body name="right_thumb_tip_head" pos="0 -0.06 -0.015"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude body1="right_palm_lower" body2="right_mcp_joint"/>
+    <exclude body1="right_palm_lower" body2="right_pip"/>
+    <exclude body1="right_palm_lower" body2="right_dip"/>
+    <exclude body1="right_palm_lower" body2="right_mcp_joint_2"/>
+    <exclude body1="right_palm_lower" body2="right_pip_2"/>
+    <exclude body1="right_palm_lower" body2="right_dip_2"/>
+    <exclude body1="right_palm_lower" body2="right_mcp_joint_3"/>
+    <exclude body1="right_palm_lower" body2="right_pip_3"/>
+    <exclude body1="right_palm_lower" body2="right_dip_3"/>
+    <exclude body1="right_palm_lower" body2="right_thumb_temp_base"/>
+    <exclude body1="right_palm_lower" body2="right_thumb_pip"/>
+    <exclude body1="right_palm_lower" body2="right_thumb_dip"/>
+    <exclude body1="right_mcp_joint" body2="right_mcp_joint_2"/>
+    <exclude body1="right_mcp_joint" body2="right_mcp_joint_3"/>
+    <exclude body1="right_mcp_joint" body2="right_thumb_temp_base"/>
+    <exclude body1="right_mcp_joint_2" body2="right_mcp_joint_3"/>
+    <exclude body1="right_mcp_joint_2" body2="right_thumb_temp_base"/>
+    <exclude body1="right_mcp_joint_3" body2="right_thumb_temp_base"/>
+  </contact>
+
+  <actuator>
+    <general name="right_pos_x" joint="right_pos_x" biastype="affine" gainprm="5000" biasprm="0 -5000 -122.147"/>
+    <general name="right_pos_y" joint="right_pos_y" biastype="affine" gainprm="5000" biasprm="0 -5000 -122.147"/>
+    <general name="right_pos_z" joint="right_pos_z" biastype="affine" gainprm="5000" biasprm="0 -5000 -122.147"/>
+    <general name="right_rot_x" joint="right_rot_x" biastype="affine" gainprm="20" biasprm="0 -20 -0.951917"/>
+    <general name="right_rot_y" joint="right_rot_y" biastype="affine" gainprm="20" biasprm="0 -20 -0.865332"/>
+    <general name="right_rot_z" joint="right_rot_z" biastype="affine" gainprm="20" biasprm="0 -20 -0.437663"/>
+    <general name="right_1" joint="right_1" ctrlrange="-0.314 2.23" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_0" joint="right_0" ctrlrange="-1.047 1.047" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_2" joint="right_2" ctrlrange="-0.506 1.885" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_3" joint="right_3" ctrlrange="-0.366 2.042" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_5" joint="right_5" ctrlrange="-0.314 2.23" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_4" joint="right_4" ctrlrange="-1.047 1.047" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_6" joint="right_6" ctrlrange="-0.506 1.885" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_7" joint="right_7" ctrlrange="-0.366 2.042" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_9" joint="right_9" ctrlrange="-0.314 2.23" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_8" joint="right_8" ctrlrange="-1.047 1.047" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_10" joint="right_10" ctrlrange="-0.506 1.885" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_11" joint="right_11" ctrlrange="-0.366 2.042" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_12" joint="right_12" ctrlrange="-0.349 2.094" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_13" joint="right_13" ctrlrange="-0.47 2.443" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_14" joint="right_14" ctrlrange="-1.2 1.9" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+    <general name="right_15" joint="right_15" ctrlrange="-1.34 1.88" input="pos" biastype="affine" gainprm="3" biasprm="0 -3"/>
+  </actuator>
+</mujoco>

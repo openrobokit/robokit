@@ -1,10 +1,10 @@
 """Sharpa Wave Hand assets."""
 
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Tuple
 
 from robokit.assets import fetch
-from robokit.utils.ee_coord_utils import HandCoordinateSpec
+from robokit.assets.robots.end_effectors import hand_axes
 
 
 _DIR = fetch(
@@ -42,8 +42,8 @@ CAPSULE_SELF_COLLISION_IGNORE_PATH_RIGHT: Path = _DIR / "robots/self_collision/s
 CAPSULE_SELF_COLLISION_IGNORE_PATH_LEFT: Path = _DIR / "robots/self_collision/sharpa_hand_left/ignore.capsule.yml"
 MOUNT_LINK_NAME_RIGHT: str = "right_hand_C_MC"
 MOUNT_LINK_NAME_LEFT: str = "left_hand_C_MC"
-EE_COORD_SPEC_RIGHT = HandCoordinateSpec(palm_forward_axis="x", four_fingers_up_axis="z")
-EE_COORD_SPEC_LEFT = HandCoordinateSpec(palm_forward_axis="x", four_fingers_up_axis="z")
+EE_COORD_SPEC_RIGHT = hand_axes.SHARPA_HAND_RIGHT
+EE_COORD_SPEC_LEFT = hand_axes.SHARPA_HAND_LEFT
 MOUNT_COORD_SPEC_RIGHT = EE_COORD_SPEC_RIGHT.mount_spec
 MOUNT_COORD_SPEC_LEFT = EE_COORD_SPEC_LEFT.mount_spec
 REST_Q_RIGHT: Dict[str, float] = dict.fromkeys(
@@ -74,3 +74,21 @@ REST_Q_RIGHT: Dict[str, float] = dict.fromkeys(
     0.0,
 )
 REST_Q_LEFT: Dict[str, float] = {name.replace("right_", "left_", 1): value for name, value in REST_Q_RIGHT.items()}
+
+# --- the dex tasks' hand: its MJCF, root body, palm axes there, and per finger its tip and knuckle joints ---
+DEX_MJCF_RIGHT: Path = MJCF_PATH_RIGHT
+PHYSICS_MJCF_RIGHT: Path = _DIR / "robots/robot_mj_description/end_effectors/sharpa_hand/right_hand_physics.xml"
+PHYSICS_MJCF_LEFT: Path = _DIR / "robots/robot_mj_description/end_effectors/sharpa_hand/left_hand_physics.xml"
+SPIDER_MJCF_RIGHT: Path = _DIR / "robots/robot_mj_description/end_effectors/sharpa_hand/spider/right_hand.xml"
+SPIDER_PHYSICS_MJCF_RIGHT: Path = SPIDER_MJCF_RIGHT.with_name("right_hand_physics.xml")
+DEX_ROOT_RIGHT = "right_hand_C_MC"
+DEX_PALM_RIGHT = EE_COORD_SPEC_RIGHT
+DEX_TIPS_RIGHT: Dict[str, Tuple[str, Tuple[float, float, float]]] = {
+    f: (f"right_{f}_DP", (0.0276 if f == "thumb" else 0.026, 0.0, 0.0))
+    for f in ("thumb", "index", "middle", "ring", "pinky")
+}
+"""Each finger's tip: its distal body and the pad's centre in that body's frame, m."""
+DEX_FLEX_RIGHT = {f: f"right_{f}_CMC_FE" if f == "thumb" else f"right_{f}_MCP_FE" for f in DEX_TIPS_RIGHT}
+"""Each finger's knuckle flexion joint (the thumb's: its base flexion)."""
+DEX_ABD_RIGHT = {f: f"right_{f}_CMC_AA" if f == "thumb" else f"right_{f}_MCP_AA" for f in DEX_TIPS_RIGHT}
+"""Each finger's knuckle abduction joint, where it has one."""

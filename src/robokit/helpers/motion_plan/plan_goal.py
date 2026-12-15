@@ -4,7 +4,7 @@ from typing import Optional
 import numpy as np
 import warp as wp
 
-from robokit.terms.task import Context
+from robokit.opt.optimizer import Context
 
 
 @dataclass
@@ -16,14 +16,14 @@ class PlanGoal:
     target_q: Optional[wp.array]  # (batch, dofs) joint goals, or None
     target_q_per_candidate: wp.array  # (batch * candidates, dofs): each candidate's joint goal
     scene_indices: wp.array  # (batch,)
-    q_history: Optional[wp.array] = None  # (batch, 3, dofs): the last executed configurations, online only
+    q_history: Optional[wp.array] = None  # (batch, 3, dofs): the last executed configurations, from a `PlanState`
     history_count: int = 0
     active_joint_mask: Optional[np.ndarray] = None  # (dofs,): zero pins a joint; None moves all
-    start_T_world_base: Optional[wp.array] = None  # (batch,) a floating base's start poses
+    start_T_world_base: Optional[wp.array] = None  # (batch,) a floating base's start poses, or a fixed base's mount
 
 
 class MotionPlanContext(Context):
-    """Values a trajectory stage gives its task templates; arrays are buffers refilled for each query."""
+    """Values a trajectory stage gives its term templates; arrays are buffers refilled for each query."""
 
     TARGET_LINKS = 0
     """Indices of the planned links."""
@@ -38,7 +38,7 @@ class MotionPlanContext(Context):
     QUERY_STEP = 5
     """Each query's step `(batch,)`: the planner's, scaled between stages; gradient stages only."""
     HISTORY = 6
-    """Executed-state prefix `(q_history, history_valid)` of online plans; gradient stages only."""
+    """Executed-state prefix `(q_history, history_valid)` of warm-started plans; gradient stages only."""
     VELOCITY_LIMITS = 7
     """Joint velocity limits, `(dofs,)`."""
     ACCELERATION_LIMIT = 8
@@ -62,13 +62,15 @@ class MotionPlanContext(Context):
     CANDIDATE_COSTS = 17
     """A callable returning each candidate's cost after a solve, for the score."""
     COLLISION_TASKS = 18
-    """The built tasks that report penetration, for the score."""
+    """The built terms that report penetration, for the score."""
     RETIME = 19
-    """The planner's `RetimeConfig` for this stage, or None; the score samples plans at the step it gives."""
+    """The planner's `RetimeConfig` for this stage, or None; the score ranks plans by the held frames it gives."""
     DRAWS = 20
     """Draws each candidate holds in a ranked population; MPPI only."""
     SPHERE_MASK = 21
-    """Each frame's checked spheres `(frames, spheres)` int32 (0 drops a sphere there, e.g. an attached object), or None."""
+    """Each frame's sphere mask `(frames, spheres)` int32, 0 skipping a sphere such as an attached object, or None."""
+    PLAN_TIMES = 22
+    """True: the score samples plans at the times `RETIME` gives; False (time-optimal plans): at the planning steps."""
 
 
 __all__ = ["MotionPlanContext", "PlanGoal"]

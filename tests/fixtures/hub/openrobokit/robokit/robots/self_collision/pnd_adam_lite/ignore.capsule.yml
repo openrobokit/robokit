@@ -1,0 +1,54 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  pelvis:
+  - shinLeft  # Never
+  - shoulderRollLeft  # Never
+  - shoulderRollRight  # Never
+  - shoulderYawLeft  # Never
+  - shoulderYawRight  # Never
+  - thighLeft  # Never
+  - thighRight  # Never
+  shinLeft:
+  - shoulderRollRight  # Never
+  - shoulderYawRight  # Never
+  - toeLeft  # Never
+  shinRight:
+  - shoulderRollLeft  # Never
+  - shoulderYawLeft  # Never
+  - toeRight  # Never
+  shoulderRollLeft:
+  - shoulderRollRight  # Never
+  - shoulderYawLeft  # Adjacent
+  - shoulderYawRight  # Never
+  - wristYawLeft  # Never
+  shoulderRollRight:
+  - shoulderYawRight  # Adjacent
+  - wristYawRight  # Never
+  shoulderYawLeft:
+  - shoulderRollRight  # Never
+  - shoulderYawRight  # Never
+  - wristYawLeft  # Never
+  shoulderYawRight:
+  - wristYawRight  # Never
+  thighLeft:
+  - shinLeft  # Adjacent
+  - shoulderRollLeft  # Never
+  - shoulderRollRight  # Never
+  - shoulderYawRight  # Never
+  - toeLeft  # Never
+  thighRight:
+  - shinRight  # Adjacent
+  - shoulderRollLeft  # Never
+  - shoulderRollRight  # Never
+  - shoulderYawLeft  # Never
+  - toeRight  # Never
+  toeLeft:
+  - shoulderRollRight  # Never
+  - shoulderYawRight  # Never
+  toeRight:
+  - shoulderRollLeft  # Never
+  - shoulderYawLeft  # Never
+  torso:
+  - shoulderRollLeft  # Never
+  - shoulderRollRight  # Never

@@ -1,0 +1,109 @@
+collision_spheres:
+  trunk:
+  - center: [0.060003, 7.0e-06, 0.180007]
+    radius: 0.150168
+  - center: [0.059997, -5.0e-06, 0.060001]
+    radius: 0.150172
+  aahead_yaw_link:
+  - center: [2.0e-06, 0.0, 0.06]
+    radius: 0.043013
+  aahead_pitch_link:
+  - center: [0.0, 0.0, 0.0]
+    radius: 0.08
+  left_shoulder_pitch_link:
+  - center: [0.0, 0.047, 0.0]
+    radius: 0.046098
+  left_elbow_pitch_link:
+  - center: [-1.0e-06, 0.004936, -1.0e-06]
+    radius: 0.042382
+  - center: [3.0e-06, 0.036761, 0.0]
+    radius: 0.037472
+  - center: [0.0, 0.118181, 0.0]
+    radius: 0.035859
+  - center: [1.0e-06, 0.135062, 0.0]
+    radius: 0.042384
+  - center: [-1.0e-06, 0.078876, 0.0]
+    radius: 0.03586
+  left_elbow_yaw_link:
+  - center: [0.0, 0.049915, 0.0]
+    radius: 0.056509
+  - center: [0.0, 0.110086, 1.0e-06]
+    radius: 0.056509
+  left_wrist_roll_link:
+  - center: [2.0e-06, 0.100001, 3.0e-06]
+    radius: 0.096049
+  right_shoulder_pitch_link:
+  - center: [0.0, -0.047, 0.0]
+    radius: 0.046098
+  right_elbow_pitch_link:
+  - center: [-1.0e-06, -0.135064, -1.0e-06]
+    radius: 0.042382
+  - center: [3.0e-06, -0.103239, 0.0]
+    radius: 0.037472
+  - center: [0.0, -0.021819, 0.0]
+    radius: 0.035859
+  - center: [1.0e-06, -0.004938, 0.0]
+    radius: 0.042384
+  - center: [-1.0e-06, -0.061124, 0.0]
+    radius: 0.03586
+  right_elbow_yaw_link:
+  - center: [0.0, -0.110085, 0.0]
+    radius: 0.056509
+  - center: [0.0, -0.049914, 1.0e-06]
+    radius: 0.056509
+  right_wrist_roll_link:
+  - center: [2.0e-06, -0.099999, 3.0e-06]
+    radius: 0.096049
+  waist_yaw_link:
+  - center: [0.0, 0.0, 0.0]
+    radius: 0.078103
+  left_hip_pitch_link:
+  - center: [-0.002, 0.0, -0.02]
+    radius: 0.061897
+  left_hip_roll_link:
+  - center: [1.0e-06, -2.0e-06, -0.110001]
+    radius: 0.06021
+  left_hip_yaw_link:
+  - center: [-0.015, 0.0, -0.135]
+    radius: 0.071063
+  left_knee_pitch_link:
+  - center: [0.0, -1.0e-06, -0.119992]
+    radius: 0.075495
+  - center: [-2.0e-06, -1.0e-06, -0.180002]
+    radius: 0.075499
+  left_ankle_roll_link:
+  - center: [-0.076027, 6.0e-05, -0.021421]
+    radius: 0.060615
+  - center: [-0.025092, -0.000558, -0.021421]
+    radius: 0.0594
+  - center: [0.024244, 8.2e-05, -0.021421]
+    radius: 0.059817
+  - center: [0.0867, -0.026167, -0.021418]
+    radius: 0.048269
+  - center: [0.085638, 0.025664, -0.021421]
+    radius: 0.049303
+  right_hip_pitch_link:
+  - center: [-0.002, 0.0, -0.02]
+    radius: 0.061897
+  right_hip_roll_link:
+  - center: [1.0e-06, -2.0e-06, -0.110001]
+    radius: 0.06021
+  right_hip_yaw_link:
+  - center: [-0.015, 0.0, -0.135]
+    radius: 0.071063
+  right_knee_pitch_link:
+  - center: [0.0, -1.0e-06, -0.119992]
+    radius: 0.075495
+  - center: [-2.0e-06, -1.0e-06, -0.180002]
+    radius: 0.075499
+  right_ankle_roll_link:
+  - center: [-0.076027, 6.0e-05, -0.021421]
+    radius: 0.060615
+  - center: [-0.025092, -0.000558, -0.021421]
+    radius: 0.0594
+  - center: [0.024244, 8.2e-05, -0.021421]
+    radius: 0.059817
+  - center: [0.0867, -0.026167, -0.021418]
+    radius: 0.048269
+  - center: [0.085638, 0.025664, -0.021421]
+    radius: 0.049303

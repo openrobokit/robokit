@@ -1,0 +1,124 @@
+collision_spheres:
+  LINK_BASE:
+  - center: [0.0, 0.0, 0.0]
+    radius: 0.075
+  - center: [0.020001, -2.0e-06, 0.010002]
+    radius: 0.094344
+  LINK_HIP_PITCH_L:
+  - center: [0.0, 0.049359, -0.013226]
+    radius: 0.070711
+  LINK_HIP_ROLL_L:
+  - center: [-0.0344, 0.002926, -0.078001]
+    radius: 0.065668
+  - center: [-0.029556, -0.002979, -0.078]
+    radius: 0.065664
+  LINK_HIP_YAW_L:
+  - center: [0.0, 0.0, -0.08]
+    radius: 0.078103
+  LINK_KNEE_PITCH_L:
+  - center: [0.0, 0.0, 0.0]
+    radius: 0.076322
+  - center: [-0.012748, -1.0e-06, -0.164231]
+    radius: 0.074717
+  - center: [-0.027247, 1.0e-06, -0.235765]
+    radius: 0.074721
+  LINK_ANKLE_ROLL_L:
+  - center: [-0.045477, -0.002497, -0.020381]
+    radius: 0.055656
+  - center: [-0.026581, 0.032318, -0.026451]
+    radius: 0.050683
+  - center: [0.002082, -0.007445, -0.022725]
+    radius: 0.056726
+  - center: [0.042887, -0.001199, -0.001421]
+    radius: 0.062478
+  - center: [0.064766, 0.023259, -0.023653]
+    radius: 0.051871
+  - center: [0.073137, -0.0204, -0.021892]
+    radius: 0.049923
+  - center: [0.123016, 0.013301, -0.022195]
+    radius: 0.049321
+  - center: [0.125137, -0.01099, -0.019505]
+    radius: 0.047925
+  LINK_HIP_PITCH_R:
+  - center: [0.0, -0.049359, -0.013226]
+    radius: 0.070711
+  LINK_HIP_ROLL_R:
+  - center: [-0.0344, 0.002926, -0.078001]
+    radius: 0.065668
+  - center: [-0.029556, -0.002979, -0.078]
+    radius: 0.065664
+  LINK_HIP_YAW_R:
+  - center: [0.0, 0.0, -0.08]
+    radius: 0.078103
+  LINK_KNEE_PITCH_R:
+  - center: [0.0, 0.0, 0.0]
+    radius: 0.076322
+  - center: [-0.012748, -1.0e-06, -0.164231]
+    radius: 0.074717
+  - center: [-0.027247, 1.0e-06, -0.235765]
+    radius: 0.074721
+  LINK_ANKLE_ROLL_R:
+  - center: [0.048602, 0.000241, -0.007842]
+    radius: 0.069909
+  - center: [0.101207, 0.01426, -0.020624]
+    radius: 0.058717
+  - center: [-0.009297, 0.018494, -0.022957]
+    radius: 0.05898
+  - center: [-0.057414, 0.006346, -0.024998]
+    radius: 0.053139
+  - center: [-0.035713, -0.022597, -0.023346]
+    radius: 0.056577
+  - center: [0.042215, -0.026703, -0.02569]
+    radius: 0.055077
+  - center: [0.11159, -0.021565, -0.024947]
+    radius: 0.050895
+  - center: [0.134536, 0.005645, -0.018337]
+    radius: 0.048961
+  LINK_TORSO_YAW:
+  - center: [4.0e-06, -0.042921, 0.040001]
+    radius: 0.094849
+  - center: [-3.0e-06, 0.044287, 0.04]
+    radius: 0.09425
+  - center: [1.0e-06, 1.0e-06, 0.159982]
+    radius: 0.167642
+  LINK_SHOULDER_ROLL_L:
+  - center: [0.039, 0.0, 0.0]
+    radius: 0.070711
+  - center: [0.04, 0.02, -0.068]
+    radius: 0.043081
+  LINK_SHOULDER_YAW_L:
+  - center: [0.0, 0.0, -0.038]
+    radius: 0.043081
+  - center: [0.0, 0.008, -0.105]
+    radius: 0.054829
+  LINK_ELBOW_PITCH_L:
+  - center: [0.0, 0.007, -0.105]
+    radius: 0.049497
+  LINK_ELBOW_YAW_L:
+  - center: [0.009999, 0.008, -0.049999]
+    radius: 0.046099
+  LINK_ELBOW_END_L:
+  - center: [0.0, 0.0, 0.0]
+    radius: 0.04
+  LINK_SHOULDER_ROLL_R:
+  - center: [0.039, 0.0, 0.0]
+    radius: 0.070711
+  - center: [0.04, -0.02, -0.068]
+    radius: 0.043081
+  LINK_SHOULDER_YAW_R:
+  - center: [0.0, 0.0, -0.038]
+    radius: 0.043081
+  - center: [0.0, -0.008, -0.105]
+    radius: 0.054829
+  LINK_ELBOW_PITCH_R:
+  - center: [0.0, -0.007, -0.105]
+    radius: 0.049497
+  LINK_ELBOW_YAW_R:
+  - center: [0.009999, -0.008, -0.049999]
+    radius: 0.046099
+  LINK_ELBOW_END_R:
+  - center: [0.0, 0.0, 0.0]
+    radius: 0.04
+  LINK_HEAD_YAW:
+  - center: [0.0, 0.0, 0.0]
+    radius: 0.08

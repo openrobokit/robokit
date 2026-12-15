@@ -13,7 +13,7 @@ class TestJacobians:
     def test_jacobians(self, request: pytest.FixtureRequest):
         gt_path = Path(__file__).parent / "jacobian_ground_truth.json"
 
-        with open(gt_path, "r") as f:
+        with open(gt_path) as f:
             gt_data = json.load(f)
 
         for robot_data in gt_data["robots"]:
@@ -67,7 +67,7 @@ class TestJacobians:
 
     def test_batch_jacobians(self, request: pytest.FixtureRequest):
         gt_path = Path(__file__).parent / "jacobian_ground_truth.json"
-        with open(gt_path, "r") as f:
+        with open(gt_path) as f:
             gt_data = json.load(f)
 
         robot_data = gt_data["robots"][0]

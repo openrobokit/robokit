@@ -2,17 +2,11 @@
 # pyright: reportGeneralTypeIssues=false
 # pyright: reportArgumentType=false
 # pyright: reportCallIssue=false
-"""Optimization variables: `Var` defines the protocol and `VarValues` combines leaves keyed by an Enum such as `VarKey`.
-
-Leaf types:
-- `VectorVar`: Euclidean vectors.
-- `RobotState` and `SE3Var`: manifolds, defined with their geometry.
-- `ContactVar`: discrete choices redrawn by application-specific proposals.
-"""
+"""Define the `Var` protocol for optimization variables and `VarValues`, which combines leaves keyed by an Enum."""
 
 import abc
 from enum import Enum
-from typing import Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 import warp as wp
 from typing_extensions import Self
@@ -22,6 +16,20 @@ from robokit.utils.warp_utils import gather, masked_copy, wp_device_type
 
 
 class Var(abc.ABC):
+    _repeats = 1
+    moves = False  # a zero-tangent variable its `integrate` moves all the same (redrawn data)
+    Fused: Any = None  # one thread's view of it, as fused terms' device functions take it (a `@wp.struct`)
+    term_max_width = 1024  # the lanes its fused terms' collectives span, unless a term sets its own `max_width`
+
+    @property
+    def repeats(self) -> int:
+        """Each element's copies in a row (a line search's trials, a population's candidates), for per-element data."""
+        return self._repeats
+
+    @repeats.setter
+    def repeats(self, repeats: int) -> None:
+        self._repeats = repeats
+
     @property
     @abc.abstractmethod
     def tangent_dim(self) -> int: ...
@@ -50,8 +58,55 @@ class Var(abc.ABC):
         """`(batch, tangent_dim)` velocities that `integrate` moves each element by to reach `other`'s."""
         raise NotImplementedError(f"{type(self).__name__} has no difference")
 
-    def invalidate(self):
+    def invalidate(self):  # noqa: B027
         pass
+
+    def copy_settings(self, other: Self):
+        """Take `other`'s per-solve settings (its repeats and step limits), not its values: an alternate iterate's."""
+        self.repeats = other.repeats
+
+    def settings_key(self) -> tuple:
+        """Its `copy_settings` settings, arrays by address: what a CUDA graph of its steps bakes in, not its values."""
+        return (self._repeats,)
+
+    # --- device interface (the fused optimizers, a CUDA warp's threads a problem): None, the default, means none ---
+    def fused_layout(self) -> Dict[str, Any]:
+        """Its fused entries, by default an entry a thread.
+
+        Returns:
+            num_entries: a thread each.
+            shared_dim: every thread's alike.
+            order: fused entry i as tangent entry ``order[i]``.
+        """
+        return {"num_entries": self.tangent_dim, "shared_dim": 0, "order": tuple(range(self.tangent_dim))}
+
+    def load_func(self) -> Optional[Tuple[Any, Any]]:
+        """`(func, args)`: ``load(args, problem, thread) -> value``, one thread's value; the same args."""
+        return None
+
+    def store_func(self) -> Optional[Tuple[Any, Any]]:
+        """`(func, args)`: ``store(args, problem, thread, value)``, what the thread owns written back; the same args."""
+        return None
+
+    def precompute_func(self, evaluate_jacobians: bool = False) -> Optional[Tuple[Any, Any]]:
+        """`(func, args)`: ``precompute(args, thread, first_thread, value) -> pre``.
+
+        Args:
+            evaluate_jacobians: its func returns the terms' state instead.
+        """
+        return None
+
+    def integrate_func(self, width: int) -> Optional[Tuple[Any, Any]]:
+        """`(func, args)`: a thread's value moved by a step, tangent entry i on thread i % `width`, like `integrate`."""
+        return None
+
+    def clamp_limits(self, fused: bool = False) -> Optional[Tuple[wp.array, wp.array]]:
+        """Values each step clamps, its last tangent entries (`fused`: any), and their limits (entries, 2), or None."""
+        return None
+
+    def fused_cpu_funcs(self) -> Optional[Tuple[Tuple[Any, ...], Any]]:
+        """`((Thread, load, precompute, integrate, store, ...), args)`: a problem a thread (the CPU's); None: none."""
+        return None
 
     @property
     @abc.abstractmethod
@@ -68,27 +123,6 @@ class Var(abc.ABC):
     def accept(self, accept_mask: ArrayLike, proposed: Self) -> Self:
         """Accept proposed values and derived state where accept_mask[i] == 1; leave other rows unchanged."""
         ...
-
-
-class VarKey(Enum):
-    """Keys of the variables robokit's tasks and helpers read; a problem with its own variables defines its own enum."""
-
-    ROBOT = 0
-    """Robot joint configuration and optional floating base (or a camera pose for hand-eye calibration)."""
-    TIMING = 1
-    """Shared trajectory timestep of a motion-planning population."""
-    ACTION = 2
-    """Control actions that MPPI samples, or that a dynamics model steps under (iLQR)."""
-    CONTACTS = 3
-    """Discrete contact choices of grasp optimization."""
-    QPOS_OFFSET = 4
-    """Joint-encoder offsets that hand-eye calibration estimates."""
-    MOUNT_OFFSET = 5
-    """Mount-pose offset that hand-eye calibration estimates."""
-    STATE = 6
-    """States a dynamics model steps from (`ILQROptimizer`'s residual terms read them beside `ACTION`)."""
-    SEGMENT_STEP = 7
-    """Log frame step (s) of each waypoint segment of a motion-planning candidate whose durations are optimized."""
 
 
 class VarValues(Var):
@@ -123,8 +157,18 @@ class VarValues(Var):
     def values(self):
         return self._vars.values()
 
+    def fused_var(self) -> Optional[Var]:
+        """The fused optimizers' one variable: the one with a tangent (None: none, or several)."""
+        tangent = [v for v in self._vars.values() if v.tangent_dim > 0]
+        return tangent[0] if len(tangent) == 1 else None
+
     def tangent_offset(self, key: Enum) -> int:
         return self._offsets[key]
+
+    @property
+    def additive_tangent(self) -> bool:
+        """Whether `integrate` adds the tangent to the values, so samplers may write them directly (`_fusable`)."""
+        return type(self).integrate is VarValues.integrate
 
     @property
     def tangent_dim(self) -> int:
@@ -139,11 +183,26 @@ class VarValues(Var):
         return self._device
 
     def clone(self) -> "VarValues":
-        cloned_vars = {name: var.clone() for name, var in self._vars.items()}
-        return type(self)(cloned_vars)
+        return self._with_repeats(type(self)({name: var.clone() for name, var in self._vars.items()}))
+
+    def _with_repeats(self, out: "VarValues") -> "VarValues":
+        """`out` (a clone or a move of this one) given this one's repeats, each var its own's."""
+        for name, var in self._vars.items():
+            out.get(name).repeats = var.repeats
+        out._repeats = self._repeats
+        return out
 
     def view(self, batch_size: int, offset: int = 0) -> "VarValues":
         return type(self)({name: var.view(batch_size, offset) for name, var in self._vars.items()})
+
+    @Var.repeats.setter
+    def repeats(self, repeats: int) -> None:
+        self._repeats = repeats
+        for var in self._vars.values():
+            var.repeats = repeats
+
+    def settings_key(self) -> tuple:
+        return (self._repeats, *[var.settings_key() for var in self._vars.values()])
 
     def _get_velocity(self, name: Enum, velocity: ArrayLike):
         offset = self._offsets[name]
@@ -189,7 +248,7 @@ class VarValues(Var):
                 weight_decay=weight_decay,
                 out_velocity=None if out_velocity is None else self._get_velocity(name, out_velocity),
             )
-        return type(self)(integrated_vars)
+        return self._with_repeats(type(self)(integrated_vars))
 
     def difference(self, other: "VarValues", out: Optional[ArrayLike] = None) -> ArrayLike:
         if out is None:
@@ -226,6 +285,8 @@ def _integrate_vector_kernel(
     write_applied: wp.bool,
     unit: float,
     max_step: float,
+    limits: wp.array2d(dtype=wp.float32),
+    has_limits: wp.bool,
     out: wp.array2d(dtype=wp.float32),
     out_velocity: wp.array2d(dtype=wp.float32),
 ):
@@ -235,9 +296,44 @@ def _integrate_vector_kernel(
         mask = tangent_mask[dim_idx]
     move = mask * (velocity[batch_idx, dim_idx] - weight_decay * x[batch_idx, dim_idx])
     move = wp.where(max_step > 0.0, wp.clamp(unit * move, -max_step, max_step), unit * move)
+    value = x[batch_idx, dim_idx] + move
+    if has_limits:
+        value = wp.clamp(value, limits[dim_idx, 0], limits[dim_idx, 1])
+        move = value - x[batch_idx, dim_idx]
     if write_applied:
         out_velocity[batch_idx, dim_idx] = move / unit
-    out[batch_idx, dim_idx] = x[batch_idx, dim_idx] + move
+    out[batch_idx, dim_idx] = value
+
+
+@wp.struct
+class _VectorThread:  # a `VectorVar`'s fused device args, an entry a thread; a thread's copy holds its entry
+    x: wp.array2d(dtype=wp.float32)
+    thread: int  # (the names the terms' shared accumulate functions read)
+    first_thread: int
+    q: float  # this thread's entry
+    mask: float  # this thread's entry's tangent mask
+    wide: int  # 1: past 32 entries, the threads read each other through shared memory
+    problem: int  # its row of `x`
+
+
+@wp.func_native(
+    """
+#if defined(__CUDA_ARCH__)
+    __shared__ float values[WP_TILE_BLOCK_DIM];  // each block thread's entry
+    if (op == 1) {
+        if (wide) __syncthreads(); else __syncwarp();  // (the last readers done)
+        values[threadIdx.x] = v;
+        if (wide) __syncthreads(); else __syncwarp();
+    }
+    return values[threadIdx.x - thread + j];
+#else
+    return v;
+#endif
+"""
+)
+def _vector_values(op: int, thread: int, j: int, v: float, wide: int) -> float:
+    """Op 1: each lane's entry `v` staged (`wide`: lanes past a warp); then lane `j`'s, of the lanes `thread` is in."""
+    ...  # noqa: PIE790
 
 
 @wp.kernel
@@ -264,14 +360,22 @@ class VectorVar(Var):
         >>> capped = VectorVar(wp.zeros((1, 2), dtype=wp.float32), unit=10.0, max_step=1.0)  # moves 10x, 1 at most
         >>> capped.integrate(wp.array([[0.0625, 1.0]], dtype=wp.float32)).x.numpy().tolist()
         [[0.625, 1.0]]
+        >>> bounded = VectorVar(wp.zeros((1, 2), dtype=wp.float32), limits=wp.array([[0.0, 1.0]] * 2, dtype=float))
+        >>> bounded.integrate(wp.array([[2.0, -1.0]], dtype=wp.float32)).x.numpy().tolist()  # clamped to the limits
+        [[1.0, 0.0]]
     """
 
-    def __init__(self, x: wp.array, unit: float = 1.0, max_step: float = 0.0):
-        if x.ndim != 2 or x.dtype != wp.float32:
-            raise ValueError("VectorVar requires a 2D float32 Warp array")
-        self._x = x.contiguous()
-        # a move is `unit` times the velocity (tasks scale their Jacobians by it), at most `max_step` when > 0
+    Fused = _VectorThread  # one thread's view of it: its entry `q`, the thread's, as fused terms take it
+
+    def __init__(self, x: wp.array, unit: float = 1.0, max_step: float = 0.0, limits: Optional[wp.array] = None):
+        self.x = x
+        # a move is `unit` times the velocity (terms scale their Jacobians by it), at most `max_step` when > 0
         self.unit, self.max_step = unit, max_step
+        if limits is not None and unit != 1.0:
+            raise ValueError("VectorVar limits need unit=1")
+        if limits is not None and tuple(limits.shape) != (x.shape[1], 2):
+            raise ValueError(f"VectorVar limits need shape {(x.shape[1], 2)}, but got {tuple(limits.shape)}")
+        self.limits = limits  # (dim, 2) bounds each step clamps to, which `QPOptimizer` keeps exactly
 
     @property
     def x(self) -> wp.array:
@@ -296,10 +400,10 @@ class VectorVar(Var):
         return self._x.device
 
     def clone(self) -> "VectorVar":
-        return VectorVar(wp.clone(self._x), self.unit, self.max_step)
+        return VectorVar(wp.clone(self._x), self.unit, self.max_step, self.limits)
 
     def view(self, batch_size: int, offset: int = 0) -> "VectorVar":
-        return VectorVar(self._x[offset : offset + batch_size], self.unit, self.max_step)
+        return VectorVar(self._x[offset : offset + batch_size], self.unit, self.max_step, self.limits)
 
     def integrate(
         self,
@@ -315,12 +419,22 @@ class VectorVar(Var):
             raise ValueError(f"Expected tangent_mask shape {(self.tangent_dim,)}, but got {tangent_mask.shape}")
         if out is None:
             out = VectorVar(wp.empty_like(self._x, requires_grad=velocity.requires_grad or self._x.requires_grad))
-            out.unit, out.max_step = self.unit, self.max_step
+            out.unit, out.max_step, out.limits = self.unit, self.max_step, self.limits
         wp.launch(
             _integrate_vector_kernel,
             dim=self._x.shape,
-            inputs=[self._x, velocity, tangent_mask, tangent_mask is not None, weight_decay, out_velocity is not None]
-            + [self.unit, self.max_step],
+            inputs=[
+                self._x,
+                velocity,
+                tangent_mask,
+                tangent_mask is not None,
+                weight_decay,
+                out_velocity is not None,
+                self.unit,
+                self.max_step,
+                self.limits,
+                self.limits is not None,
+            ],
             outputs=[out._x, out_velocity],
             device=self.device,
         )
@@ -334,12 +448,80 @@ class VectorVar(Var):
         )
         return out
 
+    @wp.func
+    def _load(args: _VectorThread, problem: int, thread: int) -> float:
+        return args.x[problem, wp.min(thread, args.x.shape[1] - 1)]
+
+    @wp.func
+    def _store(args: _VectorThread, problem: int, thread: int, value: float):
+        if thread < args.x.shape[1]:
+            args.x[problem, thread] = value
+
+    @wp.func
+    def _precompute(args: _VectorThread, thread: int, first_thread: int, value: float) -> float:
+        return value
+
+    @wp.func
+    def _state(a: _VectorThread, b: int, n: int, t: int, t0: int, w: Any, h: int, q: float, f: float) -> _VectorThread:
+        m = wp.where(h != 0, w[wp.min(t, a.x.shape[1] - 1) * h], 1.0)  # its mask (`w`, if `h`)
+        return _VectorThread(x=a.x, thread=t, first_thread=t0, q=q, mask=m, wide=int(a.x.shape[1] > 32), problem=b)
+
+    @wp.func
+    def _integrate(
+        a: _VectorThread, q: float, step: Any, w: Any, h: int, clamp: int, lims: Any, t: int, t0: int
+    ) -> Tuple[float, Any]:
+        m = wp.where(h != 0, w[wp.min(t, a.x.shape[1] - 1) * h], 1.0)  # the masked step, as `integrate` takes it
+        return q + m * step[0], step * m
+
+    @wp.func
+    def stage(k: _VectorThread):
+        """The problem's entries made readable on any lane by `value` (every lane calls it: its own entry staged)."""
+        _vector_values(1, k.thread, k.thread, k.q, k.wide)
+
+    @wp.func
+    def value(k: _VectorThread, j: int) -> float:
+        """Entry `j` of the problem's vector, after `stage`, on any lane."""
+        return _vector_values(0, k.thread, j, 0.0, k.wide)
+
+    def load_func(self) -> Optional[Tuple[Any, Any]]:
+        return self.precompute_func(func=0)
+
+    def store_func(self) -> Optional[Tuple[Any, Any]]:
+        return self.precompute_func(func=1)
+
+    def integrate_func(self, width: int) -> Optional[Tuple[Any, Any]]:
+        return self.precompute_func(func=4)
+
+    def precompute_func(self, evaluate_jacobians: bool = False, func: int = 2) -> Optional[Tuple[Any, Any]]:
+        if not 1 <= self.tangent_dim <= 1024 or (self.unit, self.max_step) != (1.0, 0.0) or self.limits is not None:
+            return None
+        if self.__dict__.get("_args_x") is not self._x:  # the same args while `x` is
+            self._args, self._args_x = _VectorThread(), self._x
+            self._args.x = self._x
+        funcs = (VectorVar._load, VectorVar._store, VectorVar._precompute, VectorVar._state, VectorVar._integrate)
+        return funcs[3 if evaluate_jacobians else func], self._args
+
+    def copy_settings(self, other: "VectorVar"):
+        super().copy_settings(other)
+        self.unit, self.max_step, self.limits = other.unit, other.max_step, other.limits
+
+    def settings_key(self) -> tuple:
+        limits = None if self.limits is None else (self.limits.ptr, self.limits.shape)
+        return (*super().settings_key(), self.unit, self.max_step, limits)
+
     def gather(self, indices: ArrayLike, out: Optional["VectorVar"] = None) -> "VectorVar":
-        return VectorVar(gather(self._x, indices, out._x if out is not None else None), self.unit, self.max_step)
+        if out is None:
+            return VectorVar(gather(self._x, indices), self.unit, self.max_step, self.limits)
+        gather(self._x, indices, out._x)
+        out.unit, out.max_step, out.limits = self.unit, self.max_step, self.limits  # (L-BFGS's trials step with them)
+        return out
 
     def accept(self, accept_mask: ArrayLike, proposed: "VectorVar") -> "VectorVar":
         masked_copy(accept_mask, proposed._x, self._x)
         return self
 
+    def clamp_limits(self, fused: bool = False) -> Optional[Tuple[wp.array, wp.array]]:
+        return None if self.limits is None else (self._x, self.limits)
 
-__all__ = ["Var", "VarKey", "VarValues", "VectorVar"]
+
+__all__ = ["Var", "VarValues", "VectorVar"]

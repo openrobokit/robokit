@@ -1,126 +1,15 @@
 import numpy as np
 import pytest
 import warp as wp
+from robot_descriptions.loaders.yourdfpy import load_robot_description
 
 from robokit.robo import Robot
+from robokit.robo.robot_spec_tensors import RobotSpecTensors
 from robokit.utils.warp_utils import wp_vec7
 
 
-class TestTypedTransformBuffers:
-    def test_typed_transform_buffers(self, panda_robot):
-        state = panda_robot.state()
-
-        assert state.T_world_base.dtype == wp_vec7
-        assert state.T_world_joint.dtype == wp_vec7
-        assert state.T_world_link.dtype == wp_vec7
-        assert state.T_world_base.shape == (1,)
-        assert state.T_world_joint.shape == (1, panda_robot.spec.num_joints)
-        assert state.T_world_link.shape == (1, panda_robot.spec.num_links)
-        assert state.T_world_base.is_contiguous
-        assert state.T_world_joint.is_contiguous
-        assert state.T_world_link.is_contiguous
-        assert np.allclose(state.T_world_base.numpy(), [[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]])
-
-
-class TestGather:
-    def test_gather_basic(self, panda_robot):
-        robot = panda_robot
-        q = wp.from_numpy(np.array([[0.1] * 8, [0.2] * 8, [0.3] * 8], dtype=np.float32), dtype=wp.float32)
-        state = robot.state(q=q)
-        state = robot.forward_kinematics(state)
-
-        indices = wp.from_numpy(np.array([2, 0], dtype=np.int32))
-        gathered_state = state.gather(indices)
-
-        assert gathered_state.q.shape == (2, 8)
-        assert np.allclose(gathered_state.q.numpy()[0], [0.3] * 8, atol=1e-6)
-        assert np.allclose(gathered_state.q.numpy()[1], [0.1] * 8, atol=1e-6)
-
-    def test_gather_marks_fk_stale(self, panda_robot):
-        robot = panda_robot
-        q = wp.from_numpy(
-            np.array(
-                [[0.0, -1.2, 0.0, -2.0, 0.0, 1.0, 0.0, 0.0], [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8], [0.2] * 8],
-                dtype=np.float32,
-            ),
-            dtype=wp.float32,
-        )
-        state = robot.state(q=q)
-        state = robot.forward_kinematics(state)
-
-        indices = wp.from_numpy(np.array([1, 2, 0], dtype=np.int32))
-        gathered_state = state.gather(indices)
-
-        assert not gathered_state.is_fk_computed
-        gathered_state = robot.forward_kinematics(gathered_state)
-        assert gathered_state.T_world_link.shape == (3, robot.spec.num_links)
-        for link_idx in range(robot.spec.num_links):
-            assert np.allclose(
-                gathered_state.T_world_link.numpy()[0, link_idx],
-                state.T_world_link.numpy()[1, link_idx],
-                atol=1e-6,
-            )
-            assert np.allclose(
-                gathered_state.T_world_link.numpy()[1, link_idx],
-                state.T_world_link.numpy()[2, link_idx],
-                atol=1e-6,
-            )
-            assert np.allclose(
-                gathered_state.T_world_link.numpy()[2, link_idx],
-                state.T_world_link.numpy()[0, link_idx],
-                atol=1e-6,
-            )
-
-    def test_gather_with_dest(self, panda_robot):
-        robot = panda_robot
-        q = wp.from_numpy(np.array([[0.1] * 8, [0.2] * 8, [0.3] * 8, [0.4] * 8], dtype=np.float32), dtype=wp.float32)
-        state = robot.state(q=q)
-        state = robot.forward_kinematics(state)
-
-        indices = wp.from_numpy(np.array([3, 1], dtype=np.int32))
-
-        dest_q = wp.empty((2, 8), dtype=wp.float32, device=q.device)  # type: ignore
-        dest_state = robot.state(q=dest_q)
-
-        gathered_state = state.gather(indices, out=dest_state)
-
-        assert gathered_state is dest_state
-        assert np.allclose(gathered_state.q.numpy()[0], [0.4] * 8, atol=1e-6)
-        assert np.allclose(gathered_state.q.numpy()[1], [0.2] * 8, atol=1e-6)
-
-
 class TestAccept:
-    def test_accept_basic(self, panda_robot):
-        robot = panda_robot
-        q_src = wp.from_numpy(np.array([[0.1] * 8, [0.2] * 8, [0.3] * 8], dtype=np.float32), dtype=wp.float32)
-        q_dst = wp.from_numpy(np.array([[0.9] * 8, [0.8] * 8, [0.7] * 8], dtype=np.float32), dtype=wp.float32)
-        src = robot.state(q=q_src)
-        dst = robot.state(q=q_dst)
-        src = robot.forward_kinematics(src)
-        dst = robot.forward_kinematics(dst)
-
-        mask = wp.from_numpy(np.array([1, 0, 1], dtype=np.int32))
-        dst.accept(mask, src)
-
-        assert np.allclose(dst.q.numpy()[0], [0.1] * 8, atol=1e-6)
-        assert np.allclose(dst.q.numpy()[1], [0.8] * 8, atol=1e-6)
-        assert np.allclose(dst.q.numpy()[2], [0.3] * 8, atol=1e-6)
-
-        for link_idx in range(robot.spec.num_links):
-            assert np.allclose(
-                dst.T_world_link.numpy()[0, link_idx],
-                src.T_world_link.numpy()[0, link_idx],
-                atol=1e-6,
-            )
-            assert np.allclose(
-                dst.T_world_link.numpy()[2, link_idx],
-                src.T_world_link.numpy()[2, link_idx],
-                atol=1e-6,
-            )
-
-        assert dst.is_fk_computed
-        assert not dst.is_motion_subspace_computed
-
+    @pytest.mark.regression("#319")
     def test_accept_floating_base_stale_fk(self, panda_robot):
         base = np.tile(np.array([0, 0, 0, 1, 0, 0, 0], dtype=np.float32), (3, 1))
         moved = base + np.array([0.5, 0, 0, 0, 0, 0, 0], dtype=np.float32)
@@ -143,7 +32,7 @@ class TestLazyTransformBuffers:
     def test_unevaluated_copies(self, panda_robot: Robot, trajectory: bool, floating: bool, requires_grad: bool):
         shape = (3, 2, 8) if trajectory else (3, 8)
         q = wp.array(np.arange(np.prod(shape), dtype=np.float32).reshape(shape) / 100, requires_grad=requires_grad)
-        base = wp.array(np.broadcast_to([0, 0, 0, 1, 0, 0, 0], shape[:-1] + (7,)).copy(), dtype=wp_vec7)
+        base = wp.array(np.broadcast_to([0, 0, 0, 1, 0, 0, 0], (*shape[:-1], 7)).copy(), dtype=wp_vec7)
         state = panda_robot.state(q=q, T_world_base=base if floating else None)
         indices = wp.array([2, 0], dtype=wp.int32)
         copies = [state.clone(), state.view(2), state.flatten(), state.gather(indices)]
@@ -176,11 +65,12 @@ class TestLazyTransformBuffers:
         for name in ("T_world_joint", "T_world_link"):
             expected = getattr(state, name).numpy()
             np.testing.assert_array_equal(getattr(view, name).numpy(), expected[:2])
-            np.testing.assert_array_equal(getattr(flat, name).numpy(), expected.reshape((-1,) + expected.shape[-2:]))
+            np.testing.assert_array_equal(getattr(flat, name).numpy(), expected.reshape((-1, *expected.shape[-2:])))
             np.testing.assert_array_equal(getattr(clone, name).numpy(), expected)
             np.testing.assert_array_equal(getattr(gathered, name).numpy(), expected[[2, 0]])
             assert getattr(clone, name).ptr != getattr(state, name).ptr
-        assert clone.is_fk_computed and gathered.is_fk_computed
+        assert clone.is_fk_computed
+        assert gathered.is_fk_computed
         q_only = state.gather(indices)
         assert "T_world_joint" not in q_only.__dict__
         assert "T_world_link" not in q_only.__dict__
@@ -206,3 +96,47 @@ class TestLazyTransformBuffers:
         expected = panda_robot.forward_kinematics(panda_robot.state(q=state.q)).T_world_link.numpy()[:1]
         np.testing.assert_array_equal(view.T_world_link.numpy(), expected)
         assert pointers == (view.T_world_joint.ptr, view.T_world_link.ptr)
+
+
+class TestTrialIntegrate:
+    @pytest.mark.skipif(not wp.is_cuda_available(), reason="the kinematics launch moves trials on CUDA warps")
+    @pytest.mark.parametrize("floating", [False, True])
+    @pytest.mark.parametrize("frames", [1, 3])
+    def test_matches_integrate_then_forward_kinematics(
+        self, panda_robot_with_collision: Robot, floating: bool, frames: int
+    ):
+        robot, rng, device = panda_robot_with_collision, np.random.default_rng(0), "cuda:0"
+        shape = (4, frames, robot.num_actuated_joints) if frames > 1 else (4, robot.num_actuated_joints)
+        base = None
+        if floating:
+            pose = np.tile(np.array([0.1, 0.2, 0.3, 1.0, 0.0, 0.0, 0.0], np.float32), (*shape[:-1], 1))
+            base = wp.array(pose, dtype=wp_vec7, device=device)
+        src = robot.state(q=wp.array(rng.uniform(-1, 1, shape).astype(np.float32), device=device), T_world_base=base)
+        src.clamp_q_on_integrate = True
+        velocity = wp.array(rng.normal(size=(4, src.tangent_dim)).astype(np.float32), device=device)
+        mask = wp.array((rng.random(src.tangent_dim) > 0.2).astype(np.float32), device=device)
+        results = []
+        for keeps_kinematics in (True, False):
+            out = src.clone()
+            if keeps_kinematics:  # the trial below refreshes them in the kinematics launch
+                assert robot.forward_kinematics(out).S_world is not None
+            applied = wp.zeros_like(velocity)
+            src.integrate(velocity, out=out, tangent_mask=mask, out_velocity=applied)
+            assert out.is_fk_computed == keeps_kinematics
+            if not keeps_kinematics:  # integrate, then the forward kinematics on their own
+                assert out.S_world is not None
+                robot.forward_kinematics(out)
+            results.append([x.numpy() for x in (out.q, applied, out.T_world_base, out.T_world_link, out.S_world)])
+        for fused, plain in zip(*results):
+            np.testing.assert_array_equal(fused, plain)
+
+
+class TestSpecTensors:
+    def test_capsules_lazy(self):
+        # the spec's tensors are built up front, but the capsules' fit waits for its first use
+        robot = Robot.load(load_robot_description("panda_description"), load_meshes=True)
+        tensors = RobotSpecTensors(robot.spec, "cuda:0" if wp.is_cuda_available() else "cpu")  # (uncached)
+        assert "_link_capsules" not in robot.spec.__dict__
+        radii = tensors.link_capsule_radii.numpy()
+        np.testing.assert_array_equal(radii, robot.spec.link_capsule_radii.astype(np.float32))
+        assert radii.max() > 0

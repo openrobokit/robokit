@@ -3,28 +3,27 @@
 from typing import Dict, List
 
 import numpy as np
-import torch
 import warp as wp
-from scipy.spatial import cKDTree
 
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.position_cost import PositionCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.dense.scene_collision_cost import SceneCollisionCost
 from robokit.geom import WarpScene
-from robokit.geom.geoms import MeshGeom
+from robokit.geom.nearest_points import nearest_point_distances
 from robokit.helpers.full_body_retargeting.clip import FullBodyClip
 from robokit.helpers.ik import IKSolver
 from robokit.helpers.ik.config import IKContext, IKSolverConfig
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.lie.se3 import se3_from_matrix, se3_to_matrix
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.opt.sampler import RobertsSamplerConfig
 from robokit.robo import Robot
 from robokit.smplx import SMPLX_JOINT_NAMES
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.position_task import PositionTask
-from robokit.terms.dense.scene_collision_task import SceneCollisionTask
 from robokit.xform.numpy import pose7_to_tf_mat, tf_mat_to_pose7
 
 
-_SCENE_MARGIN = 0.005  # m, target clearance between core spheres and the scene
 _SUPPORT_DIST = 0.03  # m, human-to-scene distance that counts as weight-bearing
 _SUPPORT_FRAC = 0.5  # fraction of frames within _SUPPORT_DIST that marks a support link
 _MAX_CORE_SPHERES = 240  # cap guarded spheres so the LM Jacobian fits GPU shared memory
@@ -42,7 +41,7 @@ _CENTRAL_SEGMENTS = {"pelvis": "pelvis", "waist": "pelvis", "torso": "spine2", "
 
 
 def apply_scene_clearance(robot: Robot, clip: FullBodyClip, qpos: np.ndarray, device: str) -> np.ndarray:
-    """Eject the core body from the scene it over-penetrates; see the module docstring."""
+    """Eject the core body from the scene it over-penetrates."""
     scene = clip.scene
     if scene is None or not scene.names:
         return qpos
@@ -55,7 +54,7 @@ def apply_scene_clearance(robot: Robot, clip: FullBodyClip, qpos: np.ndarray, de
     # human weight-bearing links (sitting, leaning) are left out of the guard, so support survives
     smplx_joint_index = {name: index for index, name in enumerate(SMPLX_JOINT_NAMES)}
     human_joints_world = clip.T_native_human[:num_frames, :, :3] * clip.scale
-    trees = [cKDTree(np.asarray(scene.meshes[part].vertices, dtype=np.float32)) for part in range(len(scene.names))]
+    vertices = [np.asarray(scene.meshes[part].vertices, dtype=np.float32) for part in range(len(scene.names))]
     R_world_part = [
         pose7_to_tf_mat(scene.T_world_part[part][:num_frames])[:, :3, :3] for part in range(len(scene.names))
     ]
@@ -76,9 +75,11 @@ def apply_scene_clearance(robot: Robot, clip: FullBodyClip, qpos: np.ndarray, de
             t_world_part = scene.T_world_part[part][:num_frames, :3]
             distance = np.minimum(
                 distance,
-                trees[part].query(
-                    np.einsum("tji,tj->ti", R_world_part[part], human_joints_world[:, joint_index] - t_world_part)
-                )[0],
+                nearest_point_distances(
+                    np.einsum("tji,tj->ti", R_world_part[part], human_joints_world[:, joint_index] - t_world_part),
+                    vertices[part],
+                    device,
+                ),
             )
         if float((distance < _SUPPORT_DIST).mean()) > _SUPPORT_FRAC:
             support.add(link_name)
@@ -113,11 +114,10 @@ def apply_scene_clearance(robot: Robot, clip: FullBodyClip, qpos: np.ndarray, de
     # instance order is (frame, part): frame-major, matching scene_offsets = arange(frames + 1) * parts
     T_world_instance = pose7_to_tf_mat(scene.T_world_part[:, :num_frames].transpose(1, 0, 2).reshape(-1, 7))
     warp_scene = WarpScene(num_scenes=num_frames, device=device).add(
-        MeshGeom(
-            instance_meshes,
-            scene_offsets=np.arange(num_frames + 1) * num_parts,
-            poses=wp.array(T_world_instance, dtype=wp.mat44, device=device),
-        )
+        "mesh",
+        instance_meshes,
+        scene_offsets=np.arange(num_frames + 1) * num_parts,
+        poses=wp.array(T_world_instance, dtype=wp.mat44, device=device),
     )
 
     hold_links = ["left_ankle_roll_link", "right_ankle_roll_link", "L_hand_base_link", "R_hand_base_link"]
@@ -127,26 +127,31 @@ def apply_scene_clearance(robot: Robot, clip: FullBodyClip, qpos: np.ndarray, de
     ik_cfg = (
         IKSolverConfig(
             base_init_sample_range=(0.0, 0.0, 0.0),
-            enable_T_world_base=True,
+            optimize_base=True,
             base_active_mask=(0.0,) * 6,
             solver=PopulationSolverConfig(
                 stages=[Stage(20, optimizer=LMOptimizerConfig(lm_lambda=1.0))], cuda_graph_mode="none"
             ),
-            sampler=RobertsSamplerConfig(keep_first=True, scale=0.0),
+            sampler=RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, scale=0.0),
+            fused=False,  # (G1 + Inspire's threads pass a warp: its scene collision has no device functions there)
         )
         .add(
-            PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=400.0)
+            PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=400.0)
         )  # feet + hands are functional contacts: pin hard
         .add(
-            SceneCollisionTask(
+            SceneCollisionCost(
                 scene=warp_scene,
                 sphere_indices=core,
                 weight=600.0,
-                margin=_SCENE_MARGIN,
+                margin=0.005,  # m, target clearance between core spheres and the scene
                 scene_indices=wp.from_numpy(np.arange(num_frames, dtype=np.int32), dtype=wp.int32, device=device),
             )
         )
-        .add(ConfigurationTask(robot, weight=15.0, base_weight=15.0))  # regularizes toward rest_q below
+        .add(  # regularizes toward rest_q and rest_T_world_base below
+            ConfigurationCost(
+                rest_q=IKContext.REST_Q, T_world_base_rest=IKContext.REST_BASE, weight=15.0, base_weight=15.0
+            )
+        )
         .add(PositionLimit(weight=50.0))
     )
     ik = IKSolver(ik_cfg, robot=robot, target_links=hold_links, device=device)
@@ -156,18 +161,19 @@ def apply_scene_clearance(robot: Robot, clip: FullBodyClip, qpos: np.ndarray, de
     T_world_base = pose7_to_tf_mat(qpos[:, :7]).astype(np.float32)
     T_world_link = robot.forward_kinematics_via_matrix_numpy(qpos[:, 7 : 7 + num_dofs], T_world_base, device=device)
     T_world_hold = T_world_link[:, [spec.link_names.index(link_name) for link_name in hold_links]]
-    q_current = torch.from_numpy(qpos[:, 7 : 7 + num_dofs].astype(np.float32)).to(device)
-    T_world_base_current = torch.from_numpy(T_world_base).to(device)
-    snap = ik.solve_torch(
-        torch.from_numpy(T_world_hold.astype(np.float32)).to(device),
-        init_q=q_current,
-        init_T_world_base=T_world_base_current,
-        rest_q=q_current,
-        rest_T_world_base=T_world_base_current,  # ConfigurationTask holds the current pose, not the default rest
-    )
+    q_current = np.ascontiguousarray(qpos[:, 7 : 7 + num_dofs], dtype=np.float32)
+    init, rest = [  # the current pose: ConfigurationCost holds it (`rest`), not the default rest
+        robot.state(
+            q=wp.from_numpy(q_current, dtype=wp.float32, device=device),
+            T_world_base=se3_from_matrix(wp.from_numpy(T_world_base, dtype=wp.mat44, device=device)),
+        )
+        for _ in range(2)
+    ]
+    snap = ik.solve_numpy(T_world_hold.astype(np.float32), init_state=init, rest_state=rest)
     qpos = qpos.copy()
-    qpos[:, 7 : 7 + num_dofs] = snap.q.cpu().numpy()
-    qpos[:, :7] = tf_mat_to_pose7(snap.T_world_base.cpu().numpy())
+    limits = robot.spec.actuated_joint_limits.astype(np.float32)
+    qpos[:, 7 : 7 + num_dofs] = np.clip(snap.q.numpy(), limits[:, 0], limits[:, 1])  # PositionLimit is soft
+    qpos[:, :7] = tf_mat_to_pose7(se3_to_matrix(snap.T_world_base).numpy())
     return qpos
 
 

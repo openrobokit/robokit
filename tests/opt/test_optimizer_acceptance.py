@@ -3,7 +3,7 @@ from typing import Tuple
 import numpy as np
 import warp as wp
 
-from robokit.opt.lm_optimizer import LMOptimizerConfig, lm_accept_reject_cost_kernel
+from robokit.opt.lm.optimizer import LMOptimizerConfig, lm_accept_reject_cost_kernel
 
 
 class TestWarpOptimizerAcceptance:

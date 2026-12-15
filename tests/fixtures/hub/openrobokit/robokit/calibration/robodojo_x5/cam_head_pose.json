@@ -1,0 +1,29 @@
+{
+ "_": "RoboDojo cam_head (roboskills skills/robodojo/scripts/cams.json, OpenCV optical frame) relative to the table top at the workspace center (0, -0.1, 0.765) of RoboDojo's world.",
+ "T_base_camera": [
+  [
+   1.0,
+   -3.9e-05,
+   0.000107,
+   -2.3e-05
+  ],
+  [
+   -8.7e-05,
+   -0.866332,
+   0.499468,
+   -0.309029
+  ],
+  [
+   7.4e-05,
+   -0.499468,
+   -0.866332,
+   0.541127
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ]
+}

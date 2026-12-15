@@ -3,52 +3,51 @@
 # pyright: reportGeneralTypeIssues=false
 # pyright: reportIndexIssue=false
 # pyright: reportOperatorIssue=false
-"""MPPI trajectory optimization.
-
-MPPI: https://arxiv.org/abs/1509.01149.
-"""
+"""Trajectory optimization by model predictive path integral (MPPI) control."""
 
 import dataclasses
 import weakref
+import zlib
 from dataclasses import field
 from enum import Enum
-from typing import TYPE_CHECKING, Callable, List, Literal, Optional, Sequence, Tuple, Union, cast
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, Union, cast
 
 import numpy as np
 import warp as wp
 
+from robokit.costs.composite_cost import CompositeCost
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.frame_cost import FrameCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.sparse.trajectory_collision_cost import TrajectoryCollisionCost
+from robokit.costs.sparse.trajectory_limit_cost import TrajectoryLimitCost
+from robokit.costs.sparse.trajectory_position_cost import TrajectoryPositionCost
+from robokit.costs.sparse.trajectory_self_collision_cost import TrajectorySelfCollisionCost
+from robokit.costs.sparse.trajectory_smoothness_cost import TrajectorySmoothnessCost
+from robokit.costs.trajectory_cost import TrajectoryCost
 from robokit.helpers.motion_plan.gradient_trajectory_optimizer import (
     MotionPlanContext,
     _active_dof_mask_kernel,
     _build_terms,
     _dof_links,
 )
-from robokit.helpers.motion_plan.motion_plan_score_task import MotionPlanScoreTask
+from robokit.helpers.motion_plan.motion_plan_score_cost import MotionPlanScoreCost
 from robokit.lie.se3 import se3_identity
 from robokit.lie.se3_kernels import se3_exp_map_func, se3_inverse_func, se3_log_map_func, se3_multiply_func
+from robokit.opt.optimizer import ResidualCost
 from robokit.opt.population_solver import PopulationSolver, PopulationSolverConfig, Stage
 from robokit.opt.sampler import GaussianSampler, GaussianSamplerConfig
-from robokit.opt.var_values import Var, VarKey, VarValues, VectorVar
+from robokit.opt.var_values import Var, VarValues, VectorVar
 from robokit.robo.robot import Robot
 from robokit.robo.robot_state import RobotState
-from robokit.terms.composite_task import CompositeTask
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.frame_task import FrameTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.sparse.trajectory_collision_task import TrajectoryCollisionTask
-from robokit.terms.sparse.trajectory_limit_task import TrajectoryLimitTask
-from robokit.terms.sparse.trajectory_position_task import TrajectoryPositionTask
-from robokit.terms.sparse.trajectory_self_collision_task import TrajectorySelfCollisionTask
-from robokit.terms.sparse.trajectory_smoothness_task import TrajectorySmoothnessTask
-from robokit.terms.task import ResidualTask
-from robokit.terms.trajectory_task import TrajectoryTask
 from robokit.utils import warp_utils
 from robokit.utils.warp_utils import resolve_device, wp_device_type, wp_vec6, wp_vec7
 
 
 if TYPE_CHECKING:
     from robokit.geom import WarpScene
-    from robokit.helpers.motion_plan.motion_planner import OnlineState
+    from robokit.helpers.motion_plan.segment_motion_planner import PlanState
 
 
 # --- kernels ---------------------------------------------------------------
@@ -57,7 +56,7 @@ def _set_link_position_targets_kernel(
     T_world_target: wp.array2d(dtype=wp_vec7),  # (candidate rows, target links): the first link's position
     out: wp.array3d(dtype=wp.float32),
 ):
-    draw, frame = wp.tid()  # type: ignore
+    draw, frame = wp.tid()  # pyright: ignore[reportAssignmentType]
     target = T_world_target[draw // (out.shape[0] // T_world_target.shape[0]), 0]  # the draws share their row's
     out[draw, frame, 0] = target[0]
     out[draw, frame, 1] = target[1]
@@ -77,12 +76,7 @@ def _settle_std_kernel(
     std_scale: wp.array1d(dtype=wp.float32),
     std_reset: wp.array2d(dtype=wp.float32),
 ):
-    """Reopen sampler width using `scale_in`, or end-effector distance to `target` with `use_fk`.
-
-    Distance cases:
-    - Outside `settle_radius`: use `init_std`.
-    - Inside `settle_radius`: use `min_std`.
-    """
+    """Reopen the sampler width from `scale_in`, or by the end effector's distance to `target` with `use_fk`."""
     batch_idx, dim_idx = wp.tid()  # pyright: ignore[reportAssignmentType]
     scale = scale_in[batch_idx]
     if use_fk != 0:
@@ -250,7 +244,7 @@ def _color_noise_kernel(
                     interval = knot_idx
             first = knot_frames[interval]
             second = knot_frames[interval + 1]
-            if frame_idx == first or frame_idx == second:  # noqa: PLR1714
+            if frame_idx == first or frame_idx == second:  # noqa: PLR1714, SIM109  (Warp kernels have no `in` operator)
                 raw_first = value
             else:
                 alpha = wp.float32(frame_idx - first) / wp.float32(second - first)
@@ -262,13 +256,12 @@ def _color_noise_kernel(
 
 # --- acceleration control space --------------------------------------------
 class AccelerationTrajectory(VarValues):
-    """Acceleration actions with lazy joint-trajectory rollout; the tangent contains actions only.
+    """Acceleration actions whose joint trajectory `robot` rolls out when next read; the tangent is actions only."""
 
-    Operations:
-    - `integrate`: add to actions and invalidate the trajectory.
-    - `robot`: roll out from the start state when terms next read it.
-    - Copy into draws: copy actions without rolling out the center.
-    """
+    @property
+    def additive_tangent(self) -> bool:
+        """True: `integrate` adds to the actions, so samplers may write them directly, then `invalidate`."""
+        return True
 
     def __init__(self, action: VectorVar, robot: RobotState, rollout: "weakref.WeakMethod"):
         super().__init__({VarKey.ACTION: action, VarKey.ROBOT: robot})
@@ -341,38 +334,205 @@ class AccelerationTrajectory(VarValues):
         self._stale = True
         return self
 
+    def invalidate(self):
+        """The actions changed: roll the trajectory out again when next read."""
+        super().invalidate()
+        self._stale = True
 
-def _default_mppitrajectoryoptimizer_terms() -> List[ResidualTask]:
+    def fused_var(self) -> "_RolloutState":
+        """The fused optimizers' one variable: the trajectory, each frame rolled out from the actions on its threads."""
+        return _RolloutState(self)
+
+
+class _RolloutState:
+    """An `AccelerationTrajectory`'s trajectory as fused scoring reads it: the robot state's, its `load` the rollout."""
+
+    def __init__(self, trajectory: AccelerationTrajectory):
+        self._trajectory = trajectory
+        self._robot = cast(RobotState, VarValues.get(trajectory, VarKey.ROBOT))  # (without rolling it out)
+
+    def __getattr__(self, name: str) -> Any:  # what the terms read: the trajectory robot state's
+        return getattr(self._robot, name)
+
+    def precompute_func(self, evaluate_jacobians: bool = False) -> Optional[Tuple[Any, Any]]:
+        """The robot's per-frame FK (or the terms' state) on the rollout's args."""
+        robot = self._robot.precompute_func(evaluate_jacobians)
+        if robot is None:
+            return None
+        args = self._args()
+        return _get_rollout_func("state" if evaluate_jacobians else "precompute", robot[0], args._cls), args
+
+    def load_func(self) -> Optional[Tuple[Any, Any]]:
+        """Each frame's joint and base rolled out from the start state by the actions, as `_rollout`."""
+        robot = self._robot.precompute_func()
+        if robot is None:
+            return None
+        spec, (frames, width) = self._robot.spec, self._robot._frames()
+        static = (
+            spec.num_actuated_joints,
+            spec.num_nonfixed_joints,
+            frames,
+            width,
+            bool(self._robot.has_floating_base),
+        )
+        args = self._args()
+        return _get_rollout_func("load", static, args._cls), args
+
+    def store_func(self) -> Optional[Tuple[Any, Any]]:
+        """Nothing: scoring reads the actions, never writes them."""
+        args = self._args()
+        return _get_rollout_func("store", None, args._cls), args
+
+    def integrate_func(self, width: int) -> None:
+        return None  # (the tangent is the actions': scoring only)
+
+    def _args(self) -> Any:  # pragma: no cover (fused, CUDA only)
+        """The rollout's arrays and the robot's args, one struct while they are the same."""
+        optimizer = self._trajectory._rollout().__self__
+        action = cast(VectorVar, self._trajectory.get(VarKey.ACTION)).x
+        robot = cast(Tuple[Any, Any], self._robot.precompute_func())[1]
+        base = optimizer._base_dofs > 0
+        arrays = (robot, action, optimizer.q0, optimizer.v0, optimizer.dt_schedule, optimizer.velocity_limit)
+        arrays += (optimizer.q_lower, optimizer.q_upper, float(optimizer._acceleration_limit))
+        arrays += (optimizer.base_T0, optimizer.base_twist0) if base else ()
+        cached = self._trajectory.__dict__.get("_rollout_args")
+        if cached is None or not all(a is b or a == b for a, b in zip(cached[1], arrays)):
+            Args = _get_rollout_args(robot._cls)
+            args = Args()
+            args.robot, args.action, args.q0, args.v0, args.dt, args.velocity_limit = arrays[:6]
+            args.q_lower, args.q_upper, args.acceleration_limit = arrays[6:9]
+            if base:
+                args.T0, args.twist0 = arrays[9], arrays[10]
+            cached = self._trajectory._rollout_args = (args, arrays)
+        return cached[0]
+
+
+_ROLLOUT_CACHE: Dict[tuple, Any] = {}
+
+
+def _get_rollout_args(Robot_: Any) -> Any:
+    """The rollout's device args: the robot's (its FK) and the start state, actions and limits `_rollout` reads."""
+    if ("args", Robot_.key) not in _ROLLOUT_CACHE:
+
+        class RolloutArgs:
+            robot: Robot_  # pyright: ignore[reportInvalidTypeForm]
+            action: wp.array2d(dtype=wp.float32)  # (batch, frames * joints)
+            q0: wp.array2d(dtype=wp.float32)  # each instance's start joints and velocities
+            v0: wp.array2d(dtype=wp.float32)
+            dt: wp.array1d(dtype=wp.float32)  # each frame's step
+            velocity_limit: wp.array1d(dtype=wp.float32)
+            q_lower: wp.array1d(dtype=wp.float32)
+            q_upper: wp.array1d(dtype=wp.float32)
+            acceleration_limit: float
+            T0: wp.array1d(dtype=wp_vec7)  # a floating base's start pose and its measured twist
+            twist0: wp.array1d(dtype=wp_vec6)
+
+        RolloutArgs.__name__ = RolloutArgs.__qualname__ = f"_RolloutArgs_{zlib.crc32(Robot_.key.encode()):x}"
+        _ROLLOUT_CACHE["args", Robot_.key] = wp.struct(RolloutArgs)
+    return _ROLLOUT_CACHE["args", Robot_.key]
+
+
+def _get_rollout_func(kind: str, inner: Any, Args: Any) -> Any:
+    """The rollout variable's `kind` function: "load" (`inner` its static shape), "store", or the robot's `inner`."""
+    key = (kind, inner if kind in ("load", "store") else inner.key, Args.key)
+    if key in _ROLLOUT_CACHE:
+        return _ROLLOUT_CACHE[key]
+    wp_vec8 = wp.types.vector(length=8, dtype=wp.float32)
+    if kind == "load":
+        NQ, NT, F, W, BASE = inner
+
+        def load(args: Args, problem: int, thread: int) -> wp_vec8:
+            # frame f's joint (thread f * W + t) and the base, each rolled out over frames 1 to f
+            f = wp.min(thread // W, F - 1)
+            t = thread % W
+            lt = wp.min(t, NT - 1)
+            j = args.robot.thread_actuated_joints[lt]  # the actuated joint driving it (a mimic joint's)
+            row = problem * args.q0.shape[0] // args.action.shape[0]  # the start row: draws share their center's
+            position = float(args.q0[row, j])  # (copies: the loop reassigns them)
+            velocity = float(args.v0[row, j])
+            for k in range(1, f + 1):
+                dt = args.dt[k]
+                accel = wp.clamp(args.action[problem, k * NQ + j], -args.acceleration_limit, args.acceleration_limit)
+                velocity = wp.clamp(velocity + accel * dt, -args.velocity_limit[j], args.velocity_limit[j])
+                position = wp.clamp(position + velocity * dt, args.q_lower[j], args.q_upper[j])
+            m = args.robot.thread_mimic[lt]
+            q = wp.where(t < NT, wp.where(t < NQ, position, m[0] * position + m[1]), 0.0)
+            T = wp_vec7(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
+            if wp.static(BASE):  # carried along at the measured twist, clamped to 1
+                T = wp_vec7(args.T0[row])
+                twist = wp_vec6(args.twist0[row])
+                for axis in range(6):
+                    twist[axis] = wp.clamp(twist[axis], -1.0, 1.0)
+                for k in range(1, f + 1):
+                    T = se3_multiply_func(T, se3_exp_map_func(twist * args.dt[k], wp.float32(1e-6)))
+            return wp_vec8(q, T[0], T[1], T[2], T[3], T[4], T[5], T[6])
+
+        func = load
+    elif kind == "store":
+
+        def store(args: Args, problem: int, thread: int, value: wp_vec8):
+            pass
+
+        func = store
+    elif kind == "precompute":
+
+        def precompute(args: Args, thread: int, first_thread: int, value: wp_vec8) -> wp_vec7:
+            return inner(args.robot, thread, first_thread, value)
+
+        func = precompute
+    else:
+        K = inner.func.__annotations__["return"]  # the robot's thread state
+
+        def state(
+            args: Args,
+            problem: int,
+            num_problems: int,
+            thread: int,
+            first_thread: int,
+            mask: wp.array1d(dtype=wp.float32),
+            has_mask: int,
+            value: wp_vec8,
+            frame: wp_vec7,
+        ) -> K:
+            return inner(args.robot, problem, num_problems, thread, first_thread, mask, has_mask, value, frame)
+
+        func = state
+    func.__name__ = func.__qualname__ = f"_rollout_{kind}_{zlib.crc32(repr(key).encode()):x}"
+    _ROLLOUT_CACHE[key] = wp.func(func)
+    return _ROLLOUT_CACHE[key]
+
+
+def _default_mppitrajectoryoptimizer_terms() -> List[ResidualCost]:
     ctx = MotionPlanContext
     return [
         # first, so its term streams fork first: the swept cost runs longest and otherwise waits for SMs
-        TrajectoryCollisionTask(
+        TrajectoryCollisionCost(
             scene=ctx.SCENE,
             scene_indices=ctx.SCENE_INDICES,
             weight=0.0,
             margin=0.01,
             name="collision",
         ),
-        TrajectoryTask(
-            FrameTask(
+        TrajectoryCost(
+            FrameCost(
                 frame_index=ctx.TARGET_LINKS, T_world_target=ctx.TARGET, position_weight=0.0, orientation_weight=0.0
             ),
             frame_indices=[-1],
             name="target",
         ),
-        TrajectoryTask(ConfigurationTask(rest_q=ctx.START_Q, weight=100.0), frame_indices=[0], name="start"),
-        TrajectorySmoothnessTask(weight=0.0, smooth_boundary=False, name="smoothness"),
-        TrajectorySmoothnessTask(weight=0.0, order=3, dt=ctx.STEP, name="jerk_smoothness"),
-        TrajectorySmoothnessTask(weight=0.0, order=2, dt=ctx.STEP, name="acceleration_smoothness"),
-        TrajectoryLimitTask(
+        TrajectoryCost(ConfigurationCost(rest_q=ctx.START_Q, weight=100.0), frame_indices=[0], name="start"),
+        TrajectorySmoothnessCost(weight=0.0, smooth_boundary=False, name="smoothness"),
+        TrajectorySmoothnessCost(weight=0.0, order=3, dt=ctx.STEP, name="jerk_smoothness"),
+        TrajectorySmoothnessCost(weight=0.0, order=2, dt=ctx.STEP, name="acceleration_smoothness"),
+        TrajectoryLimitCost(
             order=1, upper=ctx.VELOCITY_LIMITS, weight=1.0, dt=ctx.STEP, stencil="forward", name="velocity_limit"
         ),
-        TrajectoryTask(PositionLimit(weight=100.0), name="position_limit"),
-        TrajectoryTask(ConfigurationTask(rest_q="midrange", weight=0.01), name="rest"),
-        TrajectorySelfCollisionTask(weight=10.0, name="self_collision"),
-        TrajectoryTask(ConfigurationTask(rest_q=ctx.GOAL_Q, weight=0.0), frame_indices=[-1], name="goal"),
-        TrajectoryTask(ConfigurationTask(rest_q=ctx.GOAL_Q, weight=0.0), name="goal_rest"),
-        TrajectoryPositionTask(
+        TrajectoryCost(PositionLimit(weight=100.0), name="position_limit"),
+        TrajectoryCost(ConfigurationCost(rest_q="midrange", weight=0.01), name="rest"),
+        TrajectorySelfCollisionCost(weight=10.0, name="self_collision"),
+        TrajectoryCost(ConfigurationCost(rest_q=ctx.GOAL_Q, weight=0.0), frame_indices=[-1], name="goal"),
+        TrajectoryCost(ConfigurationCost(rest_q=ctx.GOAL_Q, weight=0.0), name="goal_rest"),
+        TrajectoryPositionCost(
             frame_index=ctx.EE_LINK, target_positions=ctx.LINK_TARGETS, weight=0.0, name="link_position"
         ),
     ]
@@ -434,6 +594,8 @@ class ColoredGaussianSampler(GaussianSampler):
         self.num_frames, self.num_dofs, self.noise_filter = num_frames, num_dofs, noise_filter
         self.knot_frames = wp.array(knot_frames, dtype=wp.int32, device=self._device)
         self.knot_count = knot_count
+        # for the fused draw, which unrolls the horizon over the knots
+        self._color = (num_frames, knot_count, self.knot_frames, *noise_filter, tuple(int(k) for k in knot_frames))
 
     def fill(self, out_tangent: wp.array, iteration: int = 0) -> None:
         super().fill(out_tangent, iteration)
@@ -462,14 +624,14 @@ class ColoredGaussianSampler(GaussianSampler):
 class MppiTrajectoryOptimizerConfig:
     """Configuration for position- or acceleration-controlled trajectory MPPI."""
 
-    terms: List[ResidualTask] = field(default_factory=_default_mppitrajectoryoptimizer_terms)
-    """Task templates the stage builds from its robot, inputs, horizon and timing."""
-    score_terms: List[ResidualTask] = field(default_factory=lambda: [MotionPlanScoreTask(keep_candidate_zero=False)])
-    """Rank the candidates when there are several; several tasks combine."""
+    terms: List[ResidualCost] = field(default_factory=_default_mppitrajectoryoptimizer_terms)
+    """Cost templates the stage builds from its robot, inputs, horizon and timing."""
+    score_terms: List[ResidualCost] = field(default_factory=lambda: [MotionPlanScoreCost(keep_candidate_zero=False)])
+    """Rank the candidates when there are several; several terms combine."""
     solver: PopulationSolverConfig = field(
         default_factory=lambda: PopulationSolverConfig(stages=[Stage(50)], samplers=[ColoredGaussianSamplerConfig()])
     )
-    """One stage of sampling updates (`iters`) and trajectories per query (`num_candidates`), and one `ColoredGaussianSamplerConfig`: draws, spread and update rule. Position control draws white noise, as knots and the filter shape actions; the planner sets graph capture."""
+    """One stage of `iters` updates on `num_candidates` trajectories per query, and one colored Gaussian sampler."""
     method: Literal["mppi"] = "mppi"
     """The stage's method, which the planner dispatches on."""
     control_space: Literal["position", "acceleration"] = "position"
@@ -483,37 +645,37 @@ class MppiTrajectoryOptimizerConfig:
     dt_max: float = 0.0
     """Above the planning step: an acceleration rollout's step grows linearly to this over the horizon's second half."""
     settle_radius: float = 0.0
-    """>0: an online update narrows the spread toward the sampler's `min_std` as the end effector comes within this distance (m) of its goal."""
+    """If >0, warm updates narrow the spread toward the sampler's `min_std` within this distance (m) of the goal."""
     fresh_noise: bool = False
-    """Each online update draws new noise instead of replaying one sequence."""
+    """Each warm update draws new noise instead of replaying one sequence."""
 
-    def add(self, term: ResidualTask, *, name: Optional[str] = None) -> "MppiTrajectoryOptimizerConfig":
-        """Append a task, optionally assigning its input role.
+    def add(self, term: ResidualCost, *, name: Optional[str] = None) -> "MppiTrajectoryOptimizerConfig":
+        """Append a term, optionally assigning its input role.
 
-        >>> from robokit.terms.dense.configuration_task import ConfigurationTask
-        >>> config = MppiTrajectoryOptimizerConfig(terms=[]).add(ConfigurationTask(weight=0.1), name="rest")
-        >>> config.task("rest").weight
+        >>> from robokit.costs.dense.configuration_cost import ConfigurationCost
+        >>> config = MppiTrajectoryOptimizerConfig(terms=[]).add(ConfigurationCost(weight=0.1), name="rest")
+        >>> config.term("rest").weight
         0.1
         """
         if name is not None:
             term.name = name
         if term.name and any(t.name == term.name for t in self.terms):
-            raise ValueError(f"Duplicate task name {term.name!r}.")
+            raise ValueError(f"Duplicate term name {term.name!r}.")
         self.terms.append(term)
         return self
 
-    def task(self, name: str) -> ResidualTask:
-        """Return a named task; raise KeyError when absent.
+    def term(self, name: str) -> ResidualCost:
+        """Return a named term; raise KeyError when absent.
 
-        >>> from robokit.terms.dense.configuration_task import ConfigurationTask
-        >>> config = MppiTrajectoryOptimizerConfig(terms=[]).add(ConfigurationTask(weight=0.2), name="rest")
-        >>> config.task("rest").weight
+        >>> from robokit.costs.dense.configuration_cost import ConfigurationCost
+        >>> config = MppiTrajectoryOptimizerConfig(terms=[]).add(ConfigurationCost(weight=0.2), name="rest")
+        >>> config.term("rest").weight
         0.2
         """
         for term in self.terms:
             if term.name == name:
                 return term
-        raise KeyError(f"No task named {name!r}.")
+        raise KeyError(f"No term named {name!r}.")
 
 
 # --- optimizer -------------------------------------------------------------
@@ -522,13 +684,15 @@ class MppiTrajectoryOptimizer:
 
     Lifecycle:
         1. `__init__` stores configuration and creates the active-DOF mask.
-        2. `warmup(batch_size)` builds batch-shaped tasks, buffers, execution graphs, and the variable:
+        2. `warmup(batch_size)` builds batch-shaped terms, buffers, execution graphs, and the variable:
            a. position control samples the trajectory `RobotState` directly;
-           b. acceleration control samples an `AccelerationTrajectory`, whose actions roll out to `robot` with `ColoredGaussianSampler` noise.
-        3. `solve(...)` uses the same path for offline, cold-online, and warm-online optimization:
-           a. `_set_inputs(...)` updates tasks and restores or initializes the optimization state.
+           b. acceleration control samples an `AccelerationTrajectory`, whose actions roll out to `robot` with
+              `ColoredGaussianSampler` noise.
+        3. `solve(...)` uses the same path for a cold solve and a warm update from a caller-owned `PlanState`:
+           a. `_set_inputs(...)` updates terms and restores or initializes the optimization state.
            b. `_solver.solve(...)` runs the `PopulationSolver` schedule.
-           c. `wp.copy(...)` saves the trajectory, previous configuration, and mean action to `online_state` when provided.
+           c. `wp.copy(...)` saves the trajectory, previous configuration, and mean action to `state` when
+              provided.
     """
 
     def __init__(
@@ -539,7 +703,7 @@ class MppiTrajectoryOptimizer:
         num_frames: int,
         dt: float,
         *,
-        enable_T_world_base: bool = False,
+        optimize_base: bool = False,
         scene: Optional["WarpScene"] = None,
         use_cuda_graph: bool = True,
         acceleration_limit: float = 15.0,
@@ -551,7 +715,7 @@ class MppiTrajectoryOptimizer:
         links = [target_links] if isinstance(target_links, (str, int)) else list(target_links)
         self.target_link_indices = [robot.link_names.index(x) if isinstance(x, str) else int(x) for x in links]
         self.ee_link_index = self.target_link_indices[0]  # settling reads the first target link
-        self._base_dofs = 6 if enable_T_world_base else 0
+        self._base_dofs = 6 if optimize_base else 0
         if self._base_dofs and config.control_space != "acceleration":
             raise ValueError("A floating base needs acceleration control: it carries its measured twist.")
         self.num_frames = num_frames
@@ -600,7 +764,7 @@ class MppiTrajectoryOptimizer:
         wp.launch(
             _active_dof_mask_kernel,
             dim=(self.num_frames, self.num_dofs),
-            inputs=[self._dof_mask_wp, self.locked_frames, self._config_locked_wp, self._dof_links, None, 0],
+            inputs=[self._dof_mask_wp, self.locked_frames, self._config_locked_wp, self._dof_links],
             outputs=[self._active_dof_mask_wp],
             device=self.device,
         )
@@ -613,18 +777,23 @@ class MppiTrajectoryOptimizer:
         traj_q_init: Optional[wp.array],
         target_q_per_candidate: wp.array,
         scene_indices: wp.array,
-        online_state: Optional["OnlineState"],
+        state: Optional["PlanState"],
         explore_scale: Optional[Union[float, wp.array]],
         start_T_world_base: Optional[wp.array] = None,
     ) -> bool:
-        """Set task inputs and return whether this solve starts from `traj_q_init`."""
-        # the tasks read these buffers, so refilling them updates every task
+        """Set term inputs and return whether this solve starts from `traj_q_init`."""
+        # the terms read these buffers, so refilling them updates every term
         target, goal_q = self._goal_vec7_buf, self._target_q_per_candidate_buf
         sq = warp_utils.repeat(start_q, self.num_candidates, out=self._sq_buf)
         if self._base_dofs:
             if start_T_world_base is None:
                 raise ValueError("A floating base needs start_T_world_base.")
             warp_utils.repeat(start_T_world_base, self.num_candidates, out=self._start_state.T_world_base)
+        elif start_T_world_base is not None:  # a fixed base's mount, at every frame and for the goal's pose
+            for robot_state in (self._start_state, self._goal_state):
+                warp_utils.repeat(start_T_world_base, self.num_candidates, out=robot_state.T_world_base)
+            out = self._state.T_world_base.flatten()
+            warp_utils.repeat(start_T_world_base, self.num_candidates * self.num_frames, out=out)
         if target_q is not None:
             warp_utils.repeat(target_q, self.num_candidates, out=goal_q)
         else:
@@ -639,7 +808,7 @@ class MppiTrajectoryOptimizer:
             warp_utils.gather(
                 self._goal_state.T_world_link.reshape((-1,)), self._goal_link_rows, out=target.reshape((-1,))
             )
-        warp_utils.repeat(scene_indices, self.num_candidates, out=self._scene_indices_buf)  # the tasks' buffer
+        warp_utils.repeat(scene_indices, self.num_candidates, out=self._scene_indices_buf)  # the terms' buffer
         wp.launch(
             _set_link_position_targets_kernel,
             dim=(self._link_targets.shape[0], self.num_frames),
@@ -649,7 +818,7 @@ class MppiTrajectoryOptimizer:
         )
 
         acceleration = self._config.control_space == "acceleration"
-        cold_start = traj_q_init is not None or online_state is None or online_state.prev_q_traj is None
+        cold_start = traj_q_init is not None or state is None or state.prev_q_traj is None
         use_fk = 0
         if cold_start:
             if traj_q_init is None:
@@ -665,18 +834,18 @@ class MppiTrajectoryOptimizer:
             if acceleration:
                 self._start(sq, warm=False)
         else:
-            assert online_state is not None
+            assert state is not None
             if self.num_candidates != 1:
-                raise ValueError("Online MPPI requires num_candidates=1.")
+                raise ValueError("A warm MPPI update requires num_candidates=1.")
             if acceleration:
-                if online_state.prev_start_q is None or online_state.mean_action is None:
+                if state.prev_start_q is None or state.mean_action is None:
                     raise ValueError("Acceleration MPPI state requires prev_start_q and mean_action.")
-                wp.copy(self.prev_q, online_state.prev_start_q)
-                wp.copy(self._action.x, online_state.mean_action)
+                wp.copy(self.prev_q, state.prev_start_q)
+                wp.copy(self._action.x, state.mean_action)
                 self._start(sq, warm=True)
             else:
                 assert 0 in self._config.lock_frames, "position update must lock frame zero"
-                wp.copy(self._shift_scratch, online_state.prev_q_traj)
+                wp.copy(self._shift_scratch, state.prev_q_traj)
                 wp.launch(
                     _set_shifted_pinned_trajectory_kernel,
                     dim=self._state.q.shape,
@@ -779,7 +948,7 @@ class MppiTrajectoryOptimizer:
         out_state.invalidate()
 
     def warmup(self, batch_size: int):
-        """Build the batch-shaped tasks, buffers, and MPPI solver."""
+        """Build the batch-shaped terms, buffers, and MPPI solver."""
         if self._initialized:
             return
         config = self._config
@@ -798,6 +967,7 @@ class MppiTrajectoryOptimizer:
             (actual_batch * config.solver.num_draws, self.num_frames, 3), dtype=wp.float32, device=device
         )
         ctx = MotionPlanContext
+        self_ref = weakref.ref(self)  # weak: a strong `self` in the solver would keep the scene alive until a GC pass
         context = {
             ctx.TARGET_LINKS: self.target_link_indices,
             ctx.TARGET: self._goal_vec7_buf,
@@ -810,30 +980,29 @@ class MppiTrajectoryOptimizer:
             ctx.EE_LINK: self.ee_link_index,
             ctx.LINK_TARGETS: self._link_targets,
             ctx.CANDIDATES: self.num_candidates,
-            # weak: the solver holds the score, so a strong `self` would keep the scene alive until a GC pass
-            ctx.CANDIDATE_COSTS: lambda self_ref=weakref.ref(self): self_ref()._solver.candidate_scores,
+            ctx.CANDIDATE_COSTS: lambda: self_ref()._solver.candidate_scores,
             ctx.DRAWS: config.solver.num_draws,
             ctx.SPHERE_MASK: self._sphere_mask,
         }
         var = VarValues({VarKey.ROBOT: self._state})
         self._tasks = _build_terms(config.terms, var, context)
-        # every task that reports penetration makes a candidate infeasible through the score
-        self._collision_tasks = [task for task in self._tasks if isinstance(task, TrajectoryCollisionTask)]
+        # every term that reports penetration makes a candidate infeasible through the score
+        self._collision_tasks = [task for task in self._tasks if isinstance(task, TrajectoryCollisionCost)]
         context[ctx.COLLISION_TASKS] = self._collision_tasks
         if not self._tasks:
-            raise ValueError("Trajectory optimizer requires at least one enabled task.")
+            raise ValueError("Trajectory optimizer requires at least one enabled term.")
         self._settle_scale = wp.ones(actual_batch, dtype=wp.float32, device=self.device)
         # FK of the start configurations, for settling; a floating base needs its own pose buffer
         base_start = se3_identity(shape=(actual_batch,), device=self.device) if self._base_dofs else None
         self._start_state = self.robot.state(q=self._sq_buf, T_world_base=base_start)
-        # a joint goal's pose: forward kinematics of each candidate's goal configuration, which pose-goal tasks read
+        # a joint goal's pose: forward kinematics of each candidate's goal configuration, which pose-goal terms read
         self._goal_state = self.robot.state(q=self._target_q_per_candidate_buf, T_world_base=base_start)
         rows = np.arange(actual_batch)[:, None] * self.robot.spec.num_links + np.asarray(self.target_link_indices)
         self._goal_link_rows = wp.array(rows.ravel().astype(np.int32), dtype=wp.int32, device=device)
         score = None
         if self.num_candidates > 1 and config.score_terms:
             scores = _build_terms(config.score_terms, var, context)
-            score = scores[0] if len(scores) == 1 else CompositeTask(scores)
+            score = scores[0] if len(scores) == 1 else CompositeCost(scores)
         tangent_dim = self.num_frames * self.num_dofs
         acceleration = config.control_space == "acceleration"
         sampler = dataclasses.replace(
@@ -899,7 +1068,7 @@ class MppiTrajectoryOptimizer:
         traj_q_init: Optional[wp.array],
         target_q_per_candidate: wp.array,
         scene_indices: wp.array,
-        online_state: Optional["OnlineState"] = None,
+        state: Optional["PlanState"] = None,
         explore_scale: Optional[Union[float, wp.array]] = None,
         start_T_world_base: Optional[wp.array] = None,
     ) -> Tuple[RobotState, wp.array]:
@@ -912,8 +1081,9 @@ class MppiTrajectoryOptimizer:
             traj_q_init: Initial trajectories for a cold solve.
             target_q_per_candidate: Goal configurations for every candidate.
             scene_indices: Scene index for each query.
-            online_state: Optional caller-owned state for online updates.
+            state: Optional caller-owned state a warm update starts from, updated in place.
             explore_scale: Optional scalar or per-query exploration scale.
+            start_T_world_base: Batched start base poses, required with a floating base; a fixed base's mount.
 
         Returns:
             The selected robot state and final ranking costs.
@@ -932,25 +1102,25 @@ class MppiTrajectoryOptimizer:
             traj_q_init,
             target_q_per_candidate,
             scene_indices,
-            online_state,
+            state,
             explore_scale,
             start_T_world_base,
         )
-        if self._config.fresh_noise and online_state is not None:  # a replayed sequence would repeat its misses
-            online_state.epoch += 1
-            cast(GaussianSampler, self._solver.samplers[0]).epoch.fill_(online_state.epoch)
+        if self._config.fresh_noise and state is not None:  # a replayed sequence would repeat its misses
+            state.epoch += 1
+            cast(GaussianSampler, self._solver.samplers[0]).epoch.fill_(state.epoch)
         best_var, costs = self._solver.solve(self._var)
         robot_state = cast(RobotState, best_var.get(VarKey.ROBOT))
         if cold_start:
             self.robot.forward_kinematics(robot_state)
-        if online_state is not None:
-            if online_state.prev_q_traj is None:
-                online_state.prev_q_traj = wp.empty_like(robot_state.q)
-            wp.copy(online_state.prev_q_traj, robot_state.q)
+        if state is not None:
+            if state.prev_q_traj is None:
+                state.prev_q_traj = wp.empty_like(robot_state.q)
+            wp.copy(state.prev_q_traj, robot_state.q)
             if self._config.control_space == "acceleration":
                 if cold_start:
-                    online_state.prev_start_q = wp.zeros_like(self.prev_q)
-                    online_state.mean_action = wp.zeros_like(self._action.x)
-                wp.copy(cast(wp.array, online_state.prev_start_q), self.prev_q)
-                wp.copy(cast(wp.array, online_state.mean_action), self._action.x)
+                    state.prev_start_q = wp.zeros_like(self.prev_q)
+                    state.mean_action = wp.zeros_like(self._action.x)
+                wp.copy(cast(wp.array, state.prev_start_q), self.prev_q)
+                wp.copy(cast(wp.array, state.mean_action), self._action.x)
         return robot_state, costs

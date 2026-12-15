@@ -22,12 +22,7 @@ def compute_mount_transform(
     base_mount_mesh: Optional[trimesh.Trimesh] = None,
     ee_mount_mesh: Optional[trimesh.Trimesh] = None,
 ) -> np.ndarray:
-    """Return the EE-mount-to-base-mount transform from link-local geometry.
-
-    Mount-point priority:
-    1. Use explicit points, which are required for lateral offsets.
-    2. With `auto_mount_point`, project mesh vertices on outward axes; use the base maximum and EE minimum.
-    3. Otherwise, or for missing/empty meshes, use link origins.
+    """Return the EE-to-base mount transform from explicit mount points, mesh extremes (`auto_mount_point`) or origins.
 
     >>> from robokit.utils.ee_coord_utils import MountCoordinateSpec
     >>> base = MountCoordinateSpec("z", "x", mount_point_xyz=(0, 0, 0.1))
@@ -134,7 +129,7 @@ def assemble_mjcf(
     if output_path.exists():
         return output_path
 
-    import mujoco  # type: ignore  # lazily imported; mujoco ships only in the `mj` extra
+    import mujoco  # pyright: ignore[reportMissingImports]  # lazily imported; mujoco ships only in the `mj` extra
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -191,4 +186,31 @@ def merge_collision_spheres(output_path: Path, sources: Sequence[Tuple[Path, str
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w") as f:
         yaml.safe_dump({"collision_spheres": spheres}, f, sort_keys=False)
+    return output_path
+
+
+def merge_self_collision_ignore(output_path: Path, sources: Sequence[Tuple[Path, str]]) -> Optional[Path]:
+    r"""Merge self-collision ignore YAML files while prefixing their link names; pairs across sources stay checked.
+
+    Example:
+        >>> import tempfile
+        >>> arm = Path(tempfile.mkdtemp()) / "arm.yml"
+        >>> _ = arm.write_text("self_collision_ignore:\n  hand: [left_finger, right_finger]\n")
+        >>> merged = merge_self_collision_ignore(arm.with_name("two.yml"), [(arm, ""), (arm, "b_")])
+        >>> yaml.safe_load(merged.read_text())["self_collision_ignore"]["b_hand"]
+        ['b_left_finger', 'b_right_finger']
+    """
+    if not sources:
+        return None
+    if output_path.exists():
+        return output_path
+    ignore: Dict[str, list] = {}
+    for source, link_name_prefix in sources:
+        with open(source) as f:
+            data: Mapping[str, object] = yaml.safe_load(f)
+        for link_name, others in (data.get("self_collision_ignore") or {}).items():
+            ignore.setdefault(link_name_prefix + link_name, []).extend(link_name_prefix + o for o in others or [])
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w") as f:
+        yaml.safe_dump({"self_collision_ignore": ignore}, f, sort_keys=False)
     return output_path

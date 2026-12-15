@@ -1,7 +1,7 @@
 # /// script
 # dependencies = [
 #   "robokit[pt-cu126]",
-#   "warp-lang==1.10.1",
+#   "warp-lang==1.13.0",
 #   "tyro",
 #   "tabulate",
 #   "robot_descriptions",
@@ -28,17 +28,14 @@
 # ///
 """Run IK benchmark for all implemented solvers.
 
-Example usage:
+Usage:
     uv run scripts/benchmark/ik/run_benchmark.py --batch_sizes 1,10,100
     uv run scripts/benchmark/ik/run_benchmark.py --only RoboKit
 """
 
-import csv
 import os
-import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -55,6 +52,8 @@ from tabulate import tabulate
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
+from robokit.assets import RUNS_DIR
+from robokit.utils.benchmark_utils import write_csv
 from scripts.benchmark.ik.helper import IKBenchmarkHelper
 
 
@@ -81,7 +80,7 @@ wp.config.verify_cuda = False
 wp.init()
 
 torch.manual_seed(42)
-np.random.seed(42)
+np.random.seed(42)  # noqa: NPY002  (third-party code draws from NumPy's global state)
 
 
 @dataclass
@@ -116,41 +115,20 @@ COLUMNS = [
 ]
 
 
-def _run_info() -> str:
-    """Where the numbers came from: card, CPU, commit and date. Timings mean nothing without them."""
-    gpu = subprocess.run(
-        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, check=False
-    ).stdout.splitlines()
-    cpu = [line for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")]
-    commit = subprocess.run(
-        ["git", "-C", str(Path(__file__).parent), "rev-parse", "--short", "HEAD"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return (
-        f"gpu={gpu[0].strip() if gpu else 'unknown'}"
-        f" | cpu={cpu[0].split(':', 1)[1].strip() if cpu else 'unknown'}"
-        f" | commit={commit.stdout.strip() or 'unknown'}"
-        f" | date={datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
-    )
-
-
 def run_benchmark(cfg: Config):
     """Run every installed solver over each batch size and report mean +/- std over `num_runs` runs."""
     keys = [k.strip() for k in cfg.only.split(",") if k.strip()]
     helpers = {n: h for n, h in HELPERS.items() if h is not None and (not keys or any(k in n for k in keys))}
 
-    run_info = _run_info()
     rows = []
     for batch_size in (int(x) for x in cfg.batch_sizes.split(",")):
         for name, helper_class in helpers.items():
             print(f"  {name} (batch_size={batch_size}, num_runs={cfg.num_runs})...")
             out = helper_class(batch_size=batch_size).evaluate(num_runs=cfg.num_runs)
             # each solver's per-instance joints and errors, for inspect_cases.py
-            (Path(__file__).parent / "outputs").mkdir(exist_ok=True)
+            (RUNS_DIR / "benchmark/ik").mkdir(parents=True, exist_ok=True)
             np.savez(
-                Path(__file__).parent / "outputs" / f"{name}.batch{batch_size}.npz",
+                RUNS_DIR / "benchmark/ik" / f"{name}.batch{batch_size}.npz",
                 q=out.q,
                 position_error_mm=out.position_error_mm,
                 orientation_error_rad=out.orientation_error_rad,
@@ -181,11 +159,7 @@ def run_benchmark(cfg: Config):
         )
     )
     if cfg.save_csv:
-        with open(cfg.csv_path, "w", newline="") as handle:
-            handle.write(f"# {run_info}\n")
-            writer = csv.writer(handle)
-            writer.writerow(COLUMNS)
-            writer.writerows(rows)
+        write_csv(cfg.csv_path, [dict(zip(COLUMNS, row)) for row in rows], key=["solver", "batch"])
         print(f"saved {cfg.csv_path}")
 
 

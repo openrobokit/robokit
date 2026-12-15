@@ -1,0 +1,25 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  base_link:
+  - link_f1_1  # Adjacent
+  - link_f2_1  # Adjacent
+  - link_f3_1  # Adjacent
+  link_f1_1:
+  - link_f1_2  # Adjacent
+  - link_f1_3  # Never
+  - link_f2_1  # Never
+  - link_f3_1  # Never
+  link_f1_2:
+  - link_f1_3  # Adjacent
+  link_f2_1:
+  - link_f2_2  # Adjacent
+  - link_f2_3  # Never
+  - link_f3_1  # Never
+  link_f2_2:
+  - link_f2_3  # Adjacent
+  link_f3_1:
+  - link_f3_2  # Adjacent
+  - link_f3_3  # Never
+  link_f3_2:
+  - link_f3_3  # Adjacent

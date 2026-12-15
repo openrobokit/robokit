@@ -1,0 +1,276 @@
+<mujoco model="right_sharpa_wave">
+  <compiler angle="radian"/>
+
+  <option impratio="10" integrator="implicitfast" cone="elliptic"/>
+
+  <default>
+    <default class="sharpa">
+      <site size="0.0025 0.005 0.005" group="5" rgba="1 0 0 1"/>
+      <general biastype="affine" biasprm="0 -1"/>
+      <default class="visual">
+        <geom contype="0" conaffinity="0" group="2" density="0" material="silver"/>
+        <default class="elastomer_visual">
+          <geom material="green"/>
+        </default>
+      </default>
+      <default class="collision">
+        <geom group="3" solref="0.01" rgba="0.2 0.6 0.2 0.25"/>
+        <default class="elastomer_collision">
+          <geom solref="0.06 0.9"/>
+        </default>
+      </default>
+      <default class="CMC_joint">
+        <joint actuatorfrcrange="-3.3 3.3" armature="0.0032" damping="4.2e-05" frictionloss="0.132"/>
+      </default>
+      <default class="PCMC_joint">
+        <joint actuatorfrcrange="-0.5285 0.5285" armature="0.00012" damping="4.2e-05" frictionloss="0.012"/>
+      </default>
+      <default class="MCP_joint">
+        <joint actuatorfrcrange="-1.864 1.864" armature="0.00265" damping="2.38e-05" frictionloss="0.07456"/>
+      </default>
+      <default class="PIP_joint">
+        <joint actuatorfrcrange="-0.638 0.638" armature="0.0006" damping="4.06e-06" frictionloss="0.01276"/>
+      </default>
+      <default class="DIP_joint">
+        <joint actuatorfrcrange="-0.189369 0.189369" armature="0.00042" damping="1.21e-06" frictionloss="0.00378738"/>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <material name="silver" rgba="0.79 0.82 0.93 1"/>
+    <material name="green" rgba="0.2 1 0.2 1"/>
+  </asset>
+
+  <worldbody>
+    <body name="right_hand_C_MC" childclass="sharpa">
+      <geom name="right_hand_C_MC_visual" class="visual" size="0.0250019 0.0402136 0.0615474" pos="-0.00174881 0.00623612 0.0478992" quat="0.988358 -0.149855 -0.0248159 -0.00873462" type="box" mass="0.72045"/>
+      <geom name="palm000_collision" class="collision" size="0.00351331 0.0185762 0.0231785" pos="0.016593 0.00992691 0.0455891" quat="0.621901 0.777247 0.0950809 -0.00926501" type="box"/>
+      <geom name="palm001_collision" class="collision" size="0.00472934 0.0172785 0.0207435" pos="0.0198218 -0.0202839 0.0195876" quat="0.866641 0.48358 -0.0571957 -0.108683" type="box"/>
+      <geom name="palm002_collision" class="collision" size="0.00317798 0.0121137 0.0209648" pos="-0.00318839 -0.028697 0.029605" quat="-0.0284021 0.691273 -0.0544555 0.719979" type="box"/>
+      <geom name="palm003_collision" class="collision" size="0.00253304 0.0136542 0.0259824" pos="-0.0206915 0.0236868 0.0234472" quat="0.939822 -0.278646 -0.0325908 -0.195012" type="box"/>
+      <geom name="palm004_collision" class="collision" size="0.00445762 0.00617489 0.0284629" pos="-0.0178595 0.00951707 0.0821622" quat="0.644061 0.700752 0.222161 -0.211604" type="box"/>
+      <geom name="palm005_collision" class="collision" size="0.00275699 0.00534644 0.0281121" pos="0.0175399 0.00926889 0.0819317" quat="0.668451 0.729345 -0.103524 0.102527" type="box"/>
+      <geom name="palm006_collision" class="collision" size="0.00267438 0.00835178 0.0251422" pos="0.018809 -0.0126672 0.0526633" quat="0.997883 -0.0513837 -0.00749891 -0.039158" type="box"/>
+      <geom name="palm007_collision" class="collision" size="0.00380291 0.0105978 0.0162711" pos="0.017338 0.0209995 0.0156845" quat="0.958359 0.024639 -0.0696013 0.275857" type="box"/>
+      <geom name="palm008_collision" class="collision" size="0.00255057 0.0141194 0.0147512" pos="0.00392661 -0.0348609 0.0177999" quat="0.683327 0.0992847 -0.156846 0.70612" type="box"/>
+      <geom name="palm009_collision" class="collision" size="0.0018477 0.0148749 0.0281114" pos="-0.0219991 0.0219312 0.05368" quat="0.99742 -0.0367462 0.0401654 -0.0467918" type="box"/>
+      <geom name="palm010_collision" class="collision" size="0.003683 0.00959105 0.0192131" pos="0.0137298 0.0380523 0.0614311" quat="0.91965 0.0121814 0.106156 0.377923" type="box"/>
+      <geom name="palm011_collision" class="collision" size="0.00253238 0.0118564 0.0235678" pos="-0.00537043 0.0368715 0.0272193" quat="0.636387 -0.123928 0.100429 0.754697" type="box"/>
+      <geom name="palm012_collision" class="collision" size="0.00356289 0.00475411 0.0264768" pos="0.0214168 0.000562611 0.00264094" quat="0.457263 0.46549 -0.528714 0.542855" type="box"/>
+      <geom name="palm013_collision" class="collision" size="0.00114137 0.0176629 0.015892" pos="-0.000266114 0.021141 0.0853836" quat="0.0179891 0.706609 0.033391 0.706587" type="box"/>
+      <geom name="palm014_collision" class="collision" size="0.00117719 0.00757319 0.0158249" pos="3.89743e-05 -0.0109776 0.0790345" quat="-0.0418813 0.705651 -0.042106 0.706066" type="box"/>
+      <geom name="palm015_collision" class="collision" size="0.0014977 0.0135936 0.0172" pos="-0.00324741 0.0426579 0.0637526" quat="0.686962 0.0327168 0.0197938 0.725687" type="box"/>
+      <geom name="palm016_collision" class="collision" size="0.00404597 0.00495139 0.0186056" pos="-0.000315777 -0.0273728 0.00235771" quat="0.186395 0.684007 0.167849 0.684995" type="box"/>
+      <geom name="palm017_collision" class="collision" size="0.0026223 0.0112747 0.0165771" pos="-0.0149057 -0.0300081 0.0156922" quat="0.833547 0.294709 -0.0285903 0.466399" type="box"/>
+      <geom name="palm018_collision" class="collision" size="0.00343777 0.0054723 0.0238513" pos="-0.0206375 0.000282777 0.00181073" quat="0.590534 0.586434 -0.396839 0.387149" type="box"/>
+      <geom name="palm019_collision" class="collision" size="0.00157116 0.00959369 0.0225954" pos="-0.0224143 -0.0169974 0.0275193" quat="0.99281 -0.0591721 -0.0151135 0.102945" type="box"/>
+      <geom name="palm020_collision" class="collision" size="0.00212627 0.0132883 0.0163224" pos="0.0200343 0.00218041 0.021136" quat="0.984018 -0.0146108 -0.172036 0.0435727" type="box"/>
+      <geom name="palm021_collision" class="collision" size="0.00292835 0.0074648 0.0198783" pos="0.00840896 0.0337152 0.0249047" quat="0.945213 -0.0859982 0.0220969 0.314146" type="box"/>
+      <geom name="palm022_collision" class="collision" size="0.00143118 0.017265 0.022652" pos="-0.0221321 -0.00304571 0.0650068" quat="0.957481 -0.280606 0.0541557 0.0394697" type="box"/>
+      <geom name="palm023_collision" class="collision" size="0.00348736 0.00382026 0.0151842" pos="-0.00292875 0.0286653 0.00274109" quat="0.541114 0.361682 0.611727 0.449636" type="box"/>
+      <geom name="palm024_collision" class="collision" size="0.000974208 0.0119793 0.0207045" pos="0.0191939 0.0169012 0.0703313" quat="0.695711 0.718312 -0.0027031 0.00265356" type="box"/>
+      <geom name="palm025_collision" class="collision" size="0.00216519 0.00503901 0.0191648" pos="-0.000267191 0.000922368 0.0824021" quat="-0.270358 0.658813 -0.264877 0.650163" type="box"/>
+      <geom name="palm026_collision" class="collision" size="0.00229073 0.00319336 0.0185627" pos="0.00035586 0.0403584 0.0821045" quat="-0.0203942 0.706024 -0.0257954 0.707424" type="box"/>
+      <geom name="palm027_collision" class="collision" size="0.00195798 0.00391091 0.0221059" pos="-0.0201325 -0.0175926 0.0550952" quat="0.796767 0.0185132 0.0239249 0.603529" type="box"/>
+      <geom name="palm028_collision" class="collision" size="0.00156588 0.00451855 0.0184667" pos="-0.0189122 0.0383908 0.0617636" quat="0.943937 -0.0203339 0.0230622 -0.328692" type="box"/>
+      <geom name="palm029_collision" class="collision" size="0.000635419 0.0152947 0.0236604" pos="-0.0243183 0.00304564 0.0282367" quat="0.998765 -0.0496828 0.000940933 0.000172433" type="box"/>
+      <geom name="palm030_collision" class="collision" size="0.000114923 0.0180894 0.0231418" pos="-0.000137323 -0.0184132 0.0544848" quat="0.70689 0.0139111 0.015647 0.707013" type="box"/>
+      <geom name="palm031_collision" class="collision" size="0.000151781 0.0216351 0.0288062" pos="0.000833933 -9.11122e-05 7.7222e-05" quat="0.454154 0.543047 -0.453889 0.541137" type="box"/>
+      <site name="wrist_site"/>
+      <body name="right_thumb_CMC_VL" pos="0.01 0.026 0.0214" quat="0.707105 0 0 0.707108">
+        <inertial pos="-0.00065 0.0002 0" quat="0.557664 -0.434754 -0.557664 -0.434754" mass="0.0025" diaginertia="2.6e-07 2.12661e-07 1.34339e-07"/>
+        <joint name="right_thumb_CMC_FE" class="CMC_joint" range="-0.1745 1.9199" axis="0 0 -1"/>
+        <geom class="visual" size="0.00625026 0.0115025 0.0119054" pos="0.000942437 -0.000475817 1.16242e-08" quat="0.333282 0.623644 -0.333265 0.62364" type="box"/>
+        <geom name="right_thumb_CMC_VL_fit" size="0.0120419 0.00625" pos="0.000957197 -0.000412167 1.20218e-10" type="cylinder" group="3" rgba="0.2 0.6 0.2 0.35"/>
+        <body name="right_thumb_MC" pos="0 0.005 0" quat="0.65328 -0.653282 -0.270598 -0.270599">
+          <inertial pos="0.03643 0.01024 -0.00517" quat="-0.154462 0.683763 -0.151259 0.696943" mass="0.13587" diaginertia="4.69153e-05 4.29066e-05 1.92101e-05"/>
+          <joint name="right_thumb_CMC_AA" class="CMC_joint" range="-0.3491 0.3491" axis="0 0 -1"/>
+          <geom class="visual" size="0.0142759 0.0197031 0.0344258" pos="0.0386212 0.00995339 -0.0108626" quat="-0.148394 0.667092 -0.224364 0.694715" type="box"/>
+          <geom name="right_thumb_MC_fit" size="0.0207081 0.0169273" pos="0.0397656 0.0106861 -0.0110947" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+          <body name="right_thumb_MCP_VL" pos="0.065 0.006 -0.010392" quat="0.965926 0.25882 0 0">
+            <joint name="right_thumb_MCP_FE" class="MCP_joint" range="-0.5236 1.3963" axis="0 0 -1"/>
+            <geom class="visual" size="0.00571534 0.00965691 0.011" pos="-0.000999565 1.65146e-05 7.76926e-08" quat="0.503773 0.495338 -0.504756 0.496059" type="box" mass="8e-05"/>
+            <body name="right_thumb_PP" quat="0.707105 -0.707108 0 0">
+              <inertial pos="0.021256 0.00095 0.00092" quat="0.511613 -0.44358 0.554609 -0.483631" mass="0.03078" diaginertia="6.08344e-06 5.91207e-06 1.22148e-06"/>
+              <joint name="right_thumb_MCP_AA" class="MCP_joint" range="-0.3491 0.3491" axis="0 0 -1"/>
+              <geom class="visual" size="0.0099326 0.011621 0.0187168" pos="0.0273591 0.000164045 0.0012136" quat="0.483679 0.508013 0.48623 0.521113" type="box"/>
+              <geom name="right_thumb_PP_fit" size="0.011707 0.0137066" pos="0.0237179 8.06477e-10 0.0012143" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+              <body name="right_thumb_DP" pos="0.039 0 0" quat="0.707105 0.707108 0 0">
+                <inertial pos="0.00823663 0.00178196 -0.00099988" quat="0.255956 0.713878 0.187417 0.624291" mass="0.00998" diaginertia="1.09014e-06 1.041e-06 2.95174e-07"/>
+                <joint name="right_thumb_IP" class="PIP_joint" range="0 1.7453" axis="0 0 -1"/>
+                <geom class="visual" size="0.00966192 0.00909916 0.0159243" pos="0.0166425 0.00399285 1.60072e-06" quat="0.450185 0.450059 0.545314 0.545355" type="box"/>
+                <geom class="visual" size="0.0045239 0.00813245 0.0117311" pos="0.0213339 -0.000889919 -7.29154e-06" quat="-0.315706 0.315015 0.632584 -0.633193" type="box" material="green"/>
+                <geom name="right_thumb_fingertip_collision" class="elastomer_collision" size="0.00943065 0.00677499" pos="0.0163733 0.00176519 2.7474e-08" quat="0.508797 -0.508797 0.491045 -0.491045" type="capsule"/>
+                <site name="right_thumb_fingertip" pos="0.0276109 0 0" quat="-0.5 0.5 -0.5 0.5"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="right_index_MCP_VL" pos="0.001 0.0303 0.0959" quat="0.499998 0.500002 -0.5 0.5">
+        <inertial pos="-0.0092 0.0013 0" quat="-0.479506 0.519686 0.479506 0.519686" mass="0.00221" diaginertia="2.23e-07 1.77435e-07 1.09965e-07"/>
+        <joint name="right_index_MCP_FE" class="MCP_joint" range="-0.174533 1.5708" axis="0 0 -1"/>
+        <geom class="visual" size="0.00570009 0.0108981 0.0109999" pos="0.000524332 -8.66398e-05 -2.68114e-09" quat="0.53917 0.457493 -0.539164 0.457491" type="box"/>
+        <geom name="right_index_MCP_VL_fit" size="0.0125535 0.0057" pos="0.00165159 -0.00045 1.0897e-10" type="cylinder" group="3" rgba="0.2 0.6 0.2 0.35"/>
+        <body name="right_index_PP" quat="0.707105 -0.707108 0 0">
+          <inertial pos="0.027 0.00055 -0.00068" quat="0.502719 -0.479286 0.512565 -0.504813" mass="0.04741" diaginertia="1.14061e-05 1.10467e-05 2.15425e-06"/>
+          <joint name="right_index_MCP_AA" class="MCP_joint" range="-0.3491 0.3491" axis="0 0 -1"/>
+          <geom class="visual" size="0.00988021 0.0114564 0.0233529" pos="0.0328813 0.000154242 0.000986327" quat="0.469531 0.525303 0.441793 0.555352" type="box"/>
+          <geom name="right_index_PP_fit" size="0.0104766 0.0172474" pos="0.0305371 -8.5591e-06 0.000140714" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+          <body name="right_index_MP" pos="0.047 0 0" quat="0.707105 0.707108 0 0">
+            <inertial pos="0.01212 0.00116 0.00058" quat="0.0266408 0.732558 0.0189273 0.67992" mass="0.01824" diaginertia="2.00683e-06 1.9229e-06 5.68878e-07"/>
+            <joint name="right_index_PIP" class="PIP_joint" range="0 1.7453" axis="0 0 -1"/>
+            <geom class="visual" size="0.00855894 0.00978693 0.0186477" pos="0.017794 0.000312523 1.58077e-06" quat="0.034774 0.706268 -0.0344851 0.706248" type="box"/>
+            <geom name="right_index_MP_fit" size="0.0104174 0.0147236" pos="0.0147146 0.00118535 -4.70523e-07" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+            <body name="right_index_DP" pos="0.0315 0 0">
+              <inertial pos="0.0124856 0.00257344 -0.000107634" quat="0.0491898 0.71664 0.0584115 0.69325" mass="0.00465" diaginertia="3.15145e-07 3.09574e-07 1.34852e-07"/>
+              <joint name="right_index_DIP" class="DIP_joint" range="0 1.3963" axis="0 0 -1"/>
+              <geom class="visual" size="0.00766965 0.00763414 0.0131116" pos="0.0145794 0.00269664 5.79722e-06" quat="0.47156 0.471481 0.526632 0.527253" type="box"/>
+              <geom class="visual" size="0.0044952 0.00683334 0.0110517" pos="0.017719 -0.00229309 2.98892e-07" quat="-0.390299 0.390313 0.589626 -0.58963" type="box" material="green"/>
+              <geom name="right_index_fingertip_collision" class="elastomer_collision" size="0.00806303 0.00535098" pos="0.0139214 0.00086892 -1.32248e-06" quat="0.0228873 0.706736 -0.0228873 0.706736" type="capsule"/>
+              <site name="right_index_fingertip" pos="0.0260093 0 0" quat="-0.5 0.5 -0.5 0.5"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="right_middle_MCP_VL" pos="0 0.01 0.0989" quat="0.499998 0.500002 -0.5 0.5">
+        <inertial pos="-0.0092 0.0013 0" quat="-0.479506 0.519686 0.479506 0.519686" mass="0.00221" diaginertia="2.23e-07 1.77435e-07 1.09965e-07"/>
+        <joint name="right_middle_MCP_FE" class="MCP_joint" range="-0.174533 1.5708" axis="0 0 -1"/>
+        <geom class="visual" size="0.00570009 0.0108981 0.0109999" pos="0.000524332 -8.66398e-05 -2.68114e-09" quat="0.53917 0.457493 -0.539164 0.457491" type="box"/>
+        <geom name="right_middle_MCP_VL_fit" size="0.0125535 0.0057" pos="0.00165159 -0.00045 1.0897e-10" type="cylinder" group="3" rgba="0.2 0.6 0.2 0.35"/>
+        <body name="right_middle_PP" quat="0.707105 -0.707108 0 0">
+          <inertial pos="0.027 0.00055 -0.00068" quat="0.502719 -0.479286 0.512565 -0.504813" mass="0.04741" diaginertia="1.14061e-05 1.10467e-05 2.15425e-06"/>
+          <joint name="right_middle_MCP_AA" class="MCP_joint" range="-0.3491 0.3491" axis="0 0 -1"/>
+          <geom class="visual" size="0.00988021 0.0114564 0.0233529" pos="0.0328813 0.000154242 0.000986327" quat="0.469531 0.525303 0.441793 0.555352" type="box"/>
+          <geom name="right_middle_PP_fit" size="0.00934798 0.0172474" pos="0.0305371 -8.5591e-06 0.000140714" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+          <body name="right_middle_MP" pos="0.047 0 0" quat="0.707105 0.707108 0 0">
+            <inertial pos="0.01212 0.00116 0.00058" quat="0.0266408 0.732558 0.0189273 0.67992" mass="0.01824" diaginertia="2.00683e-06 1.9229e-06 5.68878e-07"/>
+            <joint name="right_middle_PIP" class="PIP_joint" range="0 1.7453" axis="0 0 -1"/>
+            <geom class="visual" size="0.00855894 0.00978693 0.0186477" pos="0.017794 0.000312523 1.58077e-06" quat="0.034774 0.706268 -0.0344851 0.706248" type="box"/>
+            <geom name="right_middle_MP_fit" size="0.00940724 0.0147236" pos="0.0147146 0.00118535 -4.70523e-07" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+            <body name="right_middle_DP" pos="0.0315 0 0">
+              <inertial pos="0.0124856 0.00257344 -0.000107634" quat="0.0491898 0.71664 0.0584115 0.69325" mass="0.00465" diaginertia="3.15145e-07 3.09574e-07 1.34852e-07"/>
+              <joint name="right_middle_DIP" class="DIP_joint" range="0 1.3963" axis="0 0 -1"/>
+              <geom class="visual" size="0.00766965 0.00763414 0.0131116" pos="0.0145794 0.00269664 5.79722e-06" quat="0.47156 0.471481 0.526632 0.527253" type="box"/>
+              <geom class="visual" size="0.0044952 0.00683334 0.0110517" pos="0.017719 -0.00229309 2.98892e-07" quat="-0.390299 0.390313 0.589626 -0.58963" type="box" material="green"/>
+              <geom name="right_middle_fingertip_collision" class="elastomer_collision" size="0.00806303 0.00535098" pos="0.0139214 0.00086892 -1.32248e-06" quat="0.0228873 0.706736 -0.0228873 0.706736" type="capsule"/>
+              <site name="right_middle_fingertip" pos="0.0260093 0 0" quat="-0.5 0.5 -0.5 0.5"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="right_ring_MCP_VL" pos="0.0015 -0.0103 0.0929" quat="0.499998 0.500002 -0.5 0.5">
+        <inertial pos="-0.0092 0.0013 0" quat="-0.479506 0.519686 0.479506 0.519686" mass="0.00221" diaginertia="2.23e-07 1.77435e-07 1.09965e-07"/>
+        <joint name="right_ring_MCP_FE" class="MCP_joint" range="-0.174533 1.5708" axis="0 0 -1"/>
+        <geom class="visual" size="0.00570009 0.0108981 0.0109999" pos="0.000524332 -8.66398e-05 -2.68114e-09" quat="0.53917 0.457493 -0.539164 0.457491" type="box"/>
+        <geom name="right_ring_MCP_VL_fit" size="0.0125535 0.0057" pos="0.00165159 -0.00045 1.0897e-10" type="cylinder" group="3" rgba="0.2 0.6 0.2 0.35"/>
+        <body name="right_ring_PP" quat="0.707105 -0.707108 0 0">
+          <inertial pos="0.027 0.00055 -0.00068" quat="0.502719 -0.479286 0.512565 -0.504813" mass="0.04741" diaginertia="1.14061e-05 1.10467e-05 2.15425e-06"/>
+          <joint name="right_ring_MCP_AA" class="MCP_joint" range="-0.3491 0.3491" axis="0 0 -1"/>
+          <geom class="visual" size="0.00988021 0.0114564 0.0233529" pos="0.0328813 0.000154242 0.000986327" quat="0.469531 0.525303 0.441793 0.555352" type="box"/>
+          <geom name="right_ring_PP_fit" size="0.00970157 0.0172474" pos="0.0305371 -8.5591e-06 0.000140714" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+          <body name="right_ring_MP" pos="0.047 0 0" quat="0.707105 0.707108 0 0">
+            <inertial pos="0.01212 0.00116 0.00058" quat="0.0266408 0.732558 0.0189273 0.67992" mass="0.01824" diaginertia="2.00683e-06 1.9229e-06 5.68878e-07"/>
+            <joint name="right_ring_PIP" class="PIP_joint" range="0 1.7453" axis="0 0 -1"/>
+            <geom class="visual" size="0.00855894 0.00978693 0.0186477" pos="0.017794 0.000312523 1.58077e-06" quat="0.034774 0.706268 -0.0344851 0.706248" type="box"/>
+            <geom name="right_ring_MP_fit" size="0.0104481 0.0147236" pos="0.0147146 0.00118535 -4.70523e-07" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+            <body name="right_ring_DP" pos="0.0315 0 0">
+              <inertial pos="0.0124856 0.00257344 -0.000107634" quat="0.0491898 0.71664 0.0584115 0.69325" mass="0.00465" diaginertia="3.15145e-07 3.09574e-07 1.34852e-07"/>
+              <joint name="right_ring_DIP" class="DIP_joint" range="0 1.3963" axis="0 0 -1"/>
+              <geom class="visual" size="0.00766965 0.00763414 0.0131116" pos="0.0145794 0.00269664 5.79722e-06" quat="0.47156 0.471481 0.526632 0.527253" type="box"/>
+              <geom class="visual" size="0.0044952 0.00683334 0.0110517" pos="0.017719 -0.00229316 3.69768e-07" quat="-0.390299 0.390316 0.589626 -0.589628" type="box" material="green"/>
+              <geom name="right_ring_fingertip_collision" class="elastomer_collision" size="0.00806303 0.00535098" pos="0.0139214 0.00086892 -1.32248e-06" quat="0.0228873 0.706736 -0.0228873 0.706736" type="capsule"/>
+              <site name="right_ring_fingertip" pos="0.0260093 -1.04037e-07 1.04037e-07" quat="-0.5 0.499998 -0.5 0.500002"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="right_pinky_MC" pos="0.01136 -0.0263 0.0869" quat="-1.34924e-11 3.67321e-06 1 -3.67321e-06">
+        <joint name="right_pinky_CMC" class="PCMC_joint" range="0 0.2618" axis="0 0 -1"/>
+        <geom class="visual" size="0.0128531 0.0232319 0.0316278" pos="0.0129237 -0.00696825 0.0252414" quat="0.691711 -0.0207123 -0.0144516 0.721732" type="box" mass="0.12541"/>
+        <geom class="collision" size="0.0129137 0.0253721 0.0270173" pos="0.0104657 -0.00686226 0.0343306" quat="0.691746 0.0812782 0.106151 0.709657" type="box"/>
+        <body name="right_pinky_MCP_VL" pos="0.00836 -0.0048 0" quat="-0.499998 -0.5 -0.5 0.500002">
+          <inertial pos="-0.0092 0.0013 0" quat="-0.479506 0.519686 0.479506 0.519686" mass="0.00221" diaginertia="2.23e-07 1.77435e-07 1.09965e-07"/>
+          <joint name="right_pinky_MCP_FE" class="MCP_joint" range="-0.174533 1.5708" axis="0 0 -1"/>
+          <geom class="visual" size="0.00570009 0.0108981 0.0109999" pos="0.000524332 -8.66398e-05 -2.68114e-09" quat="0.53917 0.457493 -0.539164 0.457491" type="box"/>
+          <geom name="right_pinky_MCP_VL_fit" size="0.0125535 0.0057" pos="0.00165159 -0.00045 1.0897e-10" type="cylinder" group="3" rgba="0.2 0.6 0.2 0.35"/>
+          <body name="right_pinky_PP" quat="0.707105 -0.707108 0 0">
+            <inertial pos="0.027 0.00055 -0.00068" quat="0.502719 -0.479286 0.512565 -0.504813" mass="0.04741" diaginertia="1.14061e-05 1.10467e-05 2.15425e-06"/>
+            <joint name="right_pinky_MCP_AA" class="MCP_joint" range="-0.3491 0.3491" axis="0 0 -1"/>
+            <geom class="visual" size="0.00988021 0.0114564 0.0233529" pos="0.0328813 0.000154242 0.000986327" quat="0.469531 0.525303 0.441793 0.555352" type="box"/>
+            <geom name="right_pinky_PP_fit" size="0.0106522 0.0172474" pos="0.0305371 -8.5591e-06 0.000140714" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+            <body name="right_pinky_MP" pos="0.047 0 0" quat="0.707105 0.707108 0 0">
+              <inertial pos="0.01212 0.00116 0.00058" quat="0.0266408 0.732558 0.0189273 0.67992" mass="0.01824" diaginertia="2.00683e-06 1.9229e-06 5.68878e-07"/>
+              <joint name="right_pinky_PIP" class="PIP_joint" range="0 1.7453" axis="0 0 -1"/>
+              <geom class="visual" size="0.00855894 0.00978693 0.0186477" pos="0.017794 0.000312523 1.58077e-06" quat="0.034774 0.706268 -0.0344851 0.706248" type="box"/>
+              <geom name="right_pinky_MP_fit" size="0.00990499 0.0147236" pos="0.0147146 0.00118535 -4.70523e-07" quat="0.707107 0 0.707107 0" type="capsule" group="3" rgba="0.2 0.6 0.2 0.35"/>
+              <body name="right_pinky_DP" pos="0.0315 0 0">
+                <inertial pos="0.0124856 0.00257344 -0.000107634" quat="0.0491898 0.71664 0.0584115 0.69325" mass="0.00465" diaginertia="3.15145e-07 3.09574e-07 1.34852e-07"/>
+                <joint name="right_pinky_DIP" class="DIP_joint" range="0 1.3963" axis="0 0 -1"/>
+                <geom class="visual" size="0.00766965 0.00763414 0.0131116" pos="0.0145794 0.00269664 5.79722e-06" quat="0.47156 0.471481 0.526632 0.527253" type="box"/>
+                <geom class="visual" size="0.0044952 0.00683334 0.0110517" pos="0.017719 -0.00229309 2.98892e-07" quat="-0.390299 0.390313 0.589626 -0.58963" type="box" material="green"/>
+                <geom name="right_pinky_fingertip_collision" class="elastomer_collision" size="0.00806303 0.00535098" pos="0.0139214 0.00086892 -1.32248e-06" quat="0.0228873 0.706736 -0.0228873 0.706736" type="capsule"/>
+                <site name="right_pinky_fingertip" pos="0.0260093 0 0" quat="-0.5 0.5 -0.5 0.5"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude body1="right_hand_C_MC" body2="right_thumb_CMC_VL"/>
+    <exclude body1="right_hand_C_MC" body2="right_thumb_MC"/>
+    <exclude body1="right_hand_C_MC" body2="right_index_MCP_VL"/>
+    <exclude body1="right_hand_C_MC" body2="right_middle_MCP_VL"/>
+    <exclude body1="right_hand_C_MC" body2="right_ring_MCP_VL"/>
+    <exclude body1="right_hand_C_MC" body2="right_pinky_MC"/>
+    <exclude body1="right_hand_C_MC" body2="right_pinky_MCP_VL"/>
+    <exclude body1="right_thumb_CMC_VL" body2="right_thumb_MC"/>
+    <exclude body1="right_thumb_MC" body2="right_thumb_PP"/>
+    <exclude body1="right_thumb_PP" body2="right_thumb_DP"/>
+    <exclude body1="right_index_MCP_VL" body2="right_index_PP"/>
+    <exclude body1="right_index_MCP_VL" body2="right_middle_MCP_VL"/>
+    <exclude body1="right_index_PP" body2="right_index_MP"/>
+    <exclude body1="right_index_MP" body2="right_index_DP"/>
+    <exclude body1="right_middle_MCP_VL" body2="right_middle_PP"/>
+    <exclude body1="right_middle_MCP_VL" body2="right_ring_MCP_VL"/>
+    <exclude body1="right_middle_PP" body2="right_middle_MP"/>
+    <exclude body1="right_middle_MP" body2="right_middle_DP"/>
+    <exclude body1="right_ring_MCP_VL" body2="right_ring_PP"/>
+    <exclude body1="right_ring_MCP_VL" body2="right_pinky_MCP_VL"/>
+    <exclude body1="right_ring_PP" body2="right_ring_MP"/>
+    <exclude body1="right_ring_MP" body2="right_ring_DP"/>
+    <exclude body1="right_pinky_MC" body2="right_pinky_MCP_VL"/>
+    <exclude body1="right_pinky_MCP_VL" body2="right_pinky_PP"/>
+    <exclude body1="right_pinky_PP" body2="right_pinky_MP"/>
+    <exclude body1="right_pinky_MP" body2="right_pinky_DP"/>
+  </contact>
+
+  <actuator>
+    <general name="right_thumb_CMC_FE" class="sharpa" joint="right_thumb_CMC_FE" ctrlrange="-0.1745 1.9199" gainprm="6.95" biasprm="0 -6.95 -0.284283"/>
+    <general name="right_thumb_CMC_AA" class="sharpa" joint="right_thumb_CMC_AA" ctrlrange="-0.3491 0.3491" gainprm="13.2" biasprm="0 -13.2 -0.40313"/>
+    <general name="right_thumb_MCP_FE" class="sharpa" joint="right_thumb_MCP_FE" ctrlrange="-0.5236 1.3963" gainprm="4.76" biasprm="0 -4.76 -0.203682"/>
+    <general name="right_thumb_MCP_AA" class="sharpa" joint="right_thumb_MCP_AA" ctrlrange="-0.3491 0.3491" gainprm="6.62" biasprm="0 -6.62 -0.240235"/>
+    <general name="right_thumb_IP" class="sharpa" joint="right_thumb_IP" ctrlrange="0 1.7453" gainprm="0.9" biasprm="0 -0.9 -0.0418888"/>
+    <general name="right_index_MCP_FE" class="sharpa" joint="right_index_MCP_FE" ctrlrange="-0.174533 1.5708" gainprm="4.76" biasprm="0 -4.76 -0.207769"/>
+    <general name="right_index_MCP_AA" class="sharpa" joint="right_index_MCP_AA" ctrlrange="-0.3491 0.3491" gainprm="6.62" biasprm="0 -6.62 -0.245069"/>
+    <general name="right_index_PIP" class="sharpa" joint="right_index_PIP" ctrlrange="0 1.7453" gainprm="0.9" biasprm="0 -0.9 -0.0423"/>
+    <general name="right_index_DIP" class="sharpa" joint="right_index_DIP" ctrlrange="0 1.3963" gainprm="0.9" biasprm="0 -0.9 -0.0350396"/>
+    <general name="right_middle_MCP_FE" class="sharpa" joint="right_middle_MCP_FE" ctrlrange="-0.174533 1.5708" gainprm="4.76" biasprm="0 -4.76 -0.207769"/>
+    <general name="right_middle_MCP_AA" class="sharpa" joint="right_middle_MCP_AA" ctrlrange="-0.3491 0.3491" gainprm="6.62" biasprm="0 -6.62 -0.245069"/>
+    <general name="right_middle_PIP" class="sharpa" joint="right_middle_PIP" ctrlrange="0 1.7453" gainprm="0.9" biasprm="0 -0.9 -0.0423"/>
+    <general name="right_middle_DIP" class="sharpa" joint="right_middle_DIP" ctrlrange="0 1.3963" gainprm="0.9" biasprm="0 -0.9 -0.0350396"/>
+    <general name="right_ring_MCP_FE" class="sharpa" joint="right_ring_MCP_FE" ctrlrange="-0.174533 1.5708" gainprm="4.76" biasprm="0 -4.76 -0.207769"/>
+    <general name="right_ring_MCP_AA" class="sharpa" joint="right_ring_MCP_AA" ctrlrange="-0.3491 0.3491" gainprm="6.62" biasprm="0 -6.62 -0.245069"/>
+    <general name="right_ring_PIP" class="sharpa" joint="right_ring_PIP" ctrlrange="0 1.7453" gainprm="0.9" biasprm="0 -0.9 -0.0423"/>
+    <general name="right_ring_DIP" class="sharpa" joint="right_ring_DIP" ctrlrange="0 1.3963" gainprm="0.9" biasprm="0 -0.9 -0.0350396"/>
+    <general name="right_pinky_CMC" class="sharpa" joint="right_pinky_CMC" ctrlrange="0 0.2618" gainprm="1.38" biasprm="0 -1.38 -0.0311093"/>
+    <general name="right_pinky_MCP_FE" class="sharpa" joint="right_pinky_MCP_FE" ctrlrange="-0.174533 1.5708" gainprm="4.76" biasprm="0 -4.76 -0.207739"/>
+    <general name="right_pinky_MCP_AA" class="sharpa" joint="right_pinky_MCP_AA" ctrlrange="-0.3491 0.3491" gainprm="6.62" biasprm="0 -6.62 -0.244945"/>
+    <general name="right_pinky_PIP" class="sharpa" joint="right_pinky_PIP" ctrlrange="0 1.7453" gainprm="0.9" biasprm="0 -0.9 -0.0422995"/>
+    <general name="right_pinky_DIP" class="sharpa" joint="right_pinky_DIP" ctrlrange="0 1.3963" gainprm="0.9" biasprm="0 -0.9 -0.0350395"/>
+  </actuator>
+</mujoco>

@@ -1,131 +1,56 @@
-"""ToddlerBot 2xc retargeting preset."""
+"""ToddlerBot 2xc presets: whole clips from SMPL-X, SOMA or LAFAN1 humans; `_sc` also clear of itself."""
 
-import numpy as np
+import copy
+import dataclasses
 
 from robokit.assets.robots.humanoids import toddlerbot_2xc
-from robokit.helpers.humanoid_retargeting.config import (
-    HumanoidContext,
-    HumanoidRetargeterOnlineConfig,
-    LinkMapping,
-)
-from robokit.opt.lm_optimizer import LMOptimizerConfig
-from robokit.opt.population_solver import PopulationSolverConfig, Stage
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.frame_task import FrameTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.scene_collision_task import SceneCollisionTask
-from robokit.terms.dense.self_collision_task import SelfCollisionTask
-from robokit.terms.dense.smoothness_task import SmoothnessTask
-from robokit.terms.dense.velocity_limit_task import VelocityLimitTask
+from robokit.helpers.humanoid_retargeting.config import HumanoidRetargeterOfflineConfig
+from robokit.helpers.humanoid_retargeting.skeletons import LAFAN1_SKELETON, SOMA_SKELETON
 
 
-toddy = HumanoidRetargeterOnlineConfig(
+# each body part's ToddlerBot 2xc link; offsets and scales follow from both T-poses when a retargeter loads
+TODDY_LINKS = {
+    "pelvis": "pelvis_link",
+    "spine3": "torso",
+    "left_hip": "left_hip_yaw_link",
+    "left_knee": "left_knee_link",
+    "left_ankle": "left_ankle_roll_link",
+    "left_shoulder": "left_shoulder_yaw_link",
+    "left_elbow": "left_elbow_roll_link",
+    "left_wrist": "left_hand",
+    "right_hip": "right_hip_yaw_link",
+    "right_knee": "right_knee_link",
+    "right_ankle": "right_ankle_roll_link",
+    "right_shoulder": "right_shoulder_yaw_link",
+    "right_elbow": "right_elbow_roll_link",
+    "right_wrist": "right_hand",
+}
+
+toddy_smplx = HumanoidRetargeterOfflineConfig(
     urdf_path=str(toddlerbot_2xc.URDF_PATH),
-    human_root_name="pelvis",
-    human_height_assumption=1.8,
-    velocity_limit_dt=0.03333333,
-    velocity_clamp_scale=0.8,
-    solver=PopulationSolverConfig(
-        stages=[Stage(6, 4, LMOptimizerConfig(lm_lambda=1.5)), Stage(3, 1)],
-        cuda_graph_mode="full",
-    ),
-    scale_table={
-        "pelvis": 0.316,
-        "spine3": 0.316,
-        "left_hip": 0.316,
-        "left_knee": 0.316,
-        "left_foot": 0.316,
-        "left_elbow": 0.316,
-        "left_wrist": 0.316,
-        "right_hip": 0.316,
-        "right_knee": 0.316,
-        "right_foot": 0.316,
-        "right_elbow": 0.316,
-        "right_wrist": 0.316,
-    },
-    link_mapping={
-        "pelvis_link": LinkMapping(
-            "pelvis", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "torso": LinkMapping(
-            "spine3", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_hip_roll_link": LinkMapping(
-            "left_hip", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_knee_link": LinkMapping(
-            "left_knee", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_ankle_roll_link": LinkMapping(
-            "left_foot", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_elbow_roll_link": LinkMapping(
-            "left_elbow", np.zeros(3, dtype=np.float32), np.array([0.5002, -0.5002, -0.4998, 0.4998], dtype=np.float32)
-        ),
-        "left_hand": LinkMapping(
-            "left_wrist", np.zeros(3, dtype=np.float32), np.array([0.5002, -0.5002, -0.4998, 0.4998], dtype=np.float32)
-        ),
-        "right_hip_roll_link": LinkMapping(
-            "right_hip", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "right_knee_link": LinkMapping(
-            "right_knee", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "right_ankle_roll_link": LinkMapping(
-            "right_foot", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "right_elbow_roll_link": LinkMapping(
-            "right_elbow", np.zeros(3, dtype=np.float32), np.array([0.5002, -0.5002, 0.4998, -0.4998], dtype=np.float32)
-        ),
-        "right_hand": LinkMapping(
-            "right_wrist", np.zeros(3, dtype=np.float32), np.array([0.5002, -0.5002, 0.4998, -0.4998], dtype=np.float32)
-        ),
-    },
-    terms=[
-        FrameTask(
-            frame_index=HumanoidContext.TARGET_LINKS,
-            T_world_target=HumanoidContext.TARGETS,
-            position_weight={
-                "pelvis_link": 100,
-                "torso": 0,
-                "left_hip_roll_link": 10,
-                "left_knee_link": 10,
-                "left_ankle_roll_link": 100,
-                "left_elbow_roll_link": 30,
-                "left_hand": 50,
-                "right_hip_roll_link": 10,
-                "right_knee_link": 10,
-                "right_ankle_roll_link": 100,
-                "right_elbow_roll_link": 30,
-                "right_hand": 50,
-            },
-            orientation_weight={
-                "pelvis_link": 60,
-                "torso": 10,
-                "left_hip_roll_link": 1,
-                "left_knee_link": 1,
-                "left_ankle_roll_link": 10,
-                "left_elbow_roll_link": 10,
-                "left_hand": 10,
-                "right_hip_roll_link": 1,
-                "right_knee_link": 1,
-                "right_ankle_roll_link": 10,
-                "right_elbow_roll_link": 10,
-                "right_hand": 10,
-            },
-            name="target",
-        ),
-        PositionLimit(weight=30.0, residual_mode="exp_barrier", frame=HumanoidContext.FRAME, name="position_limit"),
-        ConfigurationTask(rest_q="midrange", weight=0.1, name="rest"),
-        SmoothnessTask(prev_var=HumanoidContext.PREVIOUS_STATE, weight=15.0, base_weight=1.5, name="smoothness"),
-        VelocityLimitTask(
-            prev_state_var=HumanoidContext.PREVIOUS_STATE,
-            dt=HumanoidContext.STEP,
-            velocity_limits=HumanoidContext.VELOCITY_LIMITS,
-            weight=0.2,
-            name="velocity_limit",
-        ),
-        SceneCollisionTask(scene=HumanoidContext.SCENE, weight=0.0, margin=0.02, name="collision"),
-        SelfCollisionTask(weight=0.0, margin=0.01, name="self_collision"),
-    ],
+    collision_spheres_path=toddlerbot_2xc.COLLISION_SPHERE_FULL_BODY_PATH,
+    self_collision_ignore_path=toddlerbot_2xc.SPHERE_SELF_COLLISION_IGNORE_PATH,
+    links=TODDY_LINKS,
 )
+toddy_soma = dataclasses.replace(toddy_smplx, skeleton=SOMA_SKELETON)
+# LAFAN1: its actor's height and its base lifted to the floor, as the G1's; untuned
+toddy_lafan1 = dataclasses.replace(toddy_smplx, skeleton=LAFAN1_SKELETON, human_height_assumption=1.91)
+
+# self-collision weighted while stepping
+toddy_smplx_sc = copy.deepcopy(toddy_smplx)
+toddy_smplx_sc.term("self_collision").weight = 300.0
+toddy_soma_sc = copy.deepcopy(toddy_soma)
+toddy_soma_sc.term("self_collision").weight = 300.0
+toddy_lafan1_sc = copy.deepcopy(toddy_lafan1)
+toddy_lafan1_sc.term("self_collision").weight = 300.0
+
+
+__all__ = [
+    "TODDY_LINKS",
+    "toddy_lafan1",
+    "toddy_lafan1_sc",
+    "toddy_smplx",
+    "toddy_smplx_sc",
+    "toddy_soma",
+    "toddy_soma_sc",
+]

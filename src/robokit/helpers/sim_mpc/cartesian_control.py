@@ -3,13 +3,14 @@
 # pyright: reportAttributeAccessIssue=false
 # pyright: reportOperatorIssue=false
 # pyright: reportCallIssue=false
-"""`CartesianControl`: a `SimMPC` control map from world-frame body twists to joint velocity commands."""
+"""`CartesianControl`: world-frame body twists to joint velocity commands, as `mdp.ReferenceTarget`'s `control`."""
 
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 import warp as wp
 
+from robokit.xform.numpy import quaternion_to_matrix
 from robokit.xform.warp.rotation_conversions import quaternion_to_matrix_func
 
 
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 @wp.kernel
 def _compute_cartesian_ctrl_kernel(
     xpos: wp.array2d(dtype=wp.vec3),
-    xquat: wp.array2d(dtype=wp.quat),  # wxyz
+    xquat: wp.array2d(dtype=wp.quat),
     subtree_com: wp.array2d(dtype=wp.vec3),
     cdof: wp.array2d(dtype=wp.spatial_vector),
     dofs: wp.array(dtype=int),
@@ -38,11 +39,11 @@ def _compute_cartesian_ctrl_kernel(
     damping: float,
     ctrl: wp.array2d(dtype=float),
 ):
-    """Each world's commands `gear * J^T (J J^T + damping)^-1 twist`, the twist being the commanded one plus the feedback toward the target; `J`'s columns are the actuated dofs' world-frame twists at the body."""
+    """Each world's commands `gear * J^T (J J^T + damping)^-1 twist`, the twist including feedback to the target."""
     world = wp.tid()
     offset = xpos[world, body] - subtree_com[world, root]
-    q_wxyz = xquat[world, body]
-    R_world_body = quaternion_to_matrix_func(wp.vec4(q_wxyz[0], q_wxyz[1], q_wxyz[2], q_wxyz[3]))
+    q = xquat[world, body]  # (w, x, y, z), as MuJoCo's
+    R_world_body = quaternion_to_matrix_func(wp.vec4(q[0], q[1], q[2], q[3]))
     q_xyzw_error = wp.quat_from_matrix(target_rotation * wp.transpose(R_world_body))
     if q_xyzw_error[3] < 0.0:
         q_xyzw_error = -q_xyzw_error
@@ -100,13 +101,15 @@ def _compute_cartesian_ctrl_kernel(
 
 # --- control map ------------------------------------------------------------
 class CartesianControl:
-    """A `SimMPC` control map: world-frame body twists (the first six commands) to joint velocities by damped least squares, with feedback toward `position_ref` and `q_wxyz_ref`; needs scalar joint actuators.
+    """Body twists in `ctrl` to joint velocities by damped least squares, for scalar joint actuators.
 
     Example:
         >>> # xdoctest: +REQUIRES(module:mujoco)
         >>> import mujoco
-        >>> model = mujoco.MjModel.from_xml_string('<mujoco><worldbody><body name="b"><joint name="j" type="slide"/>'
-        ... '<geom size="0.1"/></body></worldbody><actuator><velocity joint="j"/></actuator></mujoco>')
+        >>> model = mujoco.MjModel.from_xml_string(
+        ...     '<mujoco><worldbody><body name="b"><joint name="j" type="slide"/>'
+        ...     '<geom size="0.1"/></body></worldbody><actuator><velocity joint="j"/></actuator></mujoco>'
+        ... )
         >>> control = CartesianControl(model, "b", position_gain=[0, 0, 1])
         >>> control.dofs.shape
         (1,)
@@ -122,8 +125,6 @@ class CartesianControl:
         rotation_gain: Sequence[float] = (0, 0, 0),
         damping: float = 1e-3,
     ):
-        import mujoco  # pyright: ignore[reportMissingImports]
-
         joints = model.actuator_trnid[:, 0]
         q_wxyz = np.asarray(q_wxyz_ref, float)
         if damping <= 0 or np.any(model.actuator_trntype != 0) or np.any(model.jnt_type[joints] < 2):
@@ -138,15 +139,14 @@ class CartesianControl:
         self.ancestors = wp.array(np.isin(model.jnt_bodyid[joints], chain).astype(np.float32), dtype=float)
         self.dofs = wp.array(model.jnt_dofadr[joints].astype(np.int32), dtype=int)
         self.gear = wp.array(model.actuator_gear[:, 0].astype(np.float32), dtype=float)
-        rotation = np.zeros(9)
-        mujoco.mju_quat2Mat(rotation, q_wxyz / np.linalg.norm(q_wxyz))
+        rotation = quaternion_to_matrix(q_wxyz).reshape(9)
         self.position = wp.vec3(*position_ref)
         self.rotation = wp.mat33(*rotation)
         self.position_gain = wp.vec3(*position_gain)
         self.rotation_gain = wp.vec3(*rotation_gain)
         self.damping = damping
 
-    def __call__(self, sim: "Sim", clock: wp.array):
+    def __call__(self, sim: "Sim"):
         sim.kinematics()  # `xpos` and `xquat` of the current state
         sim.com_pos()  # and `subtree_com` and `cdof`
         data = sim.data

@@ -25,8 +25,11 @@ MOUNT_COORD_SPEC_RIGHT = MountCoordinateSpec(outward_axis="z", right_axis="-y")
 MOUNT_COORD_SPEC_LEFT = MountCoordinateSpec(outward_axis="z", right_axis="-y")
 REST_Q: Dict[str, float] = {
     **dict.fromkeys(
-        tuple(f"yumi_joint_{joint}_{side}" for side in ("r", "l") for joint in (1, 2, 7, 3, 4, 5, 6))
-        + ("gripper_r_joint", "gripper_l_joint"),
+        (
+            *tuple(f"yumi_joint_{joint}_{side}" for side in ("r", "l") for joint in (1, 2, 7, 3, 4, 5, 6)),
+            "gripper_r_joint",
+            "gripper_l_joint",
+        ),
         0.0,
     ),
     "yumi_joint_1_l": -1.41,

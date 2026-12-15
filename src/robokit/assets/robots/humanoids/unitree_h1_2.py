@@ -18,6 +18,7 @@ URDF_PATH: Path = _DIR / "robots/robot_description/humanoids/unitree_h1_2/h1_2_h
 COLLISION_SPHERE_FULL_BODY_PATH: Path = _DIR / "robots/collision_spheres/unitree_h1_2/full_body.yaml"
 CAPSULE_SELF_COLLISION_IGNORE_PATH: Path = _DIR / "robots/self_collision/unitree_h1_2/ignore.capsule.yml"
 SPHERE_SELF_COLLISION_IGNORE_PATH: Path = _DIR / "robots/self_collision/unitree_h1_2/ignore.sphere.yml"
+HEIGHT: float = 1.79  # standing height (m): human motions scale to it
 MOUNT_LINK_NAME_RIGHT: str = "right_wrist_yaw_link"
 MOUNT_LINK_NAME_LEFT: str = "left_wrist_yaw_link"
 MOUNT_COORD_SPEC_RIGHT = MountCoordinateSpec(outward_axis="x", right_axis="-z")

@@ -9,10 +9,18 @@ Batched Franka Panda IK to one pose goal per instance: RoboKit vs cuRobo vs PyRo
 
 ## Protocol
 
-- Ours: shipped `presets.basic`. cuRobo 0.7.8 (`franka.yml`, collision off). PyRoKi pinned commit.
-- 5 runs per solver and batch size; one batched solve is timed, warmup excluded.
-- One shared evaluator scores every solver's joints with the same FK and thresholds (5 mm, 0.05 rad).
-- Mean ± std over the 5 runs.
+- Trials: 5 runs per solver and batch size.
+- Timing: one batched solve is timed, warmup excluded.
+- Scoring: one shared evaluator scores every solver's joints with the same FK and thresholds (5 mm, 0.05 rad).
+  - Mean ± std over the 5 runs.
+
+## Methods
+
+- RoboKit: `IKSolver(presets.basic)`: 64 sampled candidates for 6 LM steps, the best 4 for 10 more, the best one
+  returned; fused kernels in one CUDA graph.
+- cuRobo 0.7.8: `franka.yml`, 16 seeds (PyRoKi's benchmark setting), collision and regularization off, CUDA graph. It
+  targets `panda_hand`, as its Panda has no TCP frame.
+- PyRoKi (`d139cbec`): the same schedule in jaxls, one `jax.jit` of a `vmap` over the batch.
 
 ## Metrics
 
@@ -27,4 +35,4 @@ Batched Franka Panda IK to one pose goal per instance: RoboKit vs cuRobo vs PyRo
 uv run scripts/benchmark/ik/run_benchmark.py
 ```
 
-~3 min on one GPU. `inspect_cases.py` shows saved per-instance results.
+~2 min on one GPU (110 s on an RTX A6000, after the first install). Each (solver, batch) row replaces its own in `results.csv`. `inspect_cases.py` shows saved per-instance results.

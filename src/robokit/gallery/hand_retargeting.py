@@ -1,6 +1,7 @@
-"""Hand retargeting gallery: any hand on any base, online or offline, with or without wrist motion.
+"""Show hand retargeting for any hand on any base, online or offline, with or without wrist motion.
 
-Usage: ``uv run -m robokit.gallery.hand_retargeting [--mode online] [--ee xhand] [--base xarm7]``
+Usage:
+    uv run -m robokit.gallery.hand_retargeting [--mode online] [--ee xhand] [--base xarm7]
 """
 
 import argparse
@@ -10,7 +11,7 @@ import time
 import weakref
 import xml.etree.ElementTree as ET
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, cast
@@ -68,8 +69,7 @@ from robokit.helpers.hand_retargeting.presets import (
 from robokit.robo import Robot
 from robokit.utils.assembly_utils import assemble_urdf, compute_mount_transform, merge_collision_spheres
 from robokit.utils.visualize_utils import ViserHandSkeleton
-from robokit.utils.warp_utils import wp_vec7
-from robokit.xform.numpy import quaternion_apply, quaternion_invert, quaternion_to_matrix
+from robokit.xform.numpy import quaternion_apply, quaternion_invert, quaternion_multiply, quaternion_to_matrix
 
 
 @dataclass(frozen=True)
@@ -83,7 +83,6 @@ class Preset:
     spheres: Optional[Path] = None
     ignore: Optional[Path] = None
     mount: Optional[Coordinate] = None
-    online_wrist: Optional[HandRetargeterOnlineConfig] = None
 
 
 def preset(
@@ -93,30 +92,24 @@ def preset(
     offline: Any = None,
     spheres: bool = True,
     side: str = "_RIGHT",
-    *,
-    online_wrist: HandRetargeterOnlineConfig,
 ) -> Preset:
     """Preset for one hand, reading its paths and mount off the asset module's `side` constants."""
     data = entry_data((asset.__name__, f"URDF_PATH{side}", f"COLLISION_SPHERE_PATH{side}" if spheres else None))
-    return Preset(
-        spec, data.path, online, offline, data.spheres, data.ignore, data.mounts[0], online_wrist=online_wrist
-    )
+    return Preset(spec, data.path, online, offline, data.spheres, data.ignore, data.mounts[0])
 
 
 PRESETS: Dict[str, Preset] = {
-    "ability": preset(ability.spec, ability_hand, ability.online, ability.offline, online_wrist=ability.online_wrist),
-    "allegro": preset(allegro.spec, allegro_hand, allegro.online, allegro.offline, online_wrist=allegro.online_wrist),
-    "barrett": preset(barrett.spec, barrett_hand, barrett.online, side="", online_wrist=barrett.online_wrist),
-    "dclaw": preset(dclaw.spec, dclaw_gripper, dclaw.online, side="", online_wrist=dclaw.online_wrist),
-    "inspire": preset(inspire.spec, inspire_hand, inspire.online, inspire.offline, online_wrist=inspire.online_wrist),
-    "leap": preset(leap.spec, leap_hand, leap.online, leap.offline, spheres=False, online_wrist=leap.online_wrist),
-    "paxini": preset(
-        paxini.spec, paxini_hand, paxini.online, paxini.offline, spheres=False, online_wrist=paxini.online_wrist
-    ),
-    "shadow": preset(shadow.spec, shadow_hand, shadow.online, shadow.offline, online_wrist=shadow.online_wrist),
-    "sharpa": preset(sharpa.spec, sharpa_hand, sharpa.online, sharpa.offline, online_wrist=sharpa.online_wrist),
-    "svh": preset(svh.spec, schunk_hand, svh.online, svh.offline, spheres=False, online_wrist=svh.online_wrist),
-    "xhand": preset(xhand.spec, xhand_asset, xhand.online, xhand.offline, online_wrist=xhand.online_wrist),
+    "ability": preset(ability.spec, ability_hand, ability.online, ability.offline),
+    "allegro": preset(allegro.spec, allegro_hand, allegro.online, allegro.offline),
+    "barrett": preset(barrett.spec, barrett_hand, barrett.online, barrett.offline, side=""),
+    "dclaw": preset(dclaw.spec, dclaw_gripper, dclaw.online, dclaw.offline, side=""),
+    "inspire": preset(inspire.spec, inspire_hand, inspire.online, inspire.offline),
+    "leap": preset(leap.spec, leap_hand, leap.online, leap.offline, spheres=False),
+    "paxini": preset(paxini.spec, paxini_hand, paxini.online, paxini.offline, spheres=False),
+    "shadow": preset(shadow.spec, shadow_hand, shadow.online, shadow.offline),
+    "sharpa": preset(sharpa.spec, sharpa_hand, sharpa.online, sharpa.offline),
+    "svh": preset(svh.spec, schunk_hand, svh.online, svh.offline, spheres=False),
+    "xhand": preset(xhand.spec, xhand_asset, xhand.online, xhand.offline),
 }
 # Rigs shipped as ready-made URDFs; every other pair is assembled on demand.
 BAKED: Dict[Tuple[str, str], Preset] = {
@@ -131,7 +124,7 @@ BAKED: Dict[Tuple[str, str], Preset] = {
         xarm7_ability.spec_no_mimic,
         xarm7_ability_asset.URDF_NO_MIMIC_PATH,
         None,
-        xarm7_ability.offline_no_mimic,
+        xarm7_ability.offline,  # (the same links, without the mimic joints)
         xarm7_ability_asset.COLLISION_SPHERE_PATH,
     ),
     ("mano", "xarm7"): Preset(
@@ -150,43 +143,81 @@ BAKED: Dict[Tuple[str, str], Preset] = {
         xarm7_xhand_asset.SPHERE_SELF_COLLISION_IGNORE_PATH,
     ),
 }
-ARM_NAMES = ("fr3", "gen3", "iiwa14", "piper", "rizon4", "ur10", "ur5e", "xarm6", "xarm7", "yam", "z1")
-HUMANOID_NAMES = ("unitree_g1", "unitree_h1_2", "fourier_gr3", "vega_1")
-# Bases a hand can ride: the floating hand itself, every single-mount arm, and humanoid right arms.
-FLOATING = "floating"
-EE_PREFIX = "ee_"
-ASSEMBLY_DIR = Path.home() / ".cache" / "robokit" / "hand_retargeting"
-BASE_NAMES = (FLOATING,) + ARM_NAMES + HUMANOID_NAMES
-MODES = ("online", "offline")
-# The with-wrist clip moves in DexYCB world; fingers-only replays relative fingers on a static base.
-WITH_WRIST, FINGERS_ONLY = "with-wrist", "fingers-only"
-MOTIONS = (WITH_WRIST, FINGERS_ONLY)
-MOTION_FPS = {WITH_WRIST: 60, FINGERS_ONLY: 90}
-# Place source keypoints beside fingers-only robots; their static origin view would otherwise overlap.
-TARGET_OFFSET = {WITH_WRIST: (0.0, 0.0, 0.0), FINGERS_ONLY: (0.0, -0.25, 0.0)}
-MOTION_CAMERA = {
-    WITH_WRIST: ((1.55, 0.6, 0.42), (0.55, 0.6, 0.16)),
-    FINGERS_ONLY: ((0.34, 0.10, 0.20), (0.0, -0.12, 0.0)),
-}
-ARM_BASE_POSE = np.array([0.9, 0.9, 0.0, 0.70710678, 0.0, 0.0, -0.70710678], dtype=np.float32)
-# Vega's root sits at its wheels, so lower it to put its hands at the height the other humanoids rest at.
-BASE_HEIGHT = {"vega_1": -0.9}
-# Joints frozen at the base's rest pose, so only the arm reaches.
-LOCKED_JOINTS = {
-    "vega_1": (
-        "B_wheel_j1",
-        "B_wheel_j2",
-        "R_wheel_j1",
-        "R_wheel_j2",
-        "L_wheel_j1",
-        "L_wheel_j2",
-        "torso_j1",
-        "torso_j2",
-        "torso_j3",
+
+
+@dataclass(frozen=True)
+class Bases:
+    """Bases a hand can ride: the floating hand itself, every single-mount arm, and humanoid right arms."""
+
+    floating: str = "floating"
+    arms: Tuple[str, ...] = ("fr3", "gen3", "iiwa14", "piper", "rizon4", "ur10", "ur5e", "xarm6", "xarm7", "yam", "z1")
+    humanoids: Tuple[str, ...] = ("unitree_g1", "unitree_h1_2", "fourier_gr3", "vega_1")
+    names: Tuple[str, ...] = (floating, *arms, *humanoids)
+    ee_prefix: str = "ee_"
+    """Prefix of the hand's links and joints on an assembled base."""
+    assembly_dir: Path = Path.home() / ".cache" / "robokit" / "hand_retargeting"
+    arm_pose: np.ndarray = field(
+        default_factory=lambda: np.array([0.9, 0.9, 0.0, 0.70710678, 0.0, 0.0, -0.70710678], dtype=np.float32)
     )
-}
-IDENTITY_POSE = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32)
-DEVICE = "cuda:0"
+    height: Dict[str, float] = field(default_factory=lambda: {"vega_1": -0.9})
+    """Vega's root sits at its wheels, so lower it to put its hands at the height the other humanoids rest at."""
+    locked_joints: Dict[str, Tuple[str, ...]] = field(
+        default_factory=lambda: {
+            "vega_1": (
+                "B_wheel_j1",
+                "B_wheel_j2",
+                "R_wheel_j1",
+                "R_wheel_j2",
+                "L_wheel_j1",
+                "L_wheel_j2",
+                "torso_j1",
+                "torso_j2",
+                "torso_j3",
+            )
+        }
+    )
+    """Joints frozen at the base's rest pose, so only the arm reaches."""
+    identity_pose: np.ndarray = field(
+        default_factory=lambda: np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    )
+
+
+BASES = Bases()
+
+
+@dataclass(frozen=True)
+class Motions:
+    """Source clips: with-wrist moves in DexYCB world; fingers-only replays relative fingers on a static base."""
+
+    with_wrist: str = "with-wrist"
+    fingers_only: str = "fingers-only"
+    names: Tuple[str, ...] = (with_wrist, fingers_only)
+    fps: Dict[str, int] = field(default_factory=lambda: {"with-wrist": 60, "fingers-only": 90})
+    target_offset: Dict[str, Tuple[float, float, float]] = field(
+        default_factory=lambda: {"with-wrist": (0.0, 0.0, 0.0), "fingers-only": (0.0, -0.25, 0.0)}
+    )
+    """Place source keypoints beside fingers-only robots; their static origin view would otherwise overlap."""
+    camera: Dict[str, Tuple[Tuple[float, float, float], Tuple[float, float, float]]] = field(
+        default_factory=lambda: {
+            "with-wrist": ((1.55, 0.6, 0.42), (0.55, 0.6, 0.16)),
+            "fingers-only": ((0.34, 0.10, 0.20), (0.0, -0.12, 0.0)),
+        }
+    )
+    """Camera position and look-at."""
+
+
+MOTIONS = Motions()
+
+
+@dataclass(frozen=True)
+class Retargeter:
+    """How the gallery runs its retargeters: their modes and device."""
+
+    modes: Tuple[str, ...] = ("online", "offline")
+    device: str = "cuda:0"
+
+
+RETARGETER = Retargeter()
 
 
 def ee_options(mode: str) -> List[str]:
@@ -197,7 +228,7 @@ def ee_options(mode: str) -> List[str]:
 @lru_cache(maxsize=None)
 def base_data(name: str) -> EntryData:
     """Asset constants for one base, imported on first use so startup fetches nothing."""
-    if name in ARM_NAMES:
+    if name in BASES.arms:
         return entry_data((f"robokit.assets.robots.arms.{name}", "URDF_PATH", "COLLISION_SPHERE_PATH"))
     # A humanoid mounts onto its handless variant where one ships, without its body spheres.
     model_attr = "URDF_WITHOUT_HAND_PATH" if name in ("unitree_g1", "fourier_gr3") else "URDF_PATH"
@@ -206,7 +237,7 @@ def base_data(name: str) -> EntryData:
 
 def base_options(motion: str) -> List[str]:
     """Bases a motion can drive; a fingers-only clip has no world placement for an arm."""
-    return [FLOATING] if motion == FINGERS_ONLY else list(BASE_NAMES)
+    return [BASES.floating] if motion == MOTIONS.fingers_only else list(BASES.names)
 
 
 class Gallery:
@@ -256,7 +287,7 @@ class Gallery:
         self.skeleton = ViserHandSkeleton(self.server, "/targets/hand")
 
         with self.server.gui.add_folder("Source", expand_by_default=True):
-            self.mode_dropdown = self.server.gui.add_dropdown("Mode", options=MODES, initial_value=self.mode)
+            self.mode_dropdown = self.server.gui.add_dropdown("Mode", options=RETARGETER.modes, initial_value=self.mode)
             self.ee_dropdown = self.server.gui.add_dropdown(
                 "EE", options=ee_options(self.mode), initial_value=self.ee_name
             )
@@ -265,7 +296,9 @@ class Gallery:
             )
             self.status_text = self.server.gui.add_text("Status", initial_value="Loading...", disabled=True)
         with self.server.gui.add_folder("Motion", expand_by_default=True):
-            self.motion_dropdown = self.server.gui.add_dropdown("Wrist", options=MOTIONS, initial_value=self.motion)
+            self.motion_dropdown = self.server.gui.add_dropdown(
+                "Wrist", options=MOTIONS.names, initial_value=self.motion
+            )
             self.sequence_dropdown = self.server.gui.add_dropdown(
                 "Sequence",
                 options=self.sequence_names(self.motion),
@@ -275,7 +308,7 @@ class Gallery:
             self.frame_slider = self.server.gui.add_slider("Frame", min=0, max=1, step=1, initial_value=0)
             self.playing = self.server.gui.add_checkbox("Play", initial_value=True)
             self.fps_slider = self.server.gui.add_slider(
-                "FPS", min=5, max=120, step=5, initial_value=MOTION_FPS[self.motion]
+                "FPS", min=5, max=120, step=5, initial_value=MOTIONS.fps[self.motion]
             )
 
         @self.mode_dropdown.on_update
@@ -304,7 +337,7 @@ class Gallery:
         def _on_motion_update(event: viser.GuiEvent):
             self = cast(Gallery, gallery())
             self.motion = str(event.target.value)
-            self.fps_slider.value = MOTION_FPS[self.motion]
+            self.fps_slider.value = MOTIONS.fps[self.motion]
             for client in self.server.get_clients().values():
                 self.point_camera(client)
             names = self.sequence_names(self.motion)
@@ -335,11 +368,11 @@ class Gallery:
 
     def sequence_names(self, motion: str) -> List[str]:
         """Sequences the given motion offers, in capture-index order."""
-        return ["manus_right"] if motion == FINGERS_ONLY else self.capture_names
+        return ["manus_right"] if motion == MOTIONS.fingers_only else self.capture_names
 
     def point_camera(self, client: viser.ClientHandle) -> None:
         """Frame the scene for the current motion."""
-        position, look_at = MOTION_CAMERA[self.motion]
+        position, look_at = MOTIONS.camera[self.motion]
         client.camera.position = position
         client.camera.look_at = look_at
         client.camera.up_direction = (0.0, 0.0, 1.0)
@@ -361,7 +394,7 @@ class Gallery:
 
     def rig(self, ee_name: str, base_name: str) -> Preset:
         """Preset for one hand on one base: the hand alone, a baked rig, or one assembled on demand."""
-        if base_name == FLOATING:
+        if base_name == BASES.floating:
             return PRESETS[ee_name]
         if (ee_name, base_name) in BAKED:
             return BAKED[(ee_name, base_name)]
@@ -369,10 +402,10 @@ class Gallery:
         if key not in self.rig_cache:
             preset = PRESETS[ee_name]
             base = base_data(base_name)
-            assert preset.mount is not None and preset.online_wrist is not None
+            assert preset.mount is not None
             base_link, base_mount_spec, _ = base.mounts[0]
             ee_link, ee_mount_spec, _ = preset.mount
-            out_dir = ASSEMBLY_DIR / f"{base_name}_{ee_name}"
+            out_dir = BASES.assembly_dir / f"{base_name}_{ee_name}"
             urdf = assemble_urdf(
                 out_dir / "robot.urdf",
                 base.path,
@@ -380,9 +413,9 @@ class Gallery:
                 base_link,
                 ee_link,
                 compute_mount_transform(base_mount_spec, ee_mount_spec),
-                EE_PREFIX,
+                BASES.ee_prefix,
             )
-            locked = LOCKED_JOINTS.get(base_name, ())
+            locked = BASES.locked_joints.get(base_name, ())
             tree = ET.parse(urdf)
             for joint in tree.getroot().findall("joint"):
                 if joint.get("name") in locked and joint.get("type") != "fixed":
@@ -402,14 +435,14 @@ class Gallery:
             tree.write(urdf)
             spheres = merge_collision_spheres(
                 out_dir / "collision_spheres.yaml",
-                [(path, prefix) for path, prefix in ((base.spheres, ""), (preset.spheres, EE_PREFIX)) if path],
+                [(path, prefix) for path, prefix in ((base.spheres, ""), (preset.spheres, BASES.ee_prefix)) if path],
             )
             spec = replace(
                 preset.spec,
                 floating_base=False,
-                target_link_names={k: EE_PREFIX + v for k, v in preset.spec.target_link_names.items()},
+                target_link_names={k: BASES.ee_prefix + v for k, v in preset.spec.target_link_names.items()},
                 init_q_by_name={k: v for k, v in base.rest_q.items() if k not in locked},
-                rest_q_by_name={EE_PREFIX + k: v for k, v in preset.spec.rest_q_by_name.items()},
+                rest_q_by_name={BASES.ee_prefix + k: v for k, v in preset.spec.rest_q_by_name.items()},
             )
 
             # Correspondences are keyed by link name, which assembly prefixes.
@@ -420,13 +453,14 @@ class Gallery:
                     config,
                     terms=deepcopy(config.terms),
                     pinch_correspondences=tuple(
-                        (EE_PREFIX + a, EE_PREFIX + b, c, d) for a, b, c, d in config.pinch_correspondences
+                        (BASES.ee_prefix + a, BASES.ee_prefix + b, c, d) for a, b, c, d in config.pinch_correspondences
                     ),
                 )
                 for task in config.terms:  # a fingers-only config has vectors but no directions
                     if task.name in ("vectors", "directions"):
                         task.weight = {
-                            (EE_PREFIX + a, EE_PREFIX + b, c, d): w for (a, b, c, d), w in task.weight.items()
+                            (BASES.ee_prefix + a, BASES.ee_prefix + b, c, d): w
+                            for (a, b, c, d), w in task.weight.items()
                         }
                 return config
 
@@ -435,7 +469,7 @@ class Gallery:
                 urdf=urdf,
                 spec=spec,
                 online=shift(preset.online),
-                online_wrist=shift(preset.online_wrist),
+                offline=cast(Optional[HandRetargeterOfflineConfig], shift(preset.offline)),
                 spheres=spheres,
                 ignore=None,
             )
@@ -446,7 +480,7 @@ class Gallery:
         key = (ee_name, base_name, mode, motion)
         if key not in self.model_cache:
             preset = self.rig(ee_name, base_name)
-            static_base = motion == FINGERS_ONLY
+            static_base = motion == MOTIONS.fingers_only
             spec = replace(preset.spec, floating_base=False) if static_base else preset.spec
             robot = Robot.load(
                 str(preset.urdf),
@@ -455,22 +489,24 @@ class Gallery:
                 self_collision_ignore_path=preset.ignore,
             )
             if mode == "online":
-                config = preset.online_wrist if not static_base and preset.online_wrist is not None else preset.online
+                # the wrist too: the offline objective (wrist, fingertips), one frame at a time
+                config = preset.online if static_base else preset.offline
                 assert config is not None
-                solver: Any = HandRetargeterOnline(config, robot, spec, device=DEVICE)
+                solver: Any = HandRetargeterOnline(config, robot, spec, device=RETARGETER.device)
                 solver.warmup(1)
             else:
                 assert preset.offline is not None
-                config = replace(preset.offline, optimize_base=not static_base)
-                solver = HandRetargeterOffline(config, robot, spec, device=DEVICE)
+                solver = HandRetargeterOffline(preset.offline, robot, spec, device=RETARGETER.device)
             self.model_cache[key] = (robot, spec, solver)
         return self.model_cache[key]
 
     def sequence(self) -> Dict[str, Any]:
         """Source frames for the current motion, loaded once."""
-        key = (FINGERS_ONLY,) if self.motion == FINGERS_ONLY else (WITH_WRIST, self.capture_index)
+        key = (
+            (MOTIONS.fingers_only,) if self.motion == MOTIONS.fingers_only else (MOTIONS.with_wrist, self.capture_index)
+        )
         if key not in self.sequence_cache:
-            if self.motion == FINGERS_ONLY:
+            if self.motion == MOTIONS.fingers_only:
                 path = fetch(["datasets/hand_retargeting_vector/**"]) / "datasets/hand_retargeting_vector"
                 with open(path / "manus_data_right.pkl", "rb") as file:
                     points = np.asarray(pickle.load(file, encoding="latin1")["keypoints"], dtype=np.float32)
@@ -484,7 +520,7 @@ class Gallery:
                     mano_root=self.mano_root,
                     capture_index=self.capture_index,
                     is_right=True,
-                    device=DEVICE,
+                    device=RETARGETER.device,
                 )
         return self.sequence_cache[key]
 
@@ -496,13 +532,13 @@ class Gallery:
         self.playing.value = False
         reload_epoch = self.reload_epoch
         capture_index = self.capture_index
-        rig_name = self.ee_name if self.base_name == FLOATING else f"{self.base_name}+{self.ee_name}"
+        rig_name = self.ee_name if self.base_name == BASES.floating else f"{self.base_name}+{self.ee_name}"
         preset = self.rig(self.ee_name, self.base_name)
         self.status_text.value = f"Loading {self.motion} / {rig_name}..."
 
         data = self.sequence()
         points = data["keypoints"].astype(np.float32)
-        static_base = self.motion == FINGERS_ONLY
+        static_base = self.motion == MOTIONS.fingers_only
         root_quat_wxyz = (
             np.tile(np.array([1, 0, 0, 0], np.float32), (points.shape[0], 1))
             if static_base
@@ -511,53 +547,32 @@ class Gallery:
         num_frames = points.shape[0]
         start_time = time.time()
         robot, spec, solver = self.model(self.ee_name, self.base_name, self.mode, self.motion)
-        base_pose = ARM_BASE_POSE.copy()
-        base_pose[2] = BASE_HEIGHT.get(self.base_name, 0.0)
+        base_pose = BASES.arm_pose.copy()
+        base_pose[2] = BASES.height.get(self.base_name, 0.0)
 
         # Arm targets are expressed in the robot base frame; floating hands use world points.
-        solver_points = points
-        if not static_base and self.mode == "online" and not spec.floating_base:
-            solver_points = quaternion_apply(quaternion_invert(base_pose[3:]), points - base_pose[:3]).astype(
-                np.float32
-            )
+        solver_points, solver_quats = points, root_quat_wxyz
+        if not static_base and not spec.floating_base:
+            q_wxyz_base_world = quaternion_invert(base_pose[3:])
+            solver_points = quaternion_apply(q_wxyz_base_world, points - base_pose[:3]).astype(np.float32)
+            solver_quats = quaternion_multiply(q_wxyz_base_world, root_quat_wxyz).astype(np.float32)
 
         online: Optional[HandRetargeterOnline] = None
         if self.mode == "online":
             online = cast(HandRetargeterOnline, solver)
             online.reset()
             q = np.tile(robot.spec.zero_q.astype(np.float32), (num_frames, 1))
-            T_world_base = np.tile(IDENTITY_POSE if static_base else base_pose, (num_frames, 1))
+            T_world_base = np.tile(BASES.identity_pose if static_base else base_pose, (num_frames, 1))
         else:
             solution_key = (rig_name, self.mode, self.motion, capture_index)
             if solution_key not in self.solution_cache:
-                init_state = None
-                if not spec.floating_base and not static_base:
-                    q_init = np.tile(robot.spec.zero_q.astype(np.float32), (1, num_frames, 1))
-                    joint_index = {name: index for index, name in enumerate(robot.spec.actuated_joint_names)}
-                    for name, value in spec.init_q_by_name.items():
-                        q_init[:, :, joint_index[name]] = value
-                    # Seed the arm's IK branch from the first three motion frames.
-                    first_state = robot.state(
-                        q=wp.from_numpy(q_init[:, :3].copy(), dtype=wp.float32, device=DEVICE),
-                        T_world_base=wp.from_numpy(np.tile(base_pose, (1, 3, 1)), dtype=wp_vec7, device=DEVICE),
-                    )
-                    first = cast(HandRetargeterOffline, solver).solve_numpy(
-                        solver_points[None, :3], root_quat_wxyz[None, :3], first_state
-                    )
-                    q_init[:] = first[:, :1, 7:]
-                    init_state = robot.state(
-                        q=wp.from_numpy(q_init, dtype=wp.float32, device=DEVICE),
-                        T_world_base=wp.from_numpy(
-                            np.tile(base_pose, (1, num_frames, 1)), dtype=wp_vec7, device=DEVICE
-                        ),
-                    )
-                packed = cast(HandRetargeterOffline, solver).solve_numpy(
-                    solver_points[None], root_quat_wxyz[None], init_state
-                )
-                self.solution_cache[solution_key] = (packed[0, :, 7:].copy(), packed[0, :, :7].copy())
+                packed = cast(HandRetargeterOffline, solver).solve_numpy(solver_points, solver_quats)
+                self.solution_cache[solution_key] = (packed[:, 7:].copy(), packed[:, :7].copy())
             q, T_world_base = self.solution_cache[solution_key]
             if static_base:
-                T_world_base = np.tile(IDENTITY_POSE, (num_frames, 1))
+                T_world_base = np.tile(BASES.identity_pose, (num_frames, 1))
+            elif not spec.floating_base:
+                T_world_base = np.tile(base_pose, (num_frames, 1))
         elapsed = time.time() - start_time
 
         if not static_base:
@@ -603,11 +618,11 @@ class Gallery:
                     faces=np.asarray(object_mesh.faces, dtype=np.int32),
                     color=(150, 210, 255),
                 )
-            self.target_frame.position = TARGET_OFFSET[self.motion]
+            self.target_frame.position = MOTIONS.target_offset[self.motion]
             self.skeleton.visible = static_base
             self.data = data
             self.points = points
-            self.solver_points = solver_points
+            self.solver_points, self.solver_quats = solver_points, solver_quats
             self.spec = spec
             self.root_index = spec.target_names.index(spec.root_target_name)
             self.contact_indices = [spec.target_names.index(n) for n in spec.contact_target_names]
@@ -649,7 +664,7 @@ class Gallery:
     def update(self, frame_idx: int) -> None:
         assert self.urdf_vis is not None
         if self.online is not None:
-            packed = self.online.solve_numpy(self.solver_points[frame_idx])
+            packed = self.online.solve_numpy(self.solver_points[frame_idx], root_quat_wxyz=self.solver_quats[frame_idx])
             self.q[frame_idx] = packed[0, 7:]
             if self.spec.floating_base:
                 self.T_world_base[frame_idx] = packed[0, :7]
@@ -681,15 +696,15 @@ class Gallery:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=MODES, default="offline")
+    parser.add_argument("--mode", choices=RETARGETER.modes, default="offline")
     parser.add_argument("--ee", choices=tuple(PRESETS), default="xhand")
-    parser.add_argument("--base", choices=BASE_NAMES, default=FLOATING)
+    parser.add_argument("--base", choices=BASES.names, default=BASES.floating)
     parser.add_argument("--capture-index", type=int, default=0, help="Initial DexYCB capture index")
     parser.add_argument("--mano-root", type=str, default="")
     parser.add_argument(
         "--motion",
-        choices=MOTIONS,
-        default=WITH_WRIST,
+        choices=MOTIONS.names,
+        default=MOTIONS.with_wrist,
         help="Whether the source motion drives the wrist; fingers-only replays a glove clip on a static base",
     )
     parser.add_argument("--port", type=int, default=8080)
@@ -697,7 +712,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.ee not in ee_options(args.mode):
         parser.error(f"{args.ee} has no {args.mode} preset")
-    if args.motion == FINGERS_ONLY and args.base != FLOATING:
+    if args.motion == MOTIONS.fingers_only and args.base != BASES.floating:
         parser.error("fingers-only runs on a floating base")
 
     wp.init()

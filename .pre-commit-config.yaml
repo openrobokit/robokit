@@ -1,0 +1,33 @@
+# CI's lint job runs `uvx pre-commit run --all-files`; `uvx pre-commit install` runs it on each commit too.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=500, --enforce-all]
+        exclude: ^(tests/fixtures/MANO_(LEFT|RIGHT)\.npz|scripts_[a-z]+/media/final_video/assets/tianji/meshes/.*\.STL)$
+      - id: check-case-conflict
+      - id: check-illegal-windows-names
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-symlinks
+      - id: check-toml
+      - id: check-yaml
+      - id: debug-statements
+      - id: detect-private-key
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+        exclude: &bpy ^scripts_[^/]+/media/ # as pyproject's ruff `extend-exclude`: the bpy render code has its own env
+      - id: ruff-format
+        exclude: *bpy
+  - repo: https://github.com/crate-ci/typos
+    rev: v1.52.2
+    hooks:
+      - id: typos
+        args: [--force-exclude]
+  - repo: meta
+    hooks:
+      - id: check-useless-excludes # fails once an exclude above matches no file

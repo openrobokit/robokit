@@ -1,10 +1,7 @@
 """Visualize robot collision spheres in world coordinates with viser, with joint control sliders.
 
 Usage:
-    uv run scripts/geom/spheres/visualize_collision_spheres.py --urdf <path> --collision-spheres <path>
-
-Reference:
-    https://viser.studio/main/examples/demos/urdf_visualizer/
+    uv run scripts/geom/spheres/visualize_spheres.py --urdf <path> --collision-spheres <path>
 """
 
 import argparse

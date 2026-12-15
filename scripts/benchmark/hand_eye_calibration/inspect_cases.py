@@ -26,13 +26,9 @@
 # torch = { index = "pytorch-cu126" }
 # nvdiffrast = { index = "torch-packages-builder" }
 # ///
-"""Inspect saved hand-eye benchmark samples without running a solver.
+"""Inspect saved hand-eye benchmark samples and each saved solution's overlay and error, without running a solver.
 
-Displays:
-- Scene: robot URDF and all cameras in 3D.
-- Image: robot rendered from the selected camera, colored to match the camera legend.
-- Calibration: ground-truth overlay and each saved solution's overlay and error; accurate overlays cover the robot.
-
+Usage:
     uv run scripts/benchmark/hand_eye_calibration/inspect_cases.py panda-easy
 """
 
@@ -49,9 +45,10 @@ from viser.extras import ViserUrdf
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
-from robokit.helpers.hand_eye_calibration import compute_robot_masks  # noqa: E402
-from robokit.robo import Robot  # noqa: E402
-from scripts.benchmark.hand_eye_calibration.run_benchmark import CONFIGS, generate_maniskill_data  # noqa: E402
+from robokit.assets import RUNS_DIR
+from robokit.helpers.hand_eye_calibration import compute_robot_masks
+from robokit.robo import Robot
+from scripts.benchmark.hand_eye_calibration.run_benchmark import CONFIGS, generate_maniskill_data
 
 
 COLORS = {  # name, RGB
@@ -79,7 +76,7 @@ def main() -> None:
         depth_dropout_frac=cfg.depth_dropout_frac,
     )
     preset = next((k for k, v in CONFIGS.items() if v == cfg), "custom")
-    solved = {p.stem: np.load(p) for p in sorted((Path(__file__).parent / "outputs" / preset).glob("*.npz"))}
+    solved = {p.stem: np.load(p) for p in sorted((RUNS_DIR / "benchmark/hand_eye_calibration" / preset).glob("*.npz"))}
     # the robot as RoboKitHelper.setup models it, rendered under each camera (every preset solves once: [0])
     robot = Robot.load(data["urdf_path"], load_meshes=True)
     names = data["active_joint_names"]

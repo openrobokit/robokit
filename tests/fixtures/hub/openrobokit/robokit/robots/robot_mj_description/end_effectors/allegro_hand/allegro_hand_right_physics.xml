@@ -1,0 +1,259 @@
+<mujoco model="allegro_hand_right_physics">
+  <compiler angle="radian"/>
+
+  <option timestep="0.01" integrator="implicitfast" iterations="20"/>
+
+  <default>
+    <default class="right_main">
+      <default class="right_mimic_right">
+        <site group="3" rgba="1 0 0 1"/>
+      </default>
+      <default class="right_allegro_right">
+        <joint armature="1"/>
+        <geom density="800"/>
+        <general biastype="affine" gainprm="300" biasprm="0 -300 1"/>
+        <default class="right_right_visual">
+          <geom contype="0" conaffinity="0" group="2" material="right_black"/>
+          <default class="right_right_palm_visual">
+            <geom/>
+          </default>
+          <default class="right_right_base_visual">
+            <geom/>
+          </default>
+          <default class="right_right_proximal_visual">
+            <geom/>
+          </default>
+          <default class="right_right_medial_visual">
+            <geom/>
+          </default>
+          <default class="right_right_distal_visual">
+            <geom/>
+          </default>
+          <default class="right_right_fingertip_visual">
+            <geom material="right_white"/>
+          </default>
+          <default class="right_right_thumbtip_visual">
+            <geom material="right_white"/>
+          </default>
+        </default>
+        <default class="right_right_collision">
+          <geom type="box" contype="0" conaffinity="0" condim="1" group="3"/>
+          <default class="right_right_palm_collision">
+            <geom size="0.0204 0.0565 0.0475"/>
+          </default>
+          <default class="right_right_base_collision">
+            <geom size="0.0098 0.01375 0.0082"/>
+            <default class="right_right_thumb_base_collision">
+              <geom size="0.0179 0.017 0.02275"/>
+            </default>
+          </default>
+          <default class="right_right_proximal_collision">
+            <geom size="0.0098 0.01375 0.027"/>
+            <default class="right_right_thumb_proximal_collision">
+              <geom size="0.0098 0.01375 0.00885"/>
+            </default>
+          </default>
+          <default class="right_right_medial_collision">
+            <geom size="0.0098 0.01375 0.0192"/>
+            <default class="right_right_thumb_medial_collision">
+              <geom size="0.0098 0.01375 0.0257"/>
+            </default>
+          </default>
+          <default class="right_right_distal_collision">
+            <geom size="0.0098 0.01375 0.008"/>
+            <default class="right_right_thumb_distal_collision">
+              <geom size="0.0098 0.01375 0.0157"/>
+            </default>
+          </default>
+          <default class="right_right_fingertip_collision">
+            <geom size="0.012 0.01 0" type="capsule"/>
+            <default class="right_right_thumbtip_collision">
+              <geom size="0.012 0.008 0"/>
+            </default>
+          </default>
+        </default>
+        <default class="right_right_base_slide">
+          <joint type="slide" range="-3 3"/>
+          <general ctrlrange="-3 3" gainprm="1000" biasprm="0 -1000"/>
+        </default>
+        <default class="right_right_base_hinge">
+          <joint range="-6.28 6.28"/>
+          <general ctrlrange="-6.28 6.28" gainprm="1000" biasprm="0 -1000"/>
+        </default>
+        <default class="right_right_base">
+          <joint range="-0.47 0.47"/>
+          <general ctrlrange="-0.47 0.47"/>
+        </default>
+        <default class="right_right_proximal">
+          <joint range="0.196 1.61"/>
+          <general ctrlrange="0.196 1.61"/>
+        </default>
+        <default class="right_right_medial">
+          <joint range="0.174 1.709"/>
+          <general ctrlrange="0.174 1.709"/>
+        </default>
+        <default class="right_right_distal">
+          <joint range="0.227 1.618"/>
+          <general ctrlrange="0.227 1.618"/>
+        </default>
+        <default class="right_right_thumb_base">
+          <joint range="0.263 1.396"/>
+          <general ctrlrange="0.263 1.396"/>
+        </default>
+        <default class="right_right_thumb_proximal">
+          <joint range="0.105 1.163"/>
+          <general ctrlrange="0.105 1.163"/>
+        </default>
+        <default class="right_right_thumb_medial">
+          <joint range="0.189 1.644"/>
+          <general ctrlrange="0.189 1.644"/>
+        </default>
+        <default class="right_right_thumb_distal">
+          <joint range="0.162 1.719"/>
+          <general ctrlrange="0.162 1.719"/>
+        </default>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <material name="right_right_black" rgba="0.2 0.2 0.2 1"/>
+    <material name="right_right_white" rgba="0.9 0.9 0.9 1"/>
+  </asset>
+
+  <worldbody>
+    <body name="right_mount">
+      <joint name="right_pos_x" type="slide" armature="1" axis="1 0 0"/>
+      <joint name="right_pos_y" type="slide" armature="1" axis="0 1 0"/>
+      <joint name="right_pos_z" type="slide" armature="1"/>
+      <joint name="right_rot_x" armature="1" axis="1 0 0"/>
+      <joint name="right_rot_y" armature="1" axis="0 1 0"/>
+      <joint name="right_rot_z" armature="1"/>
+      <camera name="right_front" quat="0.0150738 0.00673439 0.407848 0.912901" pos="0.031 0.941 0.844" mode="trackcom"/>
+      <light pos="0 0 3" type="directional"/>
+      <body name="right_right_palm" childclass="right_allegro_right" gravcomp="1">
+        <geom class="right_right_palm_visual" size="0.0209236 0.0617468 0.0632935" pos="-0.00901483 0.00274942 -0.0382111" quat="0.471798 0.881692 0.00304807 -0.00406115" type="box" material="right_right_black"/>
+        <geom name="right_collision_hand_right_palm_0" class="right_right_palm_collision" pos="-0.0093 0 -0.0475" contype="1" condim="3" mass="0"/>
+        <site name="right_palm" class="right_mimic_right" size="0.01 0.02 0.03" type="box"/>
+        <camera name="right_right_track" quat="0.506363 0.51196 0.493349 0.487956" pos="0.868 -0.348 -0.175"/>
+        <body name="right_right_ff_base" pos="0 0.0435 -0.001542" quat="0.999048 -0.0436194 0 0">
+          <joint name="right_right_index_base_joint" class="right_right_base"/>
+          <geom class="right_right_base_visual" size="0.0109484 0.0138512 0.0134812" pos="-0.00232298 3.2588e-06 0.00911634" quat="0.684133 0.685936 -0.175375 0.175209" type="box" material="right_right_black"/>
+          <body name="right_right_ff_proximal" pos="0 0 0.0164">
+            <joint name="right_right_index_proximal_joint" class="right_right_proximal" axis="0 1 0"/>
+            <geom class="right_right_proximal_visual" size="0.00980016 0.0135002 0.0358001" pos="0 -4.99999e-05 0.027" quat="1 -3.06231e-06 -2.89204e-07 5.68994e-06" type="box" material="right_right_black"/>
+            <geom name="right_collision_hand_right_index_2" class="right_right_proximal_collision" pos="0 0 0.027" contype="1" condim="3" mass="0"/>
+            <body name="right_right_ff_medial" pos="0 0 0.054">
+              <joint name="right_right_index_medial_joint" class="right_right_medial" axis="0 1 0"/>
+              <geom class="right_right_medial_visual" size="0.0102806 0.0135128 0.0269082" pos="-0.0001256 -4.50333e-05 0.0204249" quat="0.999903 -0.000287005 0.0139235 0.000170085" type="box" material="right_right_black"/>
+              <geom name="right_collision_hand_right_index_1" class="right_right_medial_collision" pos="0 0 0.0192" contype="1" condim="3" mass="0"/>
+              <body name="right_right_ff_distal" pos="0 0 0.0384">
+                <joint name="right_right_index_distal_joint" class="right_right_distal" axis="0 1 0"/>
+                <geom class="right_right_distal_visual" size="0.0113087 0.0137097 0.0134521" pos="-0.00190692 -4.01239e-07 0.00626569" quat="0.687752 0.687718 0.164452 -0.164304" type="box" material="right_right_black"/>
+                <body name="right_right_ff_tip">
+                  <geom class="right_right_fingertip_visual" size="0.012 0.0119882 0.0115006" pos="0 -1.17912e-05 0.0271994" quat="1 -4.87628e-05 0 0" type="box" material="right_right_white"/>
+                  <geom name="right_collision_hand_right_index_0" class="right_right_fingertip_collision" pos="0 0 0.019" contype="1" condim="3" mass="0"/>
+                  <site name="right_index_tip" class="right_mimic_right" pos="0.01 0 0.029"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="right_right_mf_base" pos="0 0 0.0007">
+          <joint name="right_right_middle_base_joint" class="right_right_base"/>
+          <geom class="right_right_base_visual" size="0.0109484 0.0138512 0.0134812" pos="-0.00232298 3.2588e-06 0.00911634" quat="0.684133 0.685936 -0.175375 0.175209" type="box" material="right_right_black"/>
+          <body name="right_right_mf_proximal" pos="0 0 0.0164">
+            <joint name="right_right_middle_proximal_joint" class="right_right_proximal" axis="0 1 0"/>
+            <geom class="right_right_proximal_visual" size="0.00980016 0.0135002 0.0358001" pos="0 -4.99999e-05 0.027" quat="1 -3.06231e-06 -2.89204e-07 5.68994e-06" type="box" material="right_right_black"/>
+            <geom name="right_collision_hand_right_middle_2" class="right_right_proximal_collision" pos="0 0 0.027" contype="1" condim="3" mass="0"/>
+            <body name="right_right_mf_medial" pos="0 0 0.054">
+              <joint name="right_right_middle_medial_joint" class="right_right_medial" axis="0 1 0"/>
+              <geom class="right_right_medial_visual" size="0.0102806 0.0135128 0.0269082" pos="-0.0001256 -4.50333e-05 0.0204249" quat="0.999903 -0.000287005 0.0139235 0.000170085" type="box" material="right_right_black"/>
+              <geom name="right_collision_hand_right_middle_1" class="right_right_medial_collision" pos="0 0 0.0192" contype="1" condim="3" mass="0"/>
+              <body name="right_right_mf_distal" pos="0 0 0.0384">
+                <joint name="right_right_middle_distal_joint" class="right_right_distal" axis="0 1 0"/>
+                <geom class="right_right_distal_visual" size="0.0113087 0.0137097 0.0134521" pos="-0.00190692 -4.01239e-07 0.00626569" quat="0.687752 0.687718 0.164452 -0.164304" type="box" material="right_right_black"/>
+                <body name="right_right_mf_tip">
+                  <geom class="right_right_fingertip_visual" size="0.012 0.0119882 0.0115006" pos="0 -1.17912e-05 0.0271994" quat="1 -4.87628e-05 0 0" type="box" material="right_right_white"/>
+                  <geom name="right_collision_hand_right_middle_0" class="right_right_fingertip_collision" pos="0 0 0.019" contype="1" condim="3" mass="0"/>
+                  <site name="right_middle_tip" class="right_mimic_right" pos="0.01 0 0.029"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="right_right_rf_base" pos="0 -0.0435 -0.001542" quat="0.999048 0.0436194 0 0">
+          <joint name="right_right_ring_base_joint" class="right_right_base"/>
+          <geom class="right_right_base_visual" size="0.0109484 0.0138512 0.0134812" pos="-0.00232298 3.2588e-06 0.00911634" quat="0.684133 0.685936 -0.175375 0.175209" type="box" material="right_right_black"/>
+          <body name="right_right_rf_proximal" pos="0 0 0.0164">
+            <joint name="right_right_ring_proximal_joint" class="right_right_proximal" axis="0 1 0"/>
+            <geom class="right_right_proximal_visual" size="0.00980016 0.0135002 0.0358001" pos="0 -4.99999e-05 0.027" quat="1 -3.06231e-06 -2.89204e-07 5.68994e-06" type="box" material="right_right_black"/>
+            <geom name="right_collision_hand_right_ring_2" class="right_right_proximal_collision" pos="0 0 0.027" contype="1" condim="3" mass="0"/>
+            <body name="right_right_rf_medial" pos="0 0 0.054">
+              <joint name="right_right_ring_medial_joint" class="right_right_medial" axis="0 1 0"/>
+              <geom class="right_right_medial_visual" size="0.0102806 0.0135128 0.0269082" pos="-0.0001256 -4.50333e-05 0.0204249" quat="0.999903 -0.000287005 0.0139235 0.000170085" type="box" material="right_right_black"/>
+              <geom name="right_collision_hand_right_ring_1" class="right_right_medial_collision" pos="0 0 0.0192" contype="1" condim="3" mass="0"/>
+              <body name="right_right_rf_distal" pos="0 0 0.0384">
+                <joint name="right_right_ring_distal_joint" class="right_right_distal" axis="0 1 0"/>
+                <geom class="right_right_distal_visual" size="0.0113087 0.0137097 0.0134521" pos="-0.00190692 -4.01239e-07 0.00626569" quat="0.687752 0.687718 0.164452 -0.164304" type="box" material="right_right_black"/>
+                <body name="right_right_rf_tip">
+                  <geom class="right_right_fingertip_visual" size="0.012 0.0119882 0.0115006" pos="0 -1.17912e-05 0.0271994" quat="1 -4.87628e-05 0 0" type="box" material="right_right_white"/>
+                  <geom name="right_collision_hand_right_ring_0" class="right_right_fingertip_collision" pos="0 0 0.019" contype="1" condim="3" mass="0"/>
+                  <site name="right_ring_tip" class="right_mimic_right" pos="0.01 0 0.029"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="right_right_th_base" pos="-0.0182 0.019333 -0.045987" quat="0.477714 -0.521334 -0.521334 -0.477714">
+          <joint name="right_right_thumb_base_joint" class="right_right_thumb_base" axis="-1 0 0"/>
+          <geom class="right_right_visual" size="0.0181666 0.0223998 0.0259975" pos="-0.0170265 0.00745516 0.0153851" quat="0.700903 0.0591414 -0.0631653 0.707989" type="box" material="right_right_black"/>
+          <body name="right_right_th_proximal" pos="-0.027 0.005 0.0399">
+            <joint name="right_right_thumb_proximal_joint" class="right_right_thumb_proximal"/>
+            <geom class="right_right_visual" size="0.0109525 0.0138463 0.0134811" pos="-0.00231918 3.28674e-06 0.00892837" quat="0.683918 0.68572 -0.176217 0.176045" type="box" material="right_right_black"/>
+            <body name="right_right_th_medial" pos="0 0 0.0177">
+              <joint name="right_right_thumb_medial_joint" class="right_right_thumb_medial" axis="0 1 0"/>
+              <geom class="right_right_visual" size="0.010227 0.0135035 0.0333494" pos="-8.06801e-05 5.05223e-05 0.0244666" quat="0.99996 3.0351e-05 -0.00896424 0.000113182" type="box" material="right_right_black"/>
+              <geom name="right_collision_hand_right_thumb_2" class="right_right_thumb_medial_collision" pos="0 0 0.0257" contype="1" condim="3" mass="0"/>
+              <body name="right_right_th_distal" pos="0 0 0.0514">
+                <joint name="right_right_thumb_distal_joint" class="right_right_thumb_distal" axis="0 1 0"/>
+                <geom class="right_right_visual" size="0.0098 0.0135452 0.0200975" pos="0 8.26641e-05 0.011255" quat="0.999998 0.00194544 0 0" type="box" material="right_right_black"/>
+                <geom name="right_collision_hand_right_thumb_1" class="right_right_thumb_distal_collision" pos="0 0 0.0157" contype="1" condim="3" mass="0"/>
+                <body name="right_right_th_tip">
+                  <geom class="right_right_thumbtip_visual" size="0.012 0.0119882 0.0115006" pos="0 -1.17912e-05 0.0427994" quat="1 -4.87628e-05 0 0" type="box" material="right_right_white"/>
+                  <geom name="right_collision_hand_right_thumb_0" class="right_right_thumbtip_collision" pos="0 0 0.035" contype="1" condim="3" mass="0"/>
+                  <site name="right_thumb_tip" class="right_mimic_right" pos="0.01 0 0.039"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <general name="right_pos_x" joint="right_pos_x" biastype="affine" gainprm="1000" biasprm="0 -1000 -81.1048"/>
+    <general name="right_pos_y" joint="right_pos_y" biastype="affine" gainprm="1000" biasprm="0 -1000 -81.1048"/>
+    <general name="right_pos_z" joint="right_pos_z" biastype="affine" gainprm="1000" biasprm="0 -1000 -81.1048"/>
+    <general name="right_rot_x" joint="right_rot_x" biastype="affine" gainprm="1000" biasprm="0 -1000 -63.3718"/>
+    <general name="right_rot_y" joint="right_rot_y" biastype="affine" gainprm="1000" biasprm="0 -1000 -63.3317"/>
+    <general name="right_rot_z" joint="right_rot_z" biastype="affine" gainprm="1000" biasprm="0 -1000 -63.2922"/>
+    <general name="right_right_ffa0" class="right_right_base" joint="right_right_index_base_joint" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_ffa1" class="right_right_proximal" joint="right_right_index_proximal_joint" biasprm="0 -300 -34.6464"/>
+    <general name="right_right_ffa2" class="right_right_medial" joint="right_right_index_medial_joint" biasprm="0 -300 -34.642"/>
+    <general name="right_right_ffa3" class="right_right_distal" joint="right_right_index_distal_joint" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_mfa0" class="right_right_base" joint="right_right_middle_base_joint" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_mfa1" class="right_right_proximal" joint="right_right_middle_proximal_joint" biasprm="0 -300 -34.6464"/>
+    <general name="right_right_mfa2" class="right_right_medial" joint="right_right_middle_medial_joint" biasprm="0 -300 -34.642"/>
+    <general name="right_right_mfa3" class="right_right_distal" joint="right_right_middle_distal_joint" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_rfa0" class="right_right_base" joint="right_right_ring_base_joint" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_rfa1" class="right_right_proximal" joint="right_right_ring_proximal_joint" biasprm="0 -300 -34.6464"/>
+    <general name="right_right_rfa2" class="right_right_medial" joint="right_right_ring_medial_joint" biasprm="0 -300 -34.642"/>
+    <general name="right_right_rfa3" class="right_right_distal" joint="right_right_ring_distal_joint" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_tha0" class="right_right_thumb_base" joint="right_right_thumb_base_joint" biasprm="0 -300 -34.6511"/>
+    <general name="right_right_tha1" class="right_right_thumb_proximal" joint="right_right_thumb_proximal_joint" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_tha2" class="right_right_thumb_medial" joint="right_right_thumb_medial_joint" biasprm="0 -300 -34.6435"/>
+    <general name="right_right_tha3" class="right_right_thumb_distal" joint="right_right_thumb_distal_joint" biasprm="0 -300 -34.6413"/>
+  </actuator>
+</mujoco>

@@ -3,7 +3,7 @@
 Implements batched
 [Levenberg-Marquardt](https://en.wikipedia.org/wiki/Levenberg%E2%80%93Marquardt_algorithm)
 on manifold-valued variables. Source:
-`src/robokit/opt/lm_optimizer.py`.
+`src/robokit/opt/lm/optimizer.py`.
 
 ## Overview
 

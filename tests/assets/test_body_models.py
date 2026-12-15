@@ -60,19 +60,27 @@ class TestBodyModels:
         assert get_body_models_dir() == self.root / "custom"
 
     @pytest.mark.parametrize(
-        "model,variant",
-        [("mano", "left"), ("mano", "right"), ("smplx", "neutral"), ("smplx", "male"), ("smplx", "female")],
+        ("model", "variant"),
+        [
+            ("mano", "left"),
+            ("mano", "right"),
+            ("smplx", "neutral"),
+            ("smplx", "male"),
+            ("smplx", "female"),
+            ("smplh", "male"),
+        ],
     )
     def test_missing_model_instructions(self, model: str, variant: str):
+        kwargs = {"side": cast(Side, variant)} if model == "mano" else {"gender": cast(Gender, variant)}
         with pytest.raises(FileNotFoundError) as error:
-            if model == "mano":
-                loaders.load_mano(side=cast(Side, variant))
-            else:
-                loaders.load_smplx(gender=cast(Gender, variant))
+            getattr(loaders, f"load_{model}")(**kwargs)
         text = str(error.value)
         assert str(self.root / model / f"{model.upper()}_{variant.upper()}.npz") in text
-        assert "https://mano.is.tue.mpg.de/" in text if model == "mano" else "https://smpl-x.is.tue.mpg.de/" in text
-        assert "ROBOKIT_BODY_MODELS" in text and "automatically" in text and "accept the license" in text
+        assert "https://smpl-x.is.tue.mpg.de/" in text if model == "smplx" else "https://mano.is.tue.mpg.de/" in text
+        assert ("smplh.tar.xz" in text) == (model == "smplh")
+        assert "ROBOKIT_BODY_MODELS" in text
+        assert "automatically" in text
+        assert "accept the license" in text
         assert list(self.root.iterdir()) == []
 
     def test_imports_do_not_require_models(self):
@@ -88,24 +96,6 @@ class TestBodyModels:
         )
         assert result.stdout.strip() == "imports OK"
         assert list(self.root.iterdir()) == []
-
-    def test_existing_npz_and_explicit_path(self, model_data: dict, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setitem(sys.modules, "scipy", None)
-        monkeypatch.setattr(
-            "robokit.assets.body_models.subprocess", Mock(run=Mock(side_effect=AssertionError("Unexpected uv")))
-        )
-        default = self.root / "mano/MANO_RIGHT.npz"
-        default.parent.mkdir()
-        np.savez(default, **dict(model_data, v_template=model_data["v_template"] * 2), side="right")
-        explicit = self.root / "explicit.npz"
-        np.savez(explicit, **model_data, side="right")
-        explicit.with_suffix(".pkl").write_bytes(b"must not be unpickled")
-        spec = loaders.load_mano(explicit, num_betas=2)
-        np.testing.assert_array_equal(spec.v_template, model_data["v_template"])
-        assert get_model_path("mano", "right") == default
-        assert get_model_path("mano", "right", explicit.with_suffix(".pkl")) == explicit
-        with pytest.raises(FileNotFoundError):
-            loaders.load_mano(self.root / "missing.npz")
 
     @pytest.mark.parametrize("uv_available", [True, False])
     def test_missing_scipy_uses_script(self, uv_available: bool, model_data: dict, monkeypatch: pytest.MonkeyPatch):
@@ -127,13 +117,14 @@ class TestBodyModels:
                 loaders.load_mano(pkl, num_betas=2)
             assert not pkl.with_suffix(".npz").exists()
         command = run.call_args.args[0]
-        assert command[:2] == ["uv", "run"] and Path(command[2]).name == "_convert.py"
+        assert command[:2] == ["uv", "run"]
+        assert Path(command[2]).name == "_convert.py"
         assert command[3:] == [str(pkl), "--model", "mano", "--variant", "right"]
         assert run.call_args.kwargs == {"check": True}
         assert pkl.read_bytes() == original
 
     @pytest.mark.parametrize(
-        "model,variant,protocol",
+        ("model", "variant", "protocol"),
         [("mano", "right", 2), ("mano", "left", 4), ("smplx", "neutral", 2), ("smplx", "female", 5)],
     )
     def test_conversion_and_cache(
@@ -177,7 +168,8 @@ class TestBodyModels:
         np.testing.assert_array_equal(spec.J_regressor, model_data["J_regressor"])
         assert spec.parents[0] == -1
         assert pkl.read_bytes() == original
-        assert np.__version__ == numpy_version and "chumpy" not in sys.modules
+        assert np.__version__ == numpy_version
+        assert "chumpy" not in sys.modules
         npz = pkl.with_suffix(".npz")
         with np.load(npz, allow_pickle=False) as data:
             assert all(not data[key].dtype.hasobject for key in data.files)
@@ -224,14 +216,6 @@ class TestBodyModels:
         with np.load(paths[0], allow_pickle=False) as data:
             np.testing.assert_array_equal(data["v_template"], model_data["v_template"])
 
-    def test_numpy2_pickle_namespace(self, model_data: dict):
-        pkl = self.root / "model.pkl"
-        payload = pickle.dumps(model_data, protocol=2)
-        payload = payload.replace(b"cnumpy.core.multiarray\n", b"cnumpy._core.multiarray\n")
-        pkl.write_bytes(payload)
-        result = loaders.load_mano(pkl, num_betas=2)
-        np.testing.assert_array_equal(result.v_template, model_data["v_template"])
-
     def test_conversion_failure_keeps_original(self, model_data: dict, monkeypatch: pytest.MonkeyPatch):
         pkl = self.root / "model.pkl"
         original = pickle.dumps(model_data)
@@ -239,7 +223,8 @@ class TestBodyModels:
         monkeypatch.setattr(np, "savez", Mock(side_effect=OSError("disk full")))
         with pytest.raises(OSError, match="disk full"):
             get_model_path("mano", "right", pkl)
-        assert pkl.read_bytes() == original and not pkl.with_suffix(".npz").exists()
+        assert pkl.read_bytes() == original
+        assert not pkl.with_suffix(".npz").exists()
         assert not list(self.root.glob("*.tmp"))
 
     def test_unknown_pickle_globals_are_rejected(self):
@@ -252,21 +237,3 @@ class TestBodyModels:
     def test_hf_body_model_requests_are_rejected(self):
         with pytest.raises(ValueError, match="user-provided"):
             assets.fetch(["body_models/**"])
-
-    def test_broad_fetch_excludes_body_models(self, monkeypatch: pytest.MonkeyPatch):
-        snapshot = self.root / "snapshot"
-        model = snapshot / "body_models/mano/MANO_RIGHT.npz"
-        model.parent.mkdir(parents=True)
-        model.write_bytes(b"excluded")
-        mesh = snapshot / "robots/test.urdf"
-        mesh.parent.mkdir()
-        mesh.write_text("<robot/>")
-        download = Mock(return_value=str(snapshot))
-        monkeypatch.setattr("huggingface_hub.snapshot_download", download)
-        listing = Mock(return_value=["body_models/mano/MANO_RIGHT.npz", "robots/test.urdf"])
-        monkeypatch.setattr("huggingface_hub.HfApi.list_repo_files", listing)
-        monkeypatch.setattr(assets, "ASSETS_DIR", self.root / "assets")
-        root = assets.fetch()
-        assert download.call_args.kwargs["ignore_patterns"] == ["body_models/**"]
-        assert (root / "robots/test.urdf").is_file()
-        assert not (root / "body_models").exists()

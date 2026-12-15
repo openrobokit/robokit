@@ -33,11 +33,18 @@ class RequestState:
     done: threading.Event = field(default_factory=threading.Event)
 
 
-current: Optional[RequestState] = None
-loop: Optional[asyncio.AbstractEventLoop] = None
-ws_conn: Optional[WebSocket] = None
-predictor: Any = None
-last_image_id: Optional[int] = None
+@dataclass
+class Server:
+    """The active request, the event loop, the browser's socket, SAM2 and the id of the image it embedded last."""
+
+    current: Optional[RequestState] = None
+    loop: Optional[asyncio.AbstractEventLoop] = None
+    ws_conn: Optional[WebSocket] = None
+    predictor: Any = None
+    last_image_id: Optional[int] = None
+
+
+SERVER = Server()
 INDEX_HTML = (Path(__file__).parent / "index.html").read_text()
 EXAMPLE_IMG = np.array(Image.open(Path(__file__).parent / "example.jpg").convert("RGB"))
 
@@ -74,13 +81,12 @@ def run_predict() -> np.ndarray:
     """Cache the active image embedding and update its prompted binary mask."""
     import torch
 
-    global last_image_id
-    state = current
+    state = SERVER.current
     assert state is not None
     img_id = id(state.image_rgb)
-    if img_id != last_image_id:
-        predictor.set_image(state.image_rgb)
-        last_image_id = img_id
+    if img_id != SERVER.last_image_id:
+        SERVER.predictor.set_image(state.image_rgb)
+        SERVER.last_image_id = img_id
     if not state.points and state.box is None:
         empty = np.zeros(state.image_rgb.shape[:2], dtype=np.uint8)
         state.mask = empty
@@ -89,7 +95,7 @@ def run_predict() -> np.ndarray:
     label = np.array([lb for _, _, lb in state.points], dtype=np.int32) if state.points else None
     box = np.array(state.box, dtype=np.float32) if state.box is not None else None
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
-        masks, _, _ = predictor.predict(point_coords=pts, point_labels=label, box=box, multimask_output=False)
+        masks, _, _ = SERVER.predictor.predict(point_coords=pts, point_labels=label, box=box, multimask_output=False)
     mask = (masks[0] > 0).astype(np.uint8)
     state.mask = mask
     return mask
@@ -101,8 +107,7 @@ def build_app(zmq_port: int) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        global loop
-        loop = asyncio.get_running_loop()
+        SERVER.loop = asyncio.get_running_loop()
         threading.Thread(target=zmq_loop, args=(zmq_port,), daemon=True).start()
         yield
 
@@ -125,14 +130,13 @@ def build_app(zmq_port: int) -> FastAPI:
     # --- interactive annotation ---
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):
-        global ws_conn, current, last_image_id
-        if ws_conn is not None:
+        if SERVER.ws_conn is not None:
             await ws.close(code=1008)
             return
         await ws.accept()
-        ws_conn = ws
+        SERVER.ws_conn = ws
         try:
-            state = current
+            state = SERVER.current
             if state is not None and not state.done.is_set():
                 await ws.send_json(
                     {
@@ -155,8 +159,8 @@ def build_app(zmq_port: int) -> FastAPI:
                 t = msg["type"]
                 if t == "load_example":
                     img = EXAMPLE_IMG.copy()
-                    current = RequestState(image_rgb=img)
-                    last_image_id = None
+                    SERVER.current = RequestState(image_rgb=img)
+                    SERVER.last_image_id = None
                     await ws.send_json(
                         {
                             "type": "image",
@@ -166,7 +170,7 @@ def build_app(zmq_port: int) -> FastAPI:
                         }
                     )
                     continue
-                st = current
+                st = SERVER.current
                 if st is None or st.done.is_set():
                     continue
                 if t == "set_state":
@@ -181,7 +185,7 @@ def build_app(zmq_port: int) -> FastAPI:
                 mask = await asyncio.get_running_loop().run_in_executor(None, run_predict)
                 await ws.send_json({"type": "preview", "mask_b64": encode_mask_b64(mask)})
         finally:
-            ws_conn = None
+            SERVER.ws_conn = None
 
     return app
 
@@ -189,7 +193,6 @@ def build_app(zmq_port: int) -> FastAPI:
 # --- synchronous mask requests ----------------------------------------------
 def zmq_loop(zmq_port: int):
     """Process one annotation request at a time."""
-    global current, last_image_id
     ctx = zmq.Context.instance()
     sock = ctx.socket(zmq.REP)
     sock.bind(f"tcp://*:{zmq_port}")
@@ -203,17 +206,17 @@ def zmq_loop(zmq_port: int):
         box = meta.get("box")
         state.box = (float(box[0]), float(box[1]), float(box[2]), float(box[3])) if box else None
         state.points = [(float(x), float(y), int(lb)) for x, y, lb in (meta.get("points") or [])]
-        current = state
-        last_image_id = None
+        SERVER.current = state
+        SERVER.last_image_id = None
         # Predict before displaying the image so annotators correct an existing mask.
         if state.points or state.box is not None:
             run_predict()
-        if ws_conn is not None and loop is not None:
+        if SERVER.ws_conn is not None and SERVER.loop is not None:
 
             async def push(img: np.ndarray = image, state: RequestState = state):
-                if ws_conn is None:
+                if SERVER.ws_conn is None:
                     return
-                await ws_conn.send_json(
+                await SERVER.ws_conn.send_json(
                     {
                         "type": "image",
                         "w": int(img.shape[1]),
@@ -225,13 +228,13 @@ def zmq_loop(zmq_port: int):
                     }
                 )
 
-            asyncio.run_coroutine_threadsafe(push(), loop)
+            asyncio.run_coroutine_threadsafe(push(), SERVER.loop)
         state.done.wait()
         mask = state.mask
         assert mask is not None
         reply_header = json.dumps({"dtype": "uint8", "shape": list(mask.shape)}).encode()
         sock.send_multipart([reply_header, mask.tobytes()])
-        current = None
+        SERVER.current = None
 
 
 def main(port: int = 8000, zmq_port: int = 5555, model: str = "facebook/sam2.1-hiera-base-plus"):
@@ -242,8 +245,7 @@ def main(port: int = 8000, zmq_port: int = 5555, model: str = "facebook/sam2.1-h
 
     from sam2.sam2_image_predictor import SAM2ImagePredictor
 
-    global predictor
-    predictor = SAM2ImagePredictor.from_pretrained(model, device="cuda")
+    SERVER.predictor = SAM2ImagePredictor.from_pretrained(model, device="cuda")
     print(f"[sam2] loaded {model}", flush=True)
 
     app = build_app(zmq_port)

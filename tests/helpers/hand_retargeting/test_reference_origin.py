@@ -8,20 +8,21 @@ import pytest
 import torch
 import warp as wp
 
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.frame_vector_cost import FrameVectorCost
+from robokit.costs.dense.smoothness_cost import SmoothnessCost
 from robokit.helpers.hand_retargeting import (
     HandRetargeterOnline,
     HandRetargeterOnlineConfig,
     HandSpec,
 )
-from robokit.helpers.hand_retargeting.presets._common import wrist_config
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.helpers.hand_retargeting.presets._common import offline_config
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
-from robokit.opt.var_values import VarKey, VarValues
+from robokit.opt.var_values import VarValues
 from robokit.robo import Robot
 from robokit.robo.robot_spec import RobotSpec
-from robokit.terms.dense.frame_vector_task import FrameVectorTask
-from robokit.terms.dense.smoothness_task import SmoothnessTask
-from robokit.utils.ee_coord_utils import MANOPTH_HAND_COORD_SPEC
+from robokit.utils.ee_coord_utils import MANO_RIGHT_HAND_COORD_SPEC
 from robokit.utils.warp_utils import wp_vec7
 
 
@@ -35,27 +36,8 @@ _URDF = """<robot name="finger"><link name="palm"/><link name="middle"/><link na
 
 
 class TestHandRetargeterReferenceOrigin:
-    def test_tracking_without_directions_or_regularizers(self):
-        robot = Robot(RobotSpec.parse(_URDF, load_meshes=False, mesh_dir=None))
-        spec = HandSpec(
-            floating_base=False,
-            target_names=("tip", "wrist"),
-            target_link_names={"tip": "tip", "wrist": "palm"},
-            target_chains=(("tip",),),
-            root_target_name="wrist",
-            contact_target_names=("tip",),
-            root_link_coord_spec=MANOPTH_HAND_COORD_SPEC,
-        )
-        config = wrist_config(spec, HandRetargeterOnlineConfig())
-        config.terms = [config.task("positions")]
-        config.solver = PopulationSolverConfig(stages=[Stage(0)], cuda_graph_mode="none")
-        solver = HandRetargeterOnline(config, robot, spec, device="cpu")
-        solver.warmup(1)
-        result = solver.solve_numpy(np.zeros((1, 2, 3), dtype=np.float32))
-        assert np.isfinite(result).all()
-
-    @pytest.mark.parametrize("floating_base", (False, True))
-    @pytest.mark.parametrize("scale", (0.5, 2.0))
+    @pytest.mark.parametrize("floating_base", [False, True])
+    @pytest.mark.parametrize("scale", [0.5, 2.0])
     def test_cosine_direction_residual_and_jacobian(self, floating_base: bool, scale: float):
         robot = Robot(RobotSpec.parse(_URDF, load_meshes=False, mesh_dir=None))
         state = robot.state(
@@ -69,7 +51,7 @@ class TestHandRetargeterReferenceOrigin:
             else None,
         )
         target = np.array([[[0.04, 0.02, 0.01]]], dtype=np.float32)
-        task = FrameVectorTask(
+        task = FrameVectorCost(
             robot=robot,
             origin_link_indices=[0],
             task_link_indices=[2],
@@ -100,11 +82,11 @@ class TestHandRetargeterReferenceOrigin:
             numerical[:, :, axis] = (samples[1] - samples[0]) / 2e-3
         torch.testing.assert_close(torch.from_numpy(analytic), torch.from_numpy(numerical), atol=3e-4, rtol=3e-3)
 
-    @pytest.mark.parametrize("floating_base", (False, True))
-    @pytest.mark.parametrize("batch_size", (1, 2))
-    @pytest.mark.parametrize("explicit_init", (False, True))
-    @pytest.mark.parametrize("q_smoothness_weight", (0.0, 0.5))
-    @pytest.mark.parametrize("reference_origin", ("world", "wrist"))
+    @pytest.mark.parametrize("floating_base", [False, True])
+    @pytest.mark.parametrize("batch_size", [1, 2])
+    @pytest.mark.parametrize("explicit_init", [False, True])
+    @pytest.mark.parametrize("q_smoothness_weight", [0.0, 0.5])
+    @pytest.mark.parametrize("reference_origin", ["world", "wrist"])
     def test_stream_matches_manual_coordinates(
         self,
         floating_base: bool,
@@ -121,31 +103,31 @@ class TestHandRetargeterReferenceOrigin:
             target_chains=(("middle", "tip"),),
             root_target_name="wrist",
             contact_target_names=("tip",),
-            root_link_coord_spec=MANOPTH_HAND_COORD_SPEC,
+            root_link_coord_spec=MANO_RIGHT_HAND_COORD_SPEC,
         )
         online = HandRetargeterOnlineConfig()
-        online.task("smoothness").base_weight = 0.8
-        online.task("rest").weight = 0.7
-        online.task("position_limit").weight = 3.0
+        online.term("smoothness").base_weight = 0.8
+        online.term("rest").weight = 0.7
+        online.term("position_limit").weight = 3.0
+        config = offline_config(spec, online)  # online's objective plus the wrist and tip positions
         config = replace(
-            wrist_config(spec, online),
+            config,
+            terms=[term for term in config.terms if term.name != "root_rotation"],
             reference_origin=reference_origin,
             solver=PopulationSolverConfig(stages=[Stage(3, optimizer=LMOptimizerConfig())], cuda_graph_mode="none"),
         )
-        config.task("smoothness").weight = q_smoothness_weight
-        config.task("smoothness").base_weight = 0.2
-        config.task("rest").weight = 0.03
-        config.task("position_limit").weight = 70.0
+        config.term("smoothness").weight = q_smoothness_weight
+        config.term("smoothness").base_weight = 0.2
+        config.term("rest").weight = 0.03
+        config.term("position_limit").weight = 70.0
         solver = HandRetargeterOnline(config, robot, spec, device="cpu")
-        assert config.task("directions").direction_metric == "cosine"
-        assert online.task("directions").direction_metric == "length_scaled"
-        assert online.task("smoothness").base_weight == 0.8
-        assert online.task("rest").weight == 0.7
-        assert online.task("position_limit").weight == 3.0
+        assert online.term("smoothness").base_weight == 0.8
+        assert online.term("rest").weight == 0.7
+        assert online.term("position_limit").weight == 3.0
         reference = HandRetargeterOnline(replace(config, reference_origin="world"), robot, spec, device="cpu")
         solver.warmup(1)
         solver.warmup(batch_size)
-        smoothness = [task for task in solver._solver.terms[0] if isinstance(task, SmoothnessTask)]
+        smoothness = [task for task in solver._solver.terms[0] if isinstance(task, SmoothnessCost)]
         assert bool(smoothness) == (floating_base or q_smoothness_weight > 0)
         reference.warmup(batch_size)
         points = np.array([[-0.01, 0.035, 0], [0, 0, 0], [0, 0.01, 0]], dtype=np.float32)

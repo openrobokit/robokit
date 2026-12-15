@@ -2,7 +2,7 @@
 
 `urdf_to_spheres.py` turns any URDF into a robokit collision-sphere YAML by running
 [foam](https://github.com/CoMMALab/foam) (MIT) inside Docker. foam spherizes each link's
-**collision** geometry with the SphereTree medial-axis algorithm; we convert its output into the
+**collision** geometry with the SphereTree medial-axis algorithm. We convert its output into the
 per-link schema that `Robot.load(..., load_collision_spheres=True)` consumes.
 
 Use this to get spheres for robots we don't hand-author (dual-arm, humanoids) so the
@@ -56,7 +56,7 @@ original robot with every collision geometry replaced by `<sphere>` primitives.
 
 `assets/robots/collision_spheres/yumi/` (ABB YuMi, dual-arm: 70 spheres across 21 links) was
 generated this way — `collision_spheres.yaml` + `spherized.urdf`. It drives
-`src/robokit/examples/ik/09_self_collision.py`. Browse packaged results with
+`src/robokit/examples/optimization/ik/09_self_collision.py`. Browse packaged results with
 `uv run -m robokit.gallery.robot_models`, or hand-tune one with
 `scripts/geom/spheres/edit_spheres.py` (loads the same YAML, lets you add/move/resize/delete
 spheres per link in viser, saves back to the same schema).

@@ -1,0 +1,596 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="right_sharpa_wave">
+
+  
+  <link name="x_translation_link"><inertial><mass value="0.01" /><inertia ixx="0.0001" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0001" /><origin xyz="0 0 0" rpy="0 0 0" /></inertial></link>
+  <joint name="WRJTx" type="prismatic"><parent link="x_translation_link" /><child link="y_translation_link" /><axis xyz="1 0 0" /><limit lower="-5" upper="5" effort="10" velocity="3.14" /><origin xyz="0 0 0" rpy="0 0 0" /></joint>
+  <link name="y_translation_link"><inertial><mass value="0.01" /><inertia ixx="0.0001" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0001" /><origin xyz="0 0 0" rpy="0 0 0" /></inertial></link>
+  <joint name="WRJTy" type="prismatic"><parent link="y_translation_link" /><child link="z_translation_link" /><axis xyz="0 1 0" /><limit lower="-5" upper="5" effort="10" velocity="3.14" /><origin xyz="0 0 0" rpy="0 0 0" /></joint>
+  <link name="z_translation_link"><inertial><mass value="0.01" /><inertia ixx="0.0001" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0001" /><origin xyz="0 0 0" rpy="0 0 0" /></inertial></link>
+  <joint name="WRJTz" type="prismatic"><parent link="z_translation_link" /><child link="x_rotation_link" /><axis xyz="0 0 1" /><limit lower="-5" upper="5" effort="10" velocity="3.14" /><origin xyz="0 0 0" rpy="0 0 0" /></joint>
+  <link name="x_rotation_link"><inertial><mass value="0.01" /><inertia ixx="0.0001" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0001" /><origin xyz="0 0 0" rpy="0 0 0" /></inertial></link>
+  <joint name="WRJRx" type="revolute"><parent link="x_rotation_link" /><child link="y_rotation_link" /><axis xyz="1 0 0" /><limit lower="-6.2832" upper="6.2832" effort="10" velocity="3.14" /><origin xyz="0 0 0" rpy="0 0 0" /></joint>
+  <link name="y_rotation_link"><inertial><mass value="0.01" /><inertia ixx="0.0001" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0001" /><origin xyz="0 0 0" rpy="0 0 0" /></inertial></link>
+  <joint name="WRJRy" type="revolute"><parent link="y_rotation_link" /><child link="z_rotation_link" /><axis xyz="0 1 0" /><limit lower="-6.2832" upper="6.2832" effort="10" velocity="3.14" /><origin xyz="0 0 0" rpy="0 0 0" /></joint>
+  <link name="z_rotation_link"><inertial><mass value="0.01" /><inertia ixx="0.0001" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0001" /><origin xyz="0 0 0" rpy="0 0 0" /></inertial></link>
+  <joint name="WRJRz" type="revolute"><parent link="z_rotation_link" /><child link="right_hand_C_MC" /><axis xyz="0 0 1" /><limit lower="-6.2832" upper="6.2832" effort="10" velocity="3.14" /><origin xyz="0 0 0" rpy="0 0 0" /></joint>
+
+  <mujoco>
+    <compiler meshdir="meshes" balanceinertia="true" discardvisual="false" />
+  </mujoco>
+  <link name="right_hand_C_MC">
+    <inertial>
+      <origin xyz="-0.00162604 0.00610333 0.0404204" rpy="0 0 0" />
+      <mass value="0.72045" />
+      <inertia ixx="0.000674254" ixy="9.18475E-06" ixz="5.27846E-06" iyy="0.000526267" iyz="-9.94356E-05" izz="0.000354154" />
+    </inertial>
+    <collision>
+      <origin xyz="0.000340251 0.00109133 0.0432049" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0498955 0.0851711 0.0864097" /></geometry>
+    </collision>
+  </link>
+  <link name="right_thumb_CMC_VL">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+    </link>
+  <joint name="right_thumb_CMC_FE" type="revolute">
+    <origin xyz="0.01 0.026 0.0212" rpy="3.1416 0 1.5708" />
+    <parent link="right_hand_C_MC" />
+    <child link="right_thumb_CMC_VL" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.1745" upper="1.9199" effort="3.3" velocity="11.84076833" />
+  </joint>
+  <link name="right_thumb_MC">
+    <inertial>
+      <origin xyz="0.0378875 -0.0105001 0.00999649" rpy="0 0 0" />
+      <mass value="0.116" />
+      <inertia ixx="1.66323E-05" ixy="-1.88321E-06" ixz="2.58404E-07" iyy="3.48775E-05" iyz="-2.19824E-06" izz="3.73623E-05" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0372986 -0.0103411 0.0107491" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0648499 0.0407041 0.0366902" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_thumb_CMC_AA" type="revolute">
+    <origin xyz="0 -0.005 0" rpy="-1.5708 0.7854 0" />
+    <parent link="right_thumb_CMC_VL" />
+    <child link="right_thumb_MC" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.3491" upper="0.3491" effort="3.3" velocity="11.84076833" />
+  </joint>
+  <link name="right_thumb_MCP_VL">
+    <inertial>
+      <origin xyz="4.8E-09 0.000869809 -3.6E-09" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+    </link>
+  <joint name="right_thumb_MCP_FE" type="revolute">
+    <origin xyz="0.065 -0.006 0.010392" rpy="0.5236 0 0" />
+    <parent link="right_thumb_MC" />
+    <child link="right_thumb_MCP_VL" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.5236" upper="1.3963" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_thumb_PP">
+    <inertial>
+      <origin xyz="0.0219649 -0.000155785 -0.00149071" rpy="0 0 0" />
+      <mass value="0.04955" />
+      <inertia ixx="2.61344E-06" ixy="3.70838E-09" ixz="1.82228E-07" iyy="4.6321E-06" iyz="3.55437E-10" izz="4.3756E-06" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0273864 7.30157e-07 -0.00107171" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0371738 0.0196646 0.0231151" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_thumb_MCP_AA" type="revolute">
+    <origin xyz="0 0 0" rpy="-1.5708 0 0" />
+    <parent link="right_thumb_MCP_VL" />
+    <child link="right_thumb_PP" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.3491" upper="0.3491" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_thumb_DP">
+    <inertial>
+      <origin xyz="0.0151804 -0.00463639 8.34861E-07" rpy="0 0 0" />
+      <mass value="0.003886" />
+      <inertia ixx="1.32801E-07" ixy="4.59297E-08" ixz="-3.77372E-13" iyy="1.5797E-07" iyz="3.48732E-13" izz="1.50341E-07" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0145506 -0.00169089 -3.35695e-06" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0291011 0.0170842 0.0166243" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_thumb_IP" type="revolute">
+    <origin xyz="0.039 0 0" rpy="1.5708 0 0" />
+    <parent link="right_thumb_PP" />
+    <child link="right_thumb_DP" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="1.7453" effort="0.638" velocity="11.61831603" />
+  </joint>
+  <link name="right_thumb_elastomer">
+    <inertial>
+      <origin xyz="1.37353E-07 -0.0202873 0.00127072" rpy="0 0 0" />
+      <mass value="0.002100" />
+      <inertia ixx="6.4357E-08" ixy="-6.5027E-12" ixz="5.04872E-12" iyy="5.72112E-08" iyz="1.72427E-08" izz="7.47205E-08" />
+    </inertial>
+    <collision>
+      <origin xyz="-4.20958e-07 -0.0206697 0.00101471" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0164332 0.0190583 0.015544" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_thumb_elastomer_fix_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="1.5708 -1.5708 0" />
+    <parent link="right_thumb_DP" />
+    <child link="right_thumb_elastomer" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="right_thumb_fingertip">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+  </link>
+  <joint name="right_thumb_fingertip_fix_joint" type="fixed">
+    <origin xyz="0 -0.027611 0" rpy="1.5708 1.5708 0" />
+    <parent link="right_thumb_elastomer" />
+    <child link="right_thumb_fingertip" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="right_index_MCP_VL">
+    <inertial>
+      <origin xyz="4.8E-09 0.00086981 -3.6E-09" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+    <collision>
+      <origin xyz="-0.00035 0.0004 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0207 0.022 0.0114" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_index_MCP_FE" type="revolute">
+    <origin xyz="0.001 0.0303 0.0957" rpy="0 -1.5708 -1.5708" />
+    <parent link="right_hand_C_MC" />
+    <child link="right_index_MCP_VL" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.17453293" upper="1.5708" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_index_PP">
+    <inertial>
+      <origin xyz="0.0243772 1.00263E-06 -0.000755901" rpy="0 0 0" />
+      <mass value="0.04138" />
+      <inertia ixx="2.19643E-06" ixy="5.66246E-11" ixz="3.54371E-07" iyy="6.82371E-06" iyz="4.72597E-11" izz="6.51207E-06" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0319495 -9.64152e-06 0.000201973" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0445991 0.018672 0.0219909" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_index_MCP_AA" type="revolute">
+    <origin xyz="0 0 0" rpy="-1.5708 0 0" />
+    <parent link="right_index_MCP_VL" />
+    <child link="right_index_PP" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.3491" upper="0.3491" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_index_MP">
+    <inertial>
+      <origin xyz="0.015316 -0.00138561 6.28778E-08" rpy="0 0 0" />
+      <mass value="0.02509" />
+      <inertia ixx="1.00375E-06" ixy="-7.00445E-08" ixz="7.39473E-12" iyy="2.2637E-06" iyz="-2.27525E-12" izz="2.28516E-06" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0182453 -0.000501081 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0365109 0.0186153 0.0171179" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_index_PIP" type="revolute">
+    <origin xyz="0.047 0 0" rpy="1.5708 0 0" />
+    <parent link="right_index_PP" />
+    <child link="right_index_MP" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="1.7453" effort="0.638" velocity="11.61831603" />
+  </joint>
+  <link name="right_index_DP">
+    <inertial>
+      <origin xyz="0.0127205 -0.00380991 -9.52663E-07" rpy="0 0 0" />
+      <mass value="0.003002" />
+      <inertia ixx="7.65598E-08" ixy="2.47622E-08" ixz="1.23922E-11" iyy="9.99792E-08" iyz="-4.16105E-12" izz="9.38245E-08" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0128833 -0.00137205 -1.86265e-06" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0257665 0.0145148 0.0148374" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_index_DIP" type="revolute">
+    <origin xyz="0.0315 0 0" rpy="0 0 0" />
+    <parent link="right_index_MP" />
+    <child link="right_index_DP" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="1.3963" effort="0.189369" velocity="14.66594768" />
+  </joint>
+  <link name="right_index_elastomer">
+    <inertial>
+      <origin xyz="-4.34641E-07 -0.0183002 0.000412898" rpy="0 0 0" />
+      <mass value="0.00110" />
+      <inertia ixx="2.54635E-08" ixy="1.30327E-12" ixz="-2.13894E-13" iyy="2.14666E-08" iyz="5.39858E-09" izz="2.96037E-08" />
+    </inertial>
+    <collision>
+      <origin xyz="9.31323e-10 -0.0177803 0.0004186" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0143577 0.0177395 0.0123634" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_index_elastomer_fix_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="1.5708 -1.5708 0" />
+    <parent link="right_index_DP" />
+    <child link="right_index_elastomer" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="right_index_fingertip">
+    <inertial>
+      <origin xyz="0.0 0.0 0.0" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+  </link>
+  <joint name="right_index_fingertip_fix_joint" type="fixed">
+    <origin xyz="0 -0.026009 0" rpy="1.5708 1.5708 0" />
+    <parent link="right_index_elastomer" />
+    <child link="right_index_fingertip" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="right_middle_MCP_VL">
+    <inertial>
+      <origin xyz="0.0 0.0 -0.0" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+    <collision>
+      <origin xyz="-0.00035 0.0004 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0207 0.022 0.0114" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_middle_MCP_FE" type="revolute">
+    <origin xyz="0 0.01 0.0987" rpy="0 -1.5708 -1.5708" />
+    <parent link="right_hand_C_MC" />
+    <child link="right_middle_MCP_VL" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.17453293" upper="1.5708" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_middle_PP">
+    <inertial>
+      <origin xyz="0.0243772 1.00263E-06 -0.000755901" rpy="0 0 0" />
+      <mass value="0.04138" />
+      <inertia ixx="2.19643E-06" ixy="5.66246E-11" ixz="3.54371E-07" iyy="6.82371E-06" iyz="4.72597E-11" izz="6.51207E-06" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0319495 -9.64152e-06 0.000201973" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0445991 0.018672 0.0219909" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_middle_MCP_AA" type="revolute">
+    <origin xyz="0 0 0" rpy="-1.5708 0 0" />
+    <parent link="right_middle_MCP_VL" />
+    <child link="right_middle_PP" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.3491" upper="0.3491" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_middle_MP">
+    <inertial>
+      <origin xyz="0.015316 -0.00138561 6.28778E-08" rpy="0 0 0" />
+      <mass value="0.02509" />
+      <inertia ixx="1.00375E-06" ixy="-7.00445E-08" ixz="7.39473E-12" iyy="2.2637E-06" iyz="-2.27525E-12" izz="2.28516E-06" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0182453 -0.000501081 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0365109 0.0186153 0.0171179" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_middle_PIP" type="revolute">
+    <origin xyz="0.047 0 0" rpy="1.5708 0 0" />
+    <parent link="right_middle_PP" />
+    <child link="right_middle_MP" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="1.7453" effort="0.638" velocity="11.61831603" />
+  </joint>
+  <link name="right_middle_DP">
+    <inertial>
+      <origin xyz="0.0127205 -0.00380991 -9.52663E-07" rpy="0 0 0" />
+      <mass value="0.003002" />
+      <inertia ixx="7.65598E-08" ixy="2.47622E-08" ixz="1.23922E-11" iyy="9.99792E-08" iyz="-4.16105E-12" izz="9.38245E-08" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0128833 -0.00137205 -1.86265e-06" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0257665 0.0145148 0.0148374" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_middle_DIP" type="revolute">
+    <origin xyz="0.0315 0 0" rpy="0 0 0" />
+    <parent link="right_middle_MP" />
+    <child link="right_middle_DP" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="1.3963" effort="0.189369" velocity="14.66594768" />
+  </joint>
+  <link name="right_middle_elastomer">
+    <inertial>
+      <origin xyz="-4.34641E-07 -0.0183002 0.000412898" rpy="0 0 0" />
+      <mass value="0.00110" />
+      <inertia ixx="2.54635E-08" ixy="1.30327E-12" ixz="-2.13894E-13" iyy="2.14666E-08" iyz="5.39858E-09" izz="2.96037E-08" />
+    </inertial>
+    <collision>
+      <origin xyz="9.31323e-10 -0.0177803 0.0004186" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0143577 0.0177395 0.0123634" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_middle_elastomer_fix_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="1.5707963267949 -1.5707963267949 0" />
+    <parent link="right_middle_DP" />
+    <child link="right_middle_elastomer" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="right_middle_fingertip">
+    <inertial>
+      <origin xyz="0.0 0.0 0.0" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+  </link>
+  <joint name="right_middle_fingertip_fix_joint" type="fixed">
+    <origin xyz="0 -0.0260092574262507 0" rpy="1.5707963267949 1.5707963267949 0" />
+    <parent link="right_middle_elastomer" />
+    <child link="right_middle_fingertip" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="right_ring_MCP_VL">
+    <inertial>
+      <origin xyz="4.8E-09 0.00086981 -3.6E-09" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+    <collision>
+      <origin xyz="-0.00035 0.0004 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0207 0.022 0.0114" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_ring_MCP_FE" type="revolute">
+    <origin xyz="0.0015 -0.0103 0.0927" rpy="0 -1.5708 -1.5708" />
+    <parent link="right_hand_C_MC" />
+    <child link="right_ring_MCP_VL" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.17453293" upper="1.5708" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_ring_PP">
+    <inertial>
+      <origin xyz="0.0243772 1.00263E-06 -0.000755901" rpy="0 0 0" />
+      <mass value="0.04138" />
+      <inertia ixx="2.19643E-06" ixy="5.66246E-11" ixz="3.54371E-07" iyy="6.82371E-06" iyz="4.72597E-11" izz="6.51207E-06" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0319495 -9.64152e-06 0.000201973" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0445991 0.018672 0.0219909" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_ring_MCP_AA" type="revolute">
+    <origin xyz="0 0 0" rpy="-1.5708 0 0" />
+    <parent link="right_ring_MCP_VL" />
+    <child link="right_ring_PP" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.3491" upper="0.3491" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_ring_MP">
+    <inertial>
+      <origin xyz="0.015316 -0.00138561 6.28778E-08" rpy="0 0 0" />
+      <mass value="0.02509" />
+      <inertia ixx="1.00375E-06" ixy="-7.00445E-08" ixz="7.39473E-12" iyy="2.2637E-06" iyz="-2.27525E-12" izz="2.28516E-06" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0182453 -0.000501081 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0365109 0.0186153 0.0171179" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_ring_PIP" type="revolute">
+    <origin xyz="0.047 0 0" rpy="1.5708 0 0" />
+    <parent link="right_ring_PP" />
+    <child link="right_ring_MP" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="1.7453" effort="0.638" velocity="11.61831603" />
+  </joint>
+  <link name="right_ring_DP">
+    <inertial>
+      <origin xyz="0.0127205 -0.00380991 -9.52663E-07" rpy="0 0 0" />
+      <mass value="0.003002" />
+      <inertia ixx="7.65598E-08" ixy="2.47622E-08" ixz="1.23922E-11" iyy="9.99792E-08" iyz="-4.16105E-12" izz="9.38245E-08" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0128833 -0.00137205 -1.86265e-06" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0257665 0.0145148 0.0148374" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_ring_DIP" type="revolute">
+    <origin xyz="0.0315 0 0" rpy="0 0 0" />
+    <parent link="right_ring_MP" />
+    <child link="right_ring_DP" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="1.3963" effort="0.189369" velocity="14.66594768" />
+  </joint>
+  <link name="right_ring_elastomer">
+    <inertial>
+      <origin xyz="-4.34641E-07 -0.0183002 0.000412898" rpy="0 0 0" />
+      <mass value="0.00110" />
+      <inertia ixx="2.54635E-08" ixy="1.30327E-12" ixz="-2.13894E-13" iyy="2.14666E-08" iyz="5.39858E-09" izz="2.96037E-08" />
+    </inertial>
+    <collision>
+      <origin xyz="9.31323e-10 -0.0177803 0.0004186" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0143577 0.0177395 0.0123634" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_ring_elastomer_fix_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="1.5708 -1.5708 0" />
+    <parent link="right_ring_DP" />
+    <child link="right_ring_elastomer" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="right_ring_fingertip">
+    <inertial>
+      <origin xyz="0.0 0.0 0.0" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+  </link>
+  <joint name="right_ring_fingertip_fix_joint" type="fixed">
+    <origin xyz="0 -0.0260092574262503 0" rpy="1.5707963267949 1.5707963267949 0" />
+    <parent link="right_ring_elastomer" />
+    <child link="right_ring_fingertip" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="right_pinky_MC">
+    <inertial>
+      <origin xyz="0.0107985 0.00598801 -0.0335125" rpy="0 0 0" />
+      <mass value="0.12541" />
+      <inertia ixx="2.44379E-05" ixy="3.62784E-07" ixz="8.00221E-07" iyy="3.57429E-05" iyz="-4.68085E-07" izz="2.16786E-05" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0120324 0.0075385 -0.0334774" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0444774 0.024568 0.0444811" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_pinky_CMC" type="revolute">
+    <origin xyz="0.01136 -0.0263 0.0867" rpy="0 0 3.1416" />
+    <parent link="right_hand_C_MC" />
+    <child link="right_pinky_MC" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="0.2618" effort="0.5285" velocity="35.07416159" />
+  </joint>
+  <link name="right_pinky_MCP_VL">
+    <inertial>
+      <origin xyz="4.8E-09 0.00086981 -3.6E-09" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+    <collision>
+      <origin xyz="-0.00035 0.0004 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0207 0.022 0.0114" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_pinky_MCP_FE" type="revolute">
+    <origin xyz="0.00836 0.0048 0" rpy="1.5708 -1.5708 0" />
+    <parent link="right_pinky_MC" />
+    <child link="right_pinky_MCP_VL" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.17453293" upper="1.5708" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_pinky_PP">
+    <inertial>
+      <origin xyz="0.0243772 1.00263E-06 -0.000755901" rpy="0 0 0" />
+      <mass value="0.04138" />
+      <inertia ixx="2.19643E-06" ixy="5.66246E-11" ixz="3.54371E-07" iyy="6.82371E-06" iyz="4.72597E-11" izz="6.51207E-06" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0319495 -9.64152e-06 0.000201973" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0445991 0.018672 0.0219909" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_pinky_MCP_AA" type="revolute">
+    <origin xyz="0 0 0" rpy="-1.5708 0 0" />
+    <parent link="right_pinky_MCP_VL" />
+    <child link="right_pinky_PP" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.3491" upper="0.3491" effort="1.864" velocity="16.07692878" />
+  </joint>
+  <link name="right_pinky_MP">
+    <inertial>
+      <origin xyz="0.015316 -0.00138561 6.28778E-08" rpy="0 0 0" />
+      <mass value="0.02509" />
+      <inertia ixx="1.00375E-06" ixy="-7.00445E-08" ixz="7.39473E-12" iyy="2.2637E-06" iyz="-2.27525E-12" izz="2.28516E-06" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0182453 -0.000501081 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0365109 0.0186153 0.0171179" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_pinky_PIP" type="revolute">
+    <origin xyz="0.047 0 0" rpy="1.5708 0 0" />
+    <parent link="right_pinky_PP" />
+    <child link="right_pinky_MP" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="1.7453" effort="0.638" velocity="11.61831603" />
+  </joint>
+  <link name="right_pinky_DP">
+    <inertial>
+      <origin xyz="0.0127205 -0.00380991 -9.52663E-07" rpy="0 0 0" />
+      <mass value="0.003002" />
+      <inertia ixx="7.65598E-08" ixy="2.47622E-08" ixz="1.23922E-11" iyy="9.99792E-08" iyz="-4.16105E-12" izz="9.38245E-08" />
+    </inertial>
+    <collision>
+      <origin xyz="0.0128833 -0.00137205 -1.86265e-06" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0257665 0.0145148 0.0148374" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_pinky_DIP" type="revolute">
+    <origin xyz="0.0315 0 0" rpy="0 0 0" />
+    <parent link="right_pinky_MP" />
+    <child link="right_pinky_DP" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="1.3963" effort="0.189369" velocity="14.66594768" />
+  </joint>
+  <link name="right_pinky_elastomer">
+    <inertial>
+      <origin xyz="-4.34641E-07 -0.0183002 0.000412898" rpy="0 0 0" />
+      <mass value="0.00110" />
+      <inertia ixx="2.54635E-08" ixy="1.30327E-12" ixz="-2.13894E-13" iyy="2.14666E-08" iyz="5.39858E-09" izz="2.96037E-08" />
+    </inertial>
+    <collision>
+      <origin xyz="9.31323e-10 -0.0177803 0.0004186" rpy="0 0 0" />
+      <geometry>
+        <box size="0.0143577 0.0177395 0.0123634" /></geometry>
+    </collision>
+  </link>
+  <joint name="right_pinky_elastomer_fix_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="1.5708 -1.5708 0" />
+    <parent link="right_pinky_DP" />
+    <child link="right_pinky_elastomer" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="right_pinky_fingertip">
+    <inertial>
+      <origin xyz="0.0 0.0 0.0" rpy="0 0 0" />
+      <mass value="1.0E-06" />
+      <inertia ixx="2.0E-12" ixy="0" ixz="0" iyy="2.0E-12" iyz="0" izz="2.0E-12" />
+    </inertial>
+  </link>
+  <joint name="right_pinky_fingertip_fix_joint" type="fixed">
+    <origin xyz="0 -0.026009 0" rpy="1.5708 1.5708 0" />
+    <parent link="right_pinky_elastomer" />
+    <child link="right_pinky_fingertip" />
+    <axis xyz="0 0 0" />
+  </joint>
+</robot>

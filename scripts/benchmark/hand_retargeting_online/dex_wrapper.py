@@ -1,14 +1,7 @@
 # ruff: noqa: E402, I001
-"""Dex-retargeting wrapper: keypoints -> (qpos, per-frame times, joint names).
-
-Supports three variants:
-- "position": the stock position retargeting config with a dummy floating base.
-- "vector": the stock vector retargeting config (4 wrist->fingertip pairs).
-- "dexpilot": the DexPilot formulation (adds fingertip<->fingertip pair terms with projection/gating for better pinch behavior).
-"""
+"""Retarget hand keypoints to joint positions with dex-retargeting's position, vector or DexPilot optimizer."""
 
 import enum
-import time
 from pathlib import Path
 from typing import List, Literal, Tuple, cast
 
@@ -26,15 +19,19 @@ _ROBOT_FOLDERS = {
     "sharpa": "sharpa_hand",
     "paxini": "paxini_hand",
 }
-_LOCAL_CONFIG_HANDS = (
-    "xhand",
-    "sharpa",
-    "paxini",
-)  # not in dex-retargeting: teleop configs in dex_retargeting_configs/
 # SVH's stock position targets are distal joint origins; aim at the physical fingertips instead
-_SVH_POSITION_LINKS = (
-    "thtip fftip mftip rftip lftip right_hand_b right_hand_p right_hand_o right_hand_n right_hand_i".split()
-)
+_SVH_POSITION_LINKS = [
+    "thtip",
+    "fftip",
+    "mftip",
+    "rftip",
+    "lftip",
+    "right_hand_b",
+    "right_hand_p",
+    "right_hand_o",
+    "right_hand_n",
+    "right_hand_i",
+]
 PatchedRobotName = cast(enum.EnumMeta, enum.Enum("PatchedRobotName", {name: enum.auto() for name in _ROBOT_FOLDERS}))
 _ROBOT_NAME_MAP: dict[enum.Enum, str] = {
     cast(enum.Enum, PatchedRobotName[name]): folder for name, folder in _ROBOT_FOLDERS.items()
@@ -50,7 +47,8 @@ def apply_dex_retargeting_patch() -> tuple[enum.EnumMeta, dict[enum.Enum, str]]:
             config_dir = config_dir / "offline"
         else:
             config_dir = config_dir / "teleop"
-        if robot_name.name in _LOCAL_CONFIG_HANDS and retargeting_type.name != "position":
+        # not in dex-retargeting: teleop configs in dex_retargeting_configs/
+        if robot_name.name in ("xhand", "sharpa", "paxini") and retargeting_type.name != "position":
             config_dir = Path(__file__).resolve().parent / "dex_retargeting_configs"
 
         robot_name_str = _ROBOT_FOLDERS[robot_name.name]
@@ -74,25 +72,13 @@ apply_dex_retargeting_patch()
 
 from dex_retargeting.constants import HandType, RetargetingType, RobotName, get_default_config_path
 from dex_retargeting.retargeting_config import RetargetingConfig
+from robokit.utils.benchmark_utils import time_ms
 
 
 _VARIANT_TYPES = {
     "vector": RetargetingType.vector,
     "dexpilot": RetargetingType.dexpilot,
 }
-_CONFIG_TYPES = {
-    "vector": "vector",
-    "dexpilot": "dexpilot",
-}
-
-_BASE_JOINT_NAMES = [
-    "dummy_x_translation_joint",
-    "dummy_y_translation_joint",
-    "dummy_z_translation_joint",
-    "dummy_x_rotation_joint",
-    "dummy_y_rotation_joint",
-    "dummy_z_rotation_joint",
-]
 
 
 def has_position_config(hand_name: str, side: str = "right") -> bool:
@@ -113,7 +99,7 @@ def has_variant_config(
     if not Path(config_path).exists():
         return False
     config = RetargetingConfig.load_from_file(str(config_path), override={"urdf_path": str(urdf_path)})
-    return config.type == _CONFIG_TYPES[variant]
+    return config.type == variant
 
 
 def run(
@@ -155,9 +141,8 @@ def run(
             if retargeting.filter is not None:
                 retargeting.filter.reset()
         ref_value = keypoints[f, task_indices, :] - keypoints[f, origin_indices, :]
-        t0 = time.perf_counter()
-        qpos = retargeting.retarget(ref_value)
-        per_frame_times[f] = time.perf_counter() - t0
+        ms, qpos = time_ms(lambda: retargeting.retarget(ref_value), iters=1, warmup=0)
+        per_frame_times[f] = ms[0] / 1e3
         qpos_out[f] = qpos.astype(np.float32)
 
     return qpos_out, per_frame_times, list(retargeting.optimizer.robot.dof_joint_names)
@@ -186,7 +171,17 @@ def run_position(
     retargeting = retargeting_config.build()
     target_indices = np.asarray(retargeting.optimizer.target_link_human_indices, dtype=np.int32)
     joint_names = list(retargeting.joint_names)
-    base_joint_indices = [joint_names.index(name) for name in _BASE_JOINT_NAMES]
+    base_joint_indices = [
+        joint_names.index(name)
+        for name in [
+            "dummy_x_translation_joint",
+            "dummy_y_translation_joint",
+            "dummy_z_translation_joint",
+            "dummy_x_rotation_joint",
+            "dummy_y_rotation_joint",
+            "dummy_z_rotation_joint",
+        ]
+    ]
 
     num_frames = keypoints.shape[0]
     num_joints = len(joint_names)
@@ -202,9 +197,8 @@ def run_position(
             if retargeting.filter is not None:
                 retargeting.filter.reset()
         ref_value = keypoints[f, target_indices, :]
-        t0 = time.perf_counter()
-        qpos = retargeting.retarget(ref_value)
-        per_frame_times[f] = time.perf_counter() - t0
+        ms, qpos = time_ms(lambda: retargeting.retarget(ref_value), iters=1, warmup=0)
+        per_frame_times[f] = ms[0] / 1e3
         qpos_out[f] = qpos.astype(np.float32)
 
         x_idx, y_idx, z_idx, rx_idx, ry_idx, rz_idx = base_joint_indices

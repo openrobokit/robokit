@@ -105,7 +105,7 @@ class PyrokiIKBenchmarkHelper(IKBenchmarkHelper):
         return best_sols[jnp.argmin(summary.cost_history[jnp.arange(num_candidates_final), summary.iterations])]
 
     def solve_ik(self, target_arrays: Tuple[jax.Array, jax.Array]) -> jax.Array:
-        return self.batched_ik(*target_arrays)
+        return jax.block_until_ready(self.batched_ik(*target_arrays))  # `time_ms` waits for Warp and torch only
 
     def reindex_joints_to_reference(self, q: np.ndarray) -> np.ndarray:
         return q[:, self._reindex_to_reference]

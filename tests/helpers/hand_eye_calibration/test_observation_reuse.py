@@ -5,16 +5,15 @@ from dataclasses import replace
 import pytest
 import warp as wp
 
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from tests.helpers.hand_eye_calibration.test_hec import (
-    _H,
     _REQUIRES_CUDA,
-    _W,
+    TOY,
     _perturbed,
     hec_config,
     hec_module,
-    mask_task,
+    mask_term,
     torch,
 )
 from tests.helpers.hand_eye_calibration.test_hec import (
@@ -38,17 +37,17 @@ class TestObservationReuse:
                 requires_grad=True,
             )
             triangles = torch.tensor([[0, 1, 2], [1, 3, 2]], device="cuda", dtype=torch.int32)
-            raster, _ = mask_task.dr.rasterize(mask_task._rasterize_context(0), positions, triangles, (64, 64))
-            color, _ = mask_task.dr.interpolate(torch.ones((1, 4, 1), device="cuda"), raster, triangles)
-            native = mask_task.dr.antialias(color, raster, positions, triangles)
-            precise = mask_task._antialias(color, raster, positions, triangles)
+            raster, _ = mask_term.dr.rasterize(mask_term._rasterize_context(0), positions, triangles, (64, 64))
+            color, _ = mask_term.dr.interpolate(torch.ones((1, 4, 1), device="cuda"), raster, triangles)
+            native = mask_term.dr.antialias(color, raster, positions, triangles)
+            precise = mask_term._antialias(color, raster, positions, triangles)
             torch.testing.assert_close(precise, native, rtol=0, atol=2e-7)
             weights = torch.linspace(0, 0.001, native.numel(), device="cuda").reshape_as(native)
             before = torch.autograd.grad((native * weights).sum(), positions, retain_graph=True)[0]
             after = torch.autograd.grad((precise * weights).sum(), positions, retain_graph=True)[0]
             torch.testing.assert_close(after, before, rtol=2e-5, atol=1e-6)
             for _ in range(10):
-                actual = mask_task._antialias(color, raster, positions, triangles)
+                actual = mask_term._antialias(color, raster, positions, triangles)
                 torch.testing.assert_close(actual, precise, rtol=0, atol=0)
         torch.cuda.current_stream().wait_stream(caller)
 
@@ -71,7 +70,7 @@ class TestObservationReuse:
             keypoint_warmup_iters=3,
             candidate_metric="objective" if mode == "rgbd" else "iou",
         )
-        helper = hec_module.HandEyeCalibrator(config, scene["robot"], scene["intrinsic"], _H, _W)
+        helper = hec_module.HandEyeCalibrator(config, scene["robot"], scene["intrinsic"], TOY.h, TOY.w)
         caller = torch.cuda.Stream() if external_stream else torch.cuda.current_stream()
         sources = []
         for frame in range(2):
@@ -81,27 +80,27 @@ class TestObservationReuse:
             mount[:, 0, 3] = torch.linspace(-0.03, 0.03, 4, device="cuda") * (1 + frame)
             q = torch.full_like(scene["q"], 0.3 if frame == 0 else -0.4) if unknown else scene["q"] * (1 - 2 * frame)
             poses, vertices, faces = hec_module.build_robot_render_data(scene["robot"], q, mount)
-            triangles, transformed = mask_task._precompute_merged_mesh(vertices, faces, poses)
-            masks, positions = mask_task._render_batch(
-                mask_task._rasterize_context(0),
+            triangles, transformed = mask_term._precompute_merged_mesh(vertices, faces, poses)
+            masks, positions = mask_term._render_batch(
+                mask_term._rasterize_context(0),
                 scene["gt_extrinsic"],
                 intrinsic,
                 triangles,
                 transformed,
-                _H,
-                _W,
+                TOY.h,
+                TOY.w,
             )
             depths = positions[..., 2].clamp(min=0) * (masks > 0.5)
             masks[frame] = 0
             depths[frame] = 0
             weights = torch.tensor([1.0, 0.8, 0.6, 0.4], device="cuda").roll(frame)
-            observations = dict(
-                target_masks=masks,
-                target_depths=depths if mode == "rgbd" else None,
-                observation_weights=weights,
-                T_mount_base=mount,
-                q=None if unknown else q,
-            )
+            observations = {
+                "target_masks": masks,
+                "target_depths": depths if mode == "rgbd" else None,
+                "observation_weights": weights,
+                "T_mount_base": mount,
+                "q": None if unknown else q,
+            }
             if mode == "keypoints":
                 tip = scene["robot"].forward_kinematics_via_matrix_torch(q)[:, -1, :3, 3]
                 tip = tip + mount[:, :3, 3] + scene["gt_extrinsic"][:3, 3]
@@ -123,7 +122,7 @@ class TestObservationReuse:
                 solver = helper._solver
                 continue
             assert helper._solver is not solver
-            fresh = hec_module.HandEyeCalibrator(config, scene["robot"], intrinsic, _H, _W)
+            fresh = hec_module.HandEyeCalibrator(config, scene["robot"], intrinsic, TOY.h, TOY.w)
             caller.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(caller):
                 reference = fresh.solve(initial, **observations)
@@ -143,7 +142,7 @@ class TestObservationReuse:
             solver=PopulationSolverConfig(stages=[Stage(1)]),
             max_restarts=0,
         )
-        helper = hec_module.HandEyeCalibrator(config, scene["robot"], scene["intrinsic"], _H, _W)
+        helper = hec_module.HandEyeCalibrator(config, scene["robot"], scene["intrinsic"], TOY.h, TOY.w)
         helper.solve(scene["gt_extrinsic"], target_masks=scene["masks"], q=scene["q"])
         original = helper._solver
         helper.solve(scene["gt_extrinsic"], target_masks=scene["masks"][:2], q=scene["q"][:2])

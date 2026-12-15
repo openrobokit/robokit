@@ -1,9 +1,6 @@
-"""Replay saved SFU humanoid-retargeting results, worst position error first; no retargeter runs.
+"""Replay saved SFU humanoid-retargeting results (RoboKit blue, GMR orange) over the human's joints, worst error first.
 
-Displays:
-- Human: the source SMPL-X body.
-- Robots: saved G1 motion and scores, with RoboKit in blue and GMR in orange.
-
+Usage:
     uv run python scripts/benchmark/humanoid_retargeting/inspect_cases.py
 """
 
@@ -20,26 +17,27 @@ from viser.extras import ViserUrdf
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
-from robokit.assets import fetch  # noqa: E402
-from robokit.assets.robots.humanoids import unitree_g1  # noqa: E402
-from robokit.helpers.humanoid_retargeting.loaders import load_smplx_file  # noqa: E402
-from robokit.robo import Robot  # noqa: E402
+from robokit.assets import RUNS_DIR
+from robokit.assets.datasets import amass
+from robokit.assets.robots.humanoids import unitree_g1
+from robokit.helpers.humanoid_retargeting.presets.g1 import g1_smplx_online
+from robokit.robo import Robot
 
 
 COLORS = {"RoboKit": (0.2, 0.4, 0.9, 0.7), "GMR": (0.95, 0.55, 0.1, 0.7)}
-METRICS = ("mpjpe_m", "wa_mpjpe_m", "limit_violation_ratio", "time_ms")
+METRICS = ("mpjpe_m", "wa_mpjpe_m", "bone_err_deg", "limit_violation_ratio", "time_ms")
 
 
 def main() -> None:
     solved: dict = {}  # sequence id -> {method: saved npz}
-    for path in sorted((Path(__file__).parent / "outputs").glob("*.npz")):
+    for path in sorted((RUNS_DIR / "benchmark/humanoid_retargeting").glob("*.npz")):
         sequence_id, method = path.name.removesuffix(".npz").split(".")
         solved.setdefault(sequence_id, {})[method] = dict(np.load(path))
-    paths = {p.stem: p for p in sorted((fetch(["datasets/sfu/**"]) / "datasets/sfu").rglob("*.npz"))}
-    sequences = sorted(  # `run_benchmark.py` names each sequence after its file stem
-        (s for s in paths if s in solved),
+    clips = {name.split("/")[-1]: name for name in amass.clip_names()}
+    sequences = sorted(  # `run_benchmark.py` names each sequence after its clip
+        (s for s in clips if s in solved),
         key=lambda s: -max(json.loads(str(o["metrics"]))["mpjpe_m"] for o in solved[s].values()),
-    ) or sorted(paths)
+    ) or sorted(clips)
     methods = sorted({m for s in solved.values() for m in s})
     names = Robot.load(str(unitree_g1.URDF_PATH)).spec.actuated_joint_names
     server = viser.ViserServer()
@@ -53,21 +51,19 @@ def main() -> None:
     frame = server.gui.add_slider("Frame", min=0, max=1, step=1, initial_value=0)
     play = server.gui.add_checkbox("Play", initial_value=bool(solved))
     info = server.gui.add_markdown("")
+    human = server.scene.add_point_cloud("/human", np.zeros((1, 3)), colors=(255, 60, 60), point_size=0.04)
     data: dict = {}
 
     @sequence.on_update
     def load(_=None) -> None:
         sequence_id = sequences[min(sequence.value, len(sequences) - 1)]  # a slider needs two stops
-        motion = load_smplx_file(str(paths[sequence_id]))
-        source_fps = motion.mocap_frame_rate
-        step = int(source_fps // 30) if source_fps > 30 and source_fps % 30 == 0 else 1  # `get_smplx_motion` resamples
+        joints = amass.load_clip(clips[sequence_id], list(g1_smplx_online.skeleton.joints.values()))[0][..., :3]
         outs = solved.get(sequence_id, {})
-        vertices = motion.vertices[::step]
-        num_frames = min([len(vertices)] + [len(s["qpos"]) for s in outs.values()])
-        data["clip"] = (vertices, motion.faces, outs, num_frames)  # one write: `show` never sees a half-swap
+        num_frames = min([len(joints)] + [len(s["qpos"]) for s in outs.values()])
+        data["clip"] = (joints, outs, num_frames)  # one write: `show` never sees a half-swap
         frame.max = num_frames - 1
         frame.value = 0
-        lines = [f"`{sequence_id}` · {len(vertices)} frames at {source_fps / step:.0f} fps"]
+        lines = [f"`{sequence_id}` · {len(joints)} frames at 30 fps"]
         for method, s in outs.items():
             scores = json.loads(str(s["metrics"]))
             lines.append(f"**{method}** " + " · ".join(f"{k} {scores[k]:.4g}" for k in METRICS))
@@ -76,9 +72,9 @@ def main() -> None:
 
     @frame.on_update
     def show(_=None) -> None:
-        vertices, faces, outs, num_frames = data["clip"]
+        joints, outs, num_frames = data["clip"]
         t = min(frame.value, num_frames - 1)  # the play loop may still hold the previous sequence's frame
-        server.scene.add_mesh_simple("/human", vertices[t], faces, color=(0.9, 0.75, 0.6), opacity=0.6)
+        human.points = joints[t].astype(np.float32)
         for method, robot in robots.items():
             s = outs.get(method)
             robot.show_visual = s is not None

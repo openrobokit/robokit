@@ -33,17 +33,24 @@ class _ModelUnpickler(pickle.Unpickler):
         if (module, name) in (("chumpy.ch", "Ch"), ("chumpy.reordering", "Select")):
             return _ChumpyArray
         allowed = (
-            module
-            in ("numpy", "numpy.core.multiarray", "numpy._core.multiarray", "numpy.core.numeric", "numpy._core.numeric")
-            and name in ("ndarray", "dtype", "_reconstruct", "scalar", "_frombuffer")
-            or module in ("scipy.sparse.csc", "scipy.sparse._csc", "scipy.sparse.csr", "scipy.sparse._csr")
-            and name in ("csc_matrix", "csr_matrix")
-            or module in ("builtins", "__builtin__")
-            and name in ("set", "frozenset", "object")
-            or module in ("copyreg", "copy_reg")
-            and name == "_reconstructor"
-            or module == "_codecs"
-            and name == "encode"
+            (
+                module
+                in (
+                    "numpy",
+                    "numpy.core.multiarray",
+                    "numpy._core.multiarray",
+                    "numpy.core.numeric",
+                    "numpy._core.numeric",
+                )
+                and name in ("ndarray", "dtype", "_reconstruct", "scalar", "_frombuffer")
+            )
+            or (
+                module in ("scipy.sparse.csc", "scipy.sparse._csc", "scipy.sparse.csr", "scipy.sparse._csr")
+                and name in ("csc_matrix", "csr_matrix")
+            )
+            or (module in ("builtins", "__builtin__") and name in ("set", "frozenset", "object"))
+            or (module in ("copyreg", "copy_reg") and name == "_reconstructor")
+            or (module == "_codecs" and name == "encode")
         )
         if not allowed:
             raise pickle.UnpicklingError(
@@ -85,7 +92,7 @@ def convert_model(pkl: Path, model: str, variant: str) -> Path:
             value = data[key]
             if isinstance(value, _ChumpyArray):
                 value = value.r
-            if hasattr(value, "toarray"):
+            if hasattr(value, "toarray"):  # a SciPy sparse matrix, read without importing SciPy
                 value = value.toarray()
             arrays[key] = np.asarray(value)
             if arrays[key].dtype.hasobject:

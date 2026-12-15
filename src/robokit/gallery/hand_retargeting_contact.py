@@ -4,7 +4,6 @@ import argparse
 import importlib
 import json
 import time
-from copy import deepcopy
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, Optional, Tuple, Union
@@ -14,12 +13,11 @@ import viser
 import warp as wp
 from viser.extras import ViserUrdf
 
-from robokit.geom import MeshGeom, WarpScene
-from robokit.helpers.hand_retargeting import HandRetargeterOffline, HandRetargeterOfflineConfig, HandSpec
-from robokit.helpers.hand_retargeting.config import refine_config
+from robokit.geom import WarpScene
+from robokit.helpers.hand_retargeting import HandSpec, HandTrajectoryConfig, HandTrajectoryRetargeter
+from robokit.helpers.hand_retargeting.presets import sharpa
 from robokit.robo import Robot
 from robokit.smplx.constants import Side
-from robokit.utils.ee_coord_utils import HandCoordinateSpec
 from robokit.utils.warp_utils import wp_vec7
 from robokit.xform.numpy import inverse_tf_mat, pose7_to_tf_mat, quaternion_apply, tf_mat_to_pose7
 
@@ -99,7 +97,14 @@ class HandObjectClip:
         """Return one hand's MANO-21 keypoints in world coordinates.
 
         >>> pose = np.array([[1, 2, 3, 1, 0, 0, 0]], dtype=np.float32)
-        >>> hand = HumanHandTrack(np.zeros((1, 21, 3)), pose, np.zeros((1, 1, 3)), np.zeros((1, 1, 3)), np.zeros((1, 1), np.int8), np.zeros((1, 1), bool))
+        >>> hand = HumanHandTrack(
+        ...     np.zeros((1, 21, 3)),
+        ...     pose,
+        ...     np.zeros((1, 1, 3)),
+        ...     np.zeros((1, 1, 3)),
+        ...     np.zeros((1, 1), np.int8),
+        ...     np.zeros((1, 1), bool),
+        ... )
         >>> obj = ArticulatedObjectTrack("o", pose, np.zeros((1, 1)), (), np.zeros((1, 0, 7)))
         >>> HandObjectClip("x", 30.0, {"right": hand}, obj).keypoints_world("right")[0, 0].tolist()
         [1.0, 2.0, 3.0]
@@ -114,7 +119,14 @@ class HandObjectClip:
         """Return one hand's semantic contacts in world coordinates.
 
         >>> pose = np.array([[[1, 2, 3, 1, 0, 0, 0]]], dtype=np.float32)
-        >>> hand = HumanHandTrack(np.zeros((1, 21, 3)), np.zeros((1, 7)), np.zeros((1, 1, 3)), np.zeros((1, 1, 3)), np.zeros((1, 1), np.int8), np.ones((1, 1), bool))
+        >>> hand = HumanHandTrack(
+        ...     np.zeros((1, 21, 3)),
+        ...     np.zeros((1, 7)),
+        ...     np.zeros((1, 1, 3)),
+        ...     np.zeros((1, 1, 3)),
+        ...     np.zeros((1, 1), np.int8),
+        ...     np.ones((1, 1), bool),
+        ... )
         >>> obj = ArticulatedObjectTrack("o", pose[:, 0], np.zeros((1, 1)), (), pose)
         >>> HandObjectClip("x", 30.0, {"right": hand}, obj).contacts_world("right")[0, 0].tolist()
         [1.0, 2.0, 3.0]
@@ -130,7 +142,14 @@ class HandObjectClip:
         """Return one hand's outward object contact normals in world coordinates.
 
         >>> pose = np.array([[[0, 0, 0, 1, 0, 0, 0]]], dtype=np.float32)
-        >>> hand = HumanHandTrack(np.zeros((1, 21, 3)), np.zeros((1, 7)), np.zeros((1, 1, 3)), np.array([[[0, 0, 1]]], np.float32), np.zeros((1, 1), np.int8), np.ones((1, 1), bool))
+        >>> hand = HumanHandTrack(
+        ...     np.zeros((1, 21, 3)),
+        ...     np.zeros((1, 7)),
+        ...     np.zeros((1, 1, 3)),
+        ...     np.array([[[0, 0, 1]]], np.float32),
+        ...     np.zeros((1, 1), np.int8),
+        ...     np.ones((1, 1), bool),
+        ... )
         >>> obj = ArticulatedObjectTrack("o", pose[:, 0], np.zeros((1, 1)), (), pose)
         >>> HandObjectClip("x", 30.0, {"right": hand}, obj).contact_normals_world("right")[0, 0].tolist()
         [0.0, 0.0, 1.0]
@@ -259,36 +278,6 @@ class HandObjectMotion:
     hands: Dict[Side, RobotHandTrack]
 
 
-def hand_object_configs(
-    offline: HandRetargeterOfflineConfig, surface_contact: bool = False
-) -> Tuple[HandRetargeterOfflineConfig, HandRetargeterOfflineConfig]:
-    """Derive smooth hand tracking and contact refinement from an offline preset; only refinement keeps `optimize_base`.
-
-    >>> track, refine = hand_object_configs(HandRetargeterOfflineConfig())
-    >>> track.task("velocity").weight, refine.task("contact").weight
-    (30.0, 300.0)
-    """
-    track = replace(offline, optimize_base=True, terms=deepcopy(offline.terms))
-    track.task("velocity").weight = 30.0
-    track.task("acceleration").weight = 10.0
-    track.task("root_smoothness").base_weight[3:6] = 50.0
-    refine = refine_config(replace(track, optimize_base=offline.optimize_base))
-    refine.task("acceleration").weight = 100.0
-    refine.task("contact").contact_margin = 0.0
-    if surface_contact:
-        refine.task("collision").weight = 100.0
-        refine.task("collision").margin = 0.0
-        refine.task("contact").weight = 100.0
-        refine.task("surface_contact").weight = 300.0
-        refine.task("anchor").dense_task.weight = 20.0
-        refine.task("base_anchor").dense_task.base_weight = 300.0
-    else:
-        refine.task("collision").weight = 0.0
-        refine.task("contact").weight = 300.0
-        refine.task("anchor").dense_task.weight = 10.0
-    return track, refine
-
-
 class HandObjectRetargeter:
     """Two-stage kinematic solve: `track` follows the hand keypoints, then `refine` anchors that motion to contacts."""
 
@@ -296,8 +285,8 @@ class HandObjectRetargeter:
         self,
         robots: Dict[Side, Robot],
         specs: Dict[Side, HandSpec],
-        track: HandRetargeterOfflineConfig,
-        refine: HandRetargeterOfflineConfig,
+        track: HandTrajectoryConfig,
+        refine: HandTrajectoryConfig,
         device: str,
         surface_contact: bool = False,
     ) -> None:
@@ -333,17 +322,16 @@ class HandObjectRetargeter:
             ]
             num_parts = len(part_meshes)
             scene = WarpScene(clip.num_frames, self.device).add(
-                MeshGeom(
-                    [mesh for _ in range(clip.num_frames) for mesh in part_meshes],
-                    np.arange(0, (clip.num_frames + 1) * num_parts, num_parts, dtype=np.int32),
-                    poses=wp.from_numpy(
-                        np.ascontiguousarray(
-                            (T_bottom_world[:, None] @ pose7_to_tf_mat(clip.object.T_world_part)).reshape(-1, 4, 4)
-                        ),
-                        dtype=wp.mat44,
-                        device=self.device,
+                "mesh",
+                [mesh for _ in range(clip.num_frames) for mesh in part_meshes],
+                np.arange(0, (clip.num_frames + 1) * num_parts, num_parts, dtype=np.int32),
+                poses=wp.from_numpy(
+                    np.ascontiguousarray(
+                        (T_bottom_world[:, None] @ pose7_to_tf_mat(clip.object.T_world_part)).reshape(-1, 4, 4)
                     ),
-                )
+                    dtype=wp.mat44,
+                    device=self.device,
+                ),
             )
             scene_indices = wp.from_numpy(
                 np.arange(clip.num_frames, dtype=np.int32)[None], dtype=wp.int32, device=self.device
@@ -360,7 +348,7 @@ class HandObjectRetargeter:
             )
             points = points_bottom if self.surface_contact else points_world
             root_quat = wrist_bottom[:, 3:] if self.surface_contact else clip.hands[side].T_world_wrist[:, 3:]
-            direct = HandRetargeterOffline(self.track, robot, spec, device=self.device)
+            direct = HandTrajectoryRetargeter(self.track, robot, spec, device=self.device)
             packed = direct.solve_numpy(points, root_quat_wxyz=root_quat)
             if not self.surface_contact:
                 link_indices = np.asarray(
@@ -375,7 +363,7 @@ class HandObjectRetargeter:
                 robot.forward_kinematics(init_state)
                 T_world_link = pose7_to_tf_mat(init_state.T_world_link.numpy()[0][:, link_indices])
                 local_contacts = _compute_inward_contact_points(robot, link_indices, T_world_link, normals)
-                refine = HandRetargeterOffline(self.refine, robot, spec, device=self.device)
+                refine = HandTrajectoryRetargeter(self.refine, robot, spec, device=self.device)
                 packed = refine.solve_with_contact_numpy(
                     points,
                     clip.contacts_world(side)[:, contact_indices] + CONTACT_CLEARANCE * normals,
@@ -421,7 +409,7 @@ class HandObjectRetargeter:
             robot.forward_kinematics(init_state)
             T_world_link = pose7_to_tf_mat(init_state.T_world_link.numpy()[0][:, fingertip_links])
             local_contacts = _compute_inward_contact_points(robot, fingertip_links, T_world_link, normals_bottom)
-            refine = HandRetargeterOffline(
+            refine = HandTrajectoryRetargeter(
                 self.refine, robot, refine_spec, scene=scene, device=self.device, scene_indices=scene_indices
             )
             packed = refine.solve_with_contact_numpy(
@@ -449,7 +437,6 @@ def _load_dataset(
     if not clips:
         raise ValueError(f"{dataset}: manifest contains no clips")
     from robokit.assets.robots.end_effectors import sharpa_hand  # downloads on import
-    from robokit.helpers.hand_retargeting.presets import sharpa  # imports sharpa_hand too
 
     urdf_paths: Dict[Side, Path] = {"right": sharpa_hand.URDF_PATH_RIGHT, "left": sharpa_hand.URDF_PATH_LEFT}
     sphere_paths: Dict[Side, Path] = {
@@ -466,31 +453,9 @@ def _load_dataset(
         )
         for side, path in urdf_paths.items()
     }
-    # wrist-frame axes: GigaHands ships Sharpa-frame wrists; the others MANO's, the left turned 180° about x
-    wrist_specs: Dict[Side, HandCoordinateSpec] = {
-        "right": sharpa.spec.target_coord_spec,
-        "left": HandCoordinateSpec("y", "-x"),
-    }
-    if dataset == "gigahands":
-        wrist_specs = {"right": HandCoordinateSpec("x", "z"), "left": HandCoordinateSpec("x", "z")}
-    specs: Dict[Side, HandSpec] = {
-        "right": replace(sharpa.spec, target_coord_spec=wrist_specs["right"]),
-        "left": replace(
-            sharpa.spec,
-            target_link_names={
-                name: link.replace("right_", "left_") for name, link in sharpa.spec.target_link_names.items()
-            },
-            root_link_coord_spec=sharpa_hand.EE_COORD_SPEC_LEFT,
-            target_coord_spec=wrist_specs["left"],
-        ),
-    }
+    specs: Dict[Side, HandSpec] = {"right": sharpa.spec, "left": sharpa.spec_left}
     surface_contact = dataset != "gigahands" and not original_contact
-    track, refine = hand_object_configs(replace(sharpa.offline, optimize_base=dataset == "gigahands"), surface_contact)
-    if dataset == "gigahands":
-        for config in (track, refine):
-            config.task("root_smoothness").base_weight[0:3] = 30.0
-            config.task("root_smoothness").base_weight[3:6] = 50.0
-        refine.task("base_anchor").dense_task.base_weight = 50.0
+    track, refine = sharpa.trajectory, sharpa.trajectory_refine if surface_contact else sharpa.trajectory_refine_point
     retargeter = HandObjectRetargeter(robots, specs, track, refine, device, surface_contact)
     return asset_root, clips, retargeter
 
@@ -500,7 +465,9 @@ def main() -> None:
     parser.add_argument("--dataset", choices=DATASETS, default=DATASETS[0])
     parser.add_argument("--frames", type=int, default=0, help="maximum sampled frames; 0 keeps the full clip")
     parser.add_argument("--no-viewer", action="store_true")
-    parser.add_argument("--original-contact", action="store_true", help="use point contacts for DexMachina/OakInk2")
+    parser.add_argument(
+        "--original-contact", action="store_true", help="point contacts for DexMachina/OakInk2, the base refined too"
+    )
     args = parser.parse_args()
     if args.frames < 0:
         parser.error("--frames must be nonnegative")

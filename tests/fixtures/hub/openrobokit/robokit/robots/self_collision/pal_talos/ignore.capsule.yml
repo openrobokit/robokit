@@ -1,0 +1,522 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  arm_left_1_link:
+  - arm_left_2_link  # Adjacent
+  - arm_left_3_link  # Default
+  - arm_left_4_link  # Never
+  - arm_right_1_link  # Never
+  - arm_right_2_link  # Never
+  - arm_right_3_link  # Never
+  - arm_right_4_link  # Never
+  - arm_right_6_link  # Never
+  - leg_left_1_link  # Never
+  - leg_left_2_link  # Never
+  - leg_left_5_link  # Never
+  - leg_right_1_link  # Never
+  - leg_right_2_link  # Never
+  - leg_right_5_link  # Never
+  - leg_right_6_link  # Never
+  - wrist_left_ft_link  # Never
+  - wrist_left_ft_tool_link  # Never
+  - wrist_right_ft_link  # Never
+  - wrist_right_ft_tool_link  # Never
+  arm_left_2_link:
+  - arm_left_3_link  # Adjacent
+  - arm_left_4_link  # Always
+  - arm_left_6_link  # Never
+  - arm_left_7_link  # Never
+  - arm_right_1_link  # Never
+  - arm_right_2_link  # Never
+  - arm_right_3_link  # Never
+  - arm_right_4_link  # Never
+  - leg_left_1_link  # Never
+  - leg_left_2_link  # Never
+  - leg_right_1_link  # Never
+  - leg_right_2_link  # Never
+  - leg_right_5_link  # Never
+  - leg_right_6_link  # Never
+  - wrist_left_ft_link  # Never
+  - wrist_left_ft_tool_link  # Never
+  arm_left_3_link:
+  - arm_left_4_link  # Adjacent
+  - arm_left_5_link  # Always
+  - arm_left_6_link  # Never
+  - arm_left_7_link  # Never
+  - arm_right_1_link  # Never
+  - arm_right_2_link  # Never
+  - arm_right_3_link  # Never
+  - arm_right_4_link  # Never
+  - gripper_left_base_link  # Never
+  - gripper_left_fingertip_1_link  # Never
+  - gripper_left_fingertip_2_link  # Never
+  - gripper_left_fingertip_3_link  # Never
+  - gripper_left_inner_double_link  # Never
+  - gripper_left_inner_single_link  # Never
+  - gripper_left_motor_double_link  # Never
+  - gripper_left_motor_single_link  # Never
+  - leg_right_2_link  # Never
+  - wrist_left_ft_link  # Never
+  - wrist_left_ft_tool_link  # Never
+  arm_left_4_link:
+  - arm_left_5_link  # Adjacent
+  - arm_left_6_link  # Never
+  - arm_left_7_link  # Never
+  - arm_right_1_link  # Never
+  - arm_right_2_link  # Never
+  - arm_right_3_link  # Never
+  - arm_right_4_link  # Never
+  - gripper_left_base_link  # Never
+  - gripper_left_fingertip_1_link  # Never
+  - gripper_left_fingertip_2_link  # Never
+  - gripper_left_fingertip_3_link  # Never
+  - gripper_left_inner_double_link  # Never
+  - gripper_left_inner_single_link  # Never
+  - gripper_left_motor_double_link  # Never
+  - gripper_left_motor_single_link  # Never
+  - leg_right_2_link  # Never
+  - wrist_left_ft_link  # Never
+  - wrist_left_ft_tool_link  # Never
+  arm_left_5_link:
+  - arm_left_6_link  # Adjacent
+  - arm_left_7_link  # Always
+  - gripper_left_base_link  # Always
+  - gripper_left_fingertip_1_link  # Never
+  - gripper_left_fingertip_2_link  # Never
+  - gripper_left_fingertip_3_link  # Never
+  - gripper_left_inner_double_link  # Never
+  - gripper_left_inner_single_link  # Never
+  - gripper_left_motor_double_link  # Default
+  - gripper_left_motor_single_link  # Always
+  - leg_left_1_link  # Default
+  - leg_left_2_link  # Default
+  - leg_left_3_link  # Default
+  - wrist_left_ft_link  # Always
+  - wrist_left_ft_tool_link  # Always
+  arm_left_6_link:
+  - arm_left_7_link  # Adjacent
+  - arm_right_1_link  # Never
+  - gripper_left_base_link  # Adjacent
+  - gripper_left_fingertip_1_link  # Adjacent
+  - gripper_left_fingertip_2_link  # Adjacent
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_double_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - gripper_left_motor_single_link  # Adjacent
+  - leg_left_1_link  # Default
+  - leg_left_3_link  # Default
+  - wrist_left_ft_link  # Adjacent
+  - wrist_left_ft_tool_link  # Adjacent
+  - wrist_right_ft_link  # Never
+  - wrist_right_ft_tool_link  # Never
+  arm_left_7_link:
+  - gripper_left_base_link  # Adjacent
+  - gripper_left_fingertip_1_link  # Adjacent
+  - gripper_left_fingertip_2_link  # Adjacent
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_double_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - gripper_left_motor_double_link  # Adjacent
+  - gripper_left_motor_single_link  # Adjacent
+  - leg_left_1_link  # Default
+  - leg_left_2_link  # Default
+  - leg_left_3_link  # Default
+  - wrist_left_ft_link  # Adjacent
+  - wrist_left_ft_tool_link  # Adjacent
+  arm_right_1_link:
+  - arm_right_2_link  # Adjacent
+  - arm_right_3_link  # Default
+  - arm_right_4_link  # Never
+  - leg_left_1_link  # Never
+  - leg_left_2_link  # Never
+  - leg_left_5_link  # Never
+  - leg_left_6_link  # Never
+  - leg_right_1_link  # Never
+  - leg_right_2_link  # Never
+  - leg_right_5_link  # Never
+  - leg_right_6_link  # Never
+  arm_right_2_link:
+  - arm_right_3_link  # Adjacent
+  - arm_right_4_link  # Always
+  - arm_right_6_link  # Never
+  - arm_right_7_link  # Never
+  - leg_left_1_link  # Never
+  - leg_left_2_link  # Never
+  - leg_left_5_link  # Never
+  - leg_left_6_link  # Never
+  - leg_right_1_link  # Never
+  - leg_right_2_link  # Never
+  - leg_right_5_link  # Never
+  - wrist_right_ft_link  # Never
+  - wrist_right_ft_tool_link  # Never
+  arm_right_3_link:
+  - arm_right_4_link  # Adjacent
+  - arm_right_5_link  # Always
+  - arm_right_6_link  # Never
+  - arm_right_7_link  # Never
+  - gripper_right_base_link  # Never
+  - gripper_right_fingertip_1_link  # Never
+  - gripper_right_fingertip_2_link  # Never
+  - gripper_right_fingertip_3_link  # Never
+  - gripper_right_inner_double_link  # Never
+  - gripper_right_inner_single_link  # Never
+  - gripper_right_motor_double_link  # Never
+  - gripper_right_motor_single_link  # Never
+  - leg_left_2_link  # Never
+  - wrist_right_ft_link  # Never
+  - wrist_right_ft_tool_link  # Never
+  arm_right_4_link:
+  - arm_right_5_link  # Adjacent
+  - arm_right_6_link  # Never
+  - arm_right_7_link  # Never
+  - gripper_right_base_link  # Never
+  - gripper_right_fingertip_1_link  # Never
+  - gripper_right_fingertip_2_link  # Never
+  - gripper_right_fingertip_3_link  # Never
+  - gripper_right_inner_double_link  # Never
+  - gripper_right_inner_single_link  # Never
+  - gripper_right_motor_double_link  # Never
+  - gripper_right_motor_single_link  # Never
+  - leg_left_2_link  # Never
+  - leg_left_5_link  # Never
+  - wrist_right_ft_link  # Never
+  - wrist_right_ft_tool_link  # Never
+  arm_right_5_link:
+  - arm_right_6_link  # Adjacent
+  - arm_right_7_link  # Always
+  - gripper_right_base_link  # Always
+  - gripper_right_fingertip_1_link  # Never
+  - gripper_right_fingertip_2_link  # Never
+  - gripper_right_fingertip_3_link  # Never
+  - gripper_right_inner_double_link  # Never
+  - gripper_right_inner_single_link  # Never
+  - gripper_right_motor_double_link  # Default
+  - gripper_right_motor_single_link  # Always
+  - leg_right_1_link  # Default
+  - leg_right_2_link  # Default
+  - leg_right_3_link  # Default
+  - wrist_right_ft_link  # Always
+  - wrist_right_ft_tool_link  # Always
+  arm_right_6_link:
+  - arm_right_7_link  # Adjacent
+  - gripper_right_base_link  # Adjacent
+  - gripper_right_fingertip_1_link  # Adjacent
+  - gripper_right_fingertip_2_link  # Adjacent
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_double_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - gripper_right_motor_single_link  # Adjacent
+  - leg_right_1_link  # Default
+  - leg_right_3_link  # Default
+  - wrist_right_ft_link  # Adjacent
+  - wrist_right_ft_tool_link  # Adjacent
+  arm_right_7_link:
+  - gripper_right_base_link  # Adjacent
+  - gripper_right_fingertip_1_link  # Adjacent
+  - gripper_right_fingertip_2_link  # Adjacent
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_double_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - gripper_right_motor_double_link  # Adjacent
+  - gripper_right_motor_single_link  # Adjacent
+  - leg_right_1_link  # Default
+  - leg_right_2_link  # Default
+  - leg_right_3_link  # Default
+  - wrist_right_ft_link  # Adjacent
+  - wrist_right_ft_tool_link  # Adjacent
+  base_link:
+  - arm_left_1_link  # Never
+  - arm_left_4_link  # Default
+  - arm_left_5_link  # Default
+  - arm_right_1_link  # Never
+  - arm_right_4_link  # Default
+  - arm_right_5_link  # Default
+  - gripper_left_motor_single_link  # Default
+  - gripper_right_motor_single_link  # Default
+  - head_1_link  # Never
+  - head_2_link  # Never
+  - leg_left_1_link  # Adjacent
+  - leg_left_2_link  # Always
+  - leg_left_3_link  # Always
+  - leg_right_1_link  # Adjacent
+  - leg_right_2_link  # Always
+  - leg_right_3_link  # Always
+  - rgbd_link  # Never
+  gripper_left_base_link:
+  - gripper_left_fingertip_1_link  # Adjacent
+  - gripper_left_fingertip_2_link  # Adjacent
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_double_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - gripper_left_motor_double_link  # Adjacent
+  - gripper_left_motor_single_link  # Adjacent
+  - leg_left_1_link  # Default
+  - leg_left_2_link  # Default
+  - leg_left_3_link  # Default
+  gripper_left_fingertip_1_link:
+  - gripper_left_fingertip_2_link  # Adjacent
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - gripper_left_motor_single_link  # Adjacent
+  - leg_left_3_link  # Default
+  gripper_left_fingertip_2_link:
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - gripper_left_motor_single_link  # Adjacent
+  - gripper_right_fingertip_1_link  # Never
+  - gripper_right_fingertip_2_link  # Never
+  - gripper_right_fingertip_3_link  # Never
+  - leg_left_3_link  # Default
+  gripper_left_fingertip_3_link:
+  - gripper_right_fingertip_1_link  # Never
+  - gripper_right_fingertip_2_link  # Never
+  - leg_left_3_link  # Default
+  gripper_left_inner_double_link:
+  - gripper_left_fingertip_1_link  # Adjacent
+  - gripper_left_fingertip_2_link  # Adjacent
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - gripper_left_motor_single_link  # Adjacent
+  - leg_left_3_link  # Default
+  gripper_left_inner_single_link:
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_right_fingertip_1_link  # Never
+  - gripper_right_fingertip_2_link  # Never
+  - leg_left_3_link  # Default
+  gripper_left_motor_double_link:
+  - gripper_left_fingertip_1_link  # Adjacent
+  - gripper_left_fingertip_2_link  # Adjacent
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_double_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - gripper_left_motor_single_link  # Adjacent
+  - leg_left_3_link  # Default
+  gripper_left_motor_single_link:
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - leg_left_1_link  # Default
+  - leg_left_2_link  # Default
+  - leg_left_3_link  # Default
+  gripper_right_base_link:
+  - gripper_right_fingertip_1_link  # Adjacent
+  - gripper_right_fingertip_2_link  # Adjacent
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_double_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - gripper_right_motor_double_link  # Adjacent
+  - gripper_right_motor_single_link  # Adjacent
+  - leg_right_1_link  # Default
+  - leg_right_2_link  # Default
+  - leg_right_3_link  # Default
+  gripper_right_fingertip_1_link:
+  - gripper_right_fingertip_2_link  # Adjacent
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - gripper_right_motor_single_link  # Adjacent
+  - leg_right_3_link  # Default
+  gripper_right_fingertip_2_link:
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - gripper_right_motor_single_link  # Adjacent
+  - leg_right_3_link  # Default
+  gripper_right_fingertip_3_link:
+  - leg_right_3_link  # Default
+  gripper_right_inner_double_link:
+  - gripper_right_fingertip_1_link  # Adjacent
+  - gripper_right_fingertip_2_link  # Adjacent
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - gripper_right_motor_single_link  # Adjacent
+  - leg_right_3_link  # Default
+  gripper_right_inner_single_link:
+  - gripper_right_fingertip_3_link  # Adjacent
+  - leg_right_3_link  # Default
+  gripper_right_motor_double_link:
+  - gripper_right_fingertip_1_link  # Adjacent
+  - gripper_right_fingertip_2_link  # Adjacent
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_double_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - gripper_right_motor_single_link  # Adjacent
+  - leg_right_3_link  # Default
+  gripper_right_motor_single_link:
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - leg_right_1_link  # Default
+  - leg_right_2_link  # Default
+  - leg_right_3_link  # Default
+  head_1_link:
+  - arm_left_1_link  # Always
+  - arm_right_1_link  # Always
+  - head_2_link  # Adjacent
+  - leg_left_1_link  # Never
+  - leg_left_2_link  # Never
+  - leg_left_4_link  # Never
+  - leg_left_5_link  # Never
+  - leg_left_6_link  # Never
+  - leg_right_1_link  # Never
+  - leg_right_2_link  # Never
+  - leg_right_4_link  # Never
+  - leg_right_5_link  # Never
+  - leg_right_6_link  # Never
+  - rgbd_link  # Adjacent
+  head_2_link:
+  - arm_left_1_link  # Always
+  - arm_right_1_link  # Always
+  - leg_left_1_link  # Never
+  - leg_left_2_link  # Never
+  - leg_left_3_link  # Never
+  - leg_left_4_link  # Never
+  - leg_left_5_link  # Never
+  - leg_right_1_link  # Never
+  - leg_right_2_link  # Never
+  - leg_right_3_link  # Never
+  - leg_right_4_link  # Never
+  - leg_right_5_link  # Never
+  - leg_right_6_link  # Never
+  - rgbd_link  # Adjacent
+  leg_left_1_link:
+  - leg_left_2_link  # Adjacent
+  - leg_left_3_link  # Always
+  - leg_right_1_link  # Always
+  - leg_right_2_link  # Always
+  - leg_right_3_link  # Default
+  leg_left_2_link:
+  - leg_left_3_link  # Adjacent
+  - leg_right_1_link  # Always
+  - leg_right_2_link  # Default
+  - leg_right_3_link  # Default
+  leg_left_3_link:
+  - leg_left_4_link  # Adjacent
+  - leg_right_1_link  # Default
+  - leg_right_2_link  # Default
+  - leg_right_3_link  # Default
+  - leg_right_4_link  # Default
+  leg_left_4_link:
+  - leg_left_5_link  # Adjacent
+  - leg_left_6_link  # Always
+  - leg_right_3_link  # Default
+  - leg_right_5_link  # Default
+  - leg_right_6_link  # Default
+  leg_left_5_link:
+  - leg_left_6_link  # Adjacent
+  - leg_right_4_link  # Default
+  - leg_right_5_link  # Default
+  - leg_right_6_link  # Default
+  leg_left_6_link:
+  - leg_right_4_link  # Default
+  - leg_right_5_link  # Default
+  - leg_right_6_link  # Default
+  leg_right_1_link:
+  - leg_right_2_link  # Adjacent
+  - leg_right_3_link  # Always
+  leg_right_2_link:
+  - leg_right_3_link  # Adjacent
+  leg_right_3_link:
+  - leg_right_4_link  # Adjacent
+  leg_right_4_link:
+  - leg_right_5_link  # Adjacent
+  - leg_right_6_link  # Always
+  leg_right_5_link:
+  - leg_right_6_link  # Adjacent
+  rgbd_link:
+  - arm_left_1_link  # Never
+  - arm_right_1_link  # Never
+  - leg_left_1_link  # Never
+  - leg_left_2_link  # Never
+  - leg_left_3_link  # Never
+  - leg_left_4_link  # Never
+  - leg_left_5_link  # Never
+  - leg_left_6_link  # Never
+  - leg_right_1_link  # Never
+  - leg_right_2_link  # Never
+  - leg_right_3_link  # Never
+  - leg_right_4_link  # Never
+  - leg_right_5_link  # Never
+  - leg_right_6_link  # Never
+  torso_1_link:
+  - arm_left_1_link  # Never
+  - arm_right_1_link  # Never
+  - base_link  # Adjacent
+  - head_1_link  # Never
+  - head_2_link  # Never
+  - leg_left_1_link  # Never
+  - leg_left_2_link  # Never
+  - leg_left_4_link  # Never
+  - leg_left_5_link  # Never
+  - leg_right_1_link  # Never
+  - leg_right_2_link  # Never
+  - leg_right_5_link  # Never
+  - rgbd_link  # Never
+  torso_2_link:
+  - arm_left_1_link  # Adjacent
+  - arm_left_2_link  # Always
+  - arm_left_3_link  # Default
+  - arm_left_4_link  # Default
+  - arm_right_1_link  # Adjacent
+  - arm_right_2_link  # Always
+  - arm_right_3_link  # Default
+  - arm_right_4_link  # Default
+  - base_link  # Always
+  - head_1_link  # Adjacent
+  - head_2_link  # Always
+  - leg_left_2_link  # Never
+  - leg_left_5_link  # Never
+  - leg_right_2_link  # Never
+  - leg_right_5_link  # Never
+  - torso_1_link  # Adjacent
+  wrist_left_ft_link:
+  - gripper_left_base_link  # Adjacent
+  - gripper_left_fingertip_1_link  # Adjacent
+  - gripper_left_fingertip_2_link  # Adjacent
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_double_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - gripper_left_motor_double_link  # Adjacent
+  - gripper_left_motor_single_link  # Adjacent
+  - gripper_right_fingertip_1_link  # Never
+  - gripper_right_fingertip_2_link  # Never
+  - leg_left_3_link  # Default
+  - leg_left_5_link  # Never
+  - wrist_left_ft_tool_link  # Adjacent
+  wrist_left_ft_tool_link:
+  - gripper_left_base_link  # Adjacent
+  - gripper_left_fingertip_1_link  # Adjacent
+  - gripper_left_fingertip_2_link  # Adjacent
+  - gripper_left_fingertip_3_link  # Adjacent
+  - gripper_left_inner_double_link  # Adjacent
+  - gripper_left_inner_single_link  # Adjacent
+  - gripper_left_motor_double_link  # Adjacent
+  - gripper_left_motor_single_link  # Adjacent
+  - gripper_right_fingertip_1_link  # Never
+  - gripper_right_fingertip_2_link  # Never
+  - leg_left_3_link  # Default
+  wrist_right_ft_link:
+  - gripper_left_fingertip_1_link  # Never
+  - gripper_left_fingertip_2_link  # Never
+  - gripper_left_fingertip_3_link  # Never
+  - gripper_left_inner_single_link  # Never
+  - gripper_right_base_link  # Adjacent
+  - gripper_right_fingertip_1_link  # Adjacent
+  - gripper_right_fingertip_2_link  # Adjacent
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_double_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - gripper_right_motor_double_link  # Adjacent
+  - gripper_right_motor_single_link  # Adjacent
+  - leg_right_3_link  # Default
+  - wrist_left_ft_link  # Never
+  - wrist_right_ft_tool_link  # Adjacent
+  wrist_right_ft_tool_link:
+  - gripper_left_fingertip_2_link  # Never
+  - gripper_left_fingertip_3_link  # Never
+  - gripper_left_inner_single_link  # Never
+  - gripper_right_base_link  # Adjacent
+  - gripper_right_fingertip_1_link  # Adjacent
+  - gripper_right_fingertip_2_link  # Adjacent
+  - gripper_right_fingertip_3_link  # Adjacent
+  - gripper_right_inner_double_link  # Adjacent
+  - gripper_right_inner_single_link  # Adjacent
+  - gripper_right_motor_double_link  # Adjacent
+  - gripper_right_motor_single_link  # Adjacent
+  - leg_right_3_link  # Default

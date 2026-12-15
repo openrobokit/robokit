@@ -1,4 +1,4 @@
-"""Humanoid retargeting gallery: pick a dataset, sequence, and robot preset; retarget and scrub the result."""
+"""Humanoid retargeting gallery: pick a dataset, sequence, and robot preset; retarget the clip and scrub the result."""
 
 import argparse
 import importlib
@@ -14,31 +14,18 @@ from viser.extras import ViserUrdf
 
 from robokit.assets import fetch
 from robokit.assets.body_models import get_body_models_dir
-from robokit.helpers.humanoid_retargeting import HumanoidRetargeterOnline, HumanoidRetargeterOnlineConfig
+from robokit.helpers.humanoid_retargeting import HumanoidRetargeterOffline, HumanoidRetargeterOfflineConfig
 from robokit.helpers.humanoid_retargeting.loaders import get_smplx_motion, load_smplx_file
 
 
-PRESETS = [
-    "g1_aligned",
-    "g1_collide",
-    "gr3_aligned",
-    "h1_2_aligned",
-    "bhl_aligned",
-    "h1_aligned",
-    "t1_aligned",
-    "k1_aligned",
-    "pm01_aligned",
-    "talos_aligned",
-    "adam_lite_aligned",
-    "tienkung_aligned",
-    "toddy_aligned",
-]
+ROBOTS = ("g1", "gr3", "h1_2", "bhl", "h1", "t1", "k1", "pm01", "talos", "adam_lite", "tienkung_lite", "toddy")
+PRESETS = ["g1_smplx", "g1_smplx_sc", *(f"{robot}_smplx" for robot in ROBOTS[1:])]
 DATASET = "sfu"  # other AMASS datasets appear once fetched
 FPS = 30
 
 
-def load_preset(name: str) -> HumanoidRetargeterOnlineConfig:
-    module = importlib.import_module(f"robokit.helpers.humanoid_retargeting.presets.{name}")
+def load_preset(name: str) -> HumanoidRetargeterOfflineConfig:
+    module = importlib.import_module(f"robokit.helpers.humanoid_retargeting.presets.{name.split('_smplx', 1)[0]}")
     return getattr(module, name)
 
 
@@ -82,7 +69,7 @@ def main():
     seq_dd.on_update(mark_dirty)
     robot_dd.on_update(mark_dirty)
 
-    helpers: Dict[str, HumanoidRetargeterOnline] = {}
+    helpers: Dict[str, HumanoidRetargeterOffline] = {}
     robot_viz = None
     robot_root = None
     human_mesh = None
@@ -105,24 +92,18 @@ def main():
                     selection = (selection[0], names[0], selection[2])
                 seq_path, robot_name = seqs[names.index(selection[1])], selection[2]
 
-                # --- retargeting: precompute the whole clip with the selected preset ---
+                # --- retargeting: the whole clip at once with the selected preset ---
                 config = load_preset(robot_name)
-                assert config.urdf_path is not None
                 motion = load_smplx_file(str(seq_path), body_models)
                 if robot_name not in helpers:
-                    helpers[robot_name] = HumanoidRetargeterOnline(config, device=device, robot=config.load_robot())
+                    helpers[robot_name] = HumanoidRetargeterOffline(config, device=device)
                 helper = helpers[robot_name]
                 T_world_human, fps = get_smplx_motion(motion, helper.human_joint_names, tgt_fps=FPS)
                 human_heights = np.array([motion.human_height], dtype=np.float32)
                 print(f"retargeting {seq_path.name} with {robot_name} ({len(T_world_human)} frames)...")
-                helper.warmup(1)
-                helper.reset()
-                helper.solve_numpy(T_world_human[:1], human_heights=human_heights)
-                helper.reset()
+                helper.solve_numpy(T_world_human[None], human_heights=human_heights)  # builds for this length
                 t0 = time.time()
-                qpos = np.stack(
-                    [helper.solve_numpy(frame[None], human_heights=human_heights)[0] for frame in T_world_human]
-                )
+                qpos = helper.solve_numpy(T_world_human[None], human_heights=human_heights)[0]
                 timing.value = (time.time() - t0) * 1000 / len(T_world_human)
 
                 # --- viewer: rebuild the scene for the new robot/clip ---

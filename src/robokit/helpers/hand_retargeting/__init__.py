@@ -1,24 +1,25 @@
-"""Named point-to-robot hand retargeting for online frames and offline trajectories."""
+"""Named point-to-robot hand retargeting for online frames, offline clips and contact trajectories."""
 
 from robokit.helpers.hand_retargeting import presets
 from robokit.helpers.hand_retargeting.config import (
     HandRetargeterOfflineConfig,
     HandRetargeterOnlineConfig,
     HandSpec,
-    contact_config,
-    refine_config,
+    HandTrajectoryConfig,
 )
 from robokit.helpers.hand_retargeting.offline import HandRetargeterOffline
 from robokit.helpers.hand_retargeting.online import HandRetargeterOnline
+from robokit.helpers.hand_retargeting.trajectory import HandTrajectoryRetargeter, solve_object_contact
 
 
 __all__ = [
-    "HandRetargeterOfflineConfig",
     "HandRetargeterOffline",
+    "HandRetargeterOfflineConfig",
     "HandRetargeterOnline",
     "HandRetargeterOnlineConfig",
     "HandSpec",
-    "contact_config",
+    "HandTrajectoryConfig",
+    "HandTrajectoryRetargeter",
     "presets",
-    "refine_config",
+    "solve_object_contact",
 ]

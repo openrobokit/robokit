@@ -8,11 +8,11 @@
 `robokit.helpers.full_body_retargeting` maps a captured human-object interaction onto a
 humanoid with dexterous hands. It combines the two solvers in this repo: whole-body tracking
 from [humanoid retargeting](humanoid_retargeting.md) and captured fingers from
-[hand retargeting](hand_retargeting.md), then welds the arms so the palms land where the hands
-went.
+[hand retargeting](hand_retargeting.md). Then it welds the arms so the palms land where the
+hands went.
 
 Complete runnable programs are in
-[`src/robokit/examples/humanoid_retargeting`](../../src/robokit/examples/humanoid_retargeting/).
+[`src/robokit/examples/optimization/humanoid_retargeting`](../../src/robokit/examples/optimization/humanoid_retargeting/).
 
 ## How It Works
 
@@ -45,26 +45,25 @@ flowchart TD
     REFINE --> OUT
 ```
 
-Stage 3 is not redundant with stage 2: the body pass carries the wrist as one soft target
-among many, which leaves the palm tens of millimetres off, while the arm snap dedicates the
-arm joints to hitting it exactly.
+Stage 3 is not redundant with stage 2. The body pass carries the wrist as one soft target
+among many, which leaves the palm tens of millimetres off. The arm snap dedicates the arm
+joints to hitting it exactly.
 
 ## Loading a Clip
 
-Loaders live beside the package and return a `FullBodyClip`. ParaHome ships with one; its
-interactions are mined from the annotations, then loaded by index:
+`load_clip` returns a `FullBodyClip` from ParaHome, GRAB, HIMO, TRUMANS or HOI-M3 (`DATASETS`).
+`find_intervals` finds a sequence's interactions: ParaHome's annotated spans, elsewhere the spans
+where fingertips hold a moving object. Each names the object part every engaged hand holds:
 
 ```python
 # docs: hide
 # xdoctest: +REQUIRES(env:ROBOKIT_PARAHOME_DOCS==1)
 device = "cpu"
 # docs: endhide
-from robokit.assets.datasets import parahome
-from robokit.helpers.full_body_retargeting.parahome_utils import find_parahome_intervals, load_parahome_clip
+from robokit.helpers.full_body_retargeting import find_intervals, load_clip
 
-data_root = str(parahome.data_root())
-interval = find_parahome_intervals(data_root, "s1")[2]  # "Put pot on gas stove"
-clip = load_parahome_clip(data_root, interval, device=device, load_scene=True)
+interval = find_intervals("parahome", "s1")[2]  # "Put pot on gas stove"
+clip = load_clip(interval, device=device, load_scene=True)
 # docs: hide
 assert clip.num_frames > 0
 # docs: endhide
@@ -131,7 +130,7 @@ assert np.isfinite(qpos).all()
 `max_frames` caps the solve; `0` keeps every frame. Building the retargeter loads four robot models,
 so keep one instance and reuse it across clips.
 
-See [`10_full_body.py`](../../src/robokit/examples/humanoid_retargeting/10_full_body.py).
+See [`08_full_body.py`](../../src/robokit/examples/optimization/humanoid_retargeting/08_full_body.py).
 
 ## Holding a Grasp
 
@@ -278,5 +277,16 @@ refinement), the whole-`body` pass with its per-link wrist and elbow weights, th
 `arm_snap` IK, and `contact_refine`. The remaining fields configure span clamps,
 iterations and smoothing windows.
 
-See [`robokit.gallery.full_body_retargeting`](../../src/robokit/gallery/full_body_retargeting.py), which browses every
-ParaHome sequence and interval with grasp refinement and scene clearance as toggles.
+## Physics
+
+`physics.physics_scene(clip, qpos)` puts a retarget in MuJoCo: the robot on a free pelvis with stiff servos, its
+objects free, the room's fixed parts colliding with them. It returns the scene and its
+`tasks.dex.hoi_tracking` reference. [`20_full_body.py`](../../src/robokit/examples/optimization/sim_mpc/20_full_body.py)
+tracks one with SimMPC (`presets.full_body`) for any dataset:
+
+```shell
+uv run src/robokit/examples/optimization/sim_mpc/20_full_body.py --dataset grab --clip s1_apple_eat_1/000030_000296
+```
+
+See [`robokit.gallery.full_body_retargeting`](../../src/robokit/gallery/full_body_retargeting.py), which browses a
+dataset's (`--dataset`) sequences and intervals with grasp refinement and scene clearance as toggles.

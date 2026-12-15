@@ -6,69 +6,59 @@ from typing import Optional, Tuple
 
 import numpy as np
 
-from robokit.helpers.hand_retargeting.config import HandRetargeterOfflineConfig, HandSpec, refine_config
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.position_cost import PositionCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.helpers.hand_retargeting.config import HandSpec, HandTrajectoryConfig
 from robokit.helpers.hand_retargeting.presets import inspire as inspire_preset
 from robokit.helpers.humanoid_retargeting.config import HumanoidRetargeterOfflineConfig
 from robokit.helpers.ik.config import IKContext, IKSolverConfig
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.opt.sampler import RobertsSamplerConfig
 from robokit.robo import Robot
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.position_task import PositionTask
 
 
 _HAND_BASE_LINK = "hand_base_link"
 _ORIENTATION_LINKS = ("thumb_proximal_base", "index_proximal", "pinky_proximal")
 
 
-def _hand_pass(root_position: float, positions: Optional[float] = None) -> HandRetargeterOfflineConfig:
+def _hand_pass(root_position: float, positions: Optional[float] = None) -> HandTrajectoryConfig:
     """Captured MANO keypoints onto the standalone hand, from the Inspire preset."""
-    config = replace(inspire_preset.offline, terms=deepcopy(inspire_preset.offline.terms))
-    config.task("root_position").weight = root_position
+    config = replace(inspire_preset.trajectory, terms=deepcopy(inspire_preset.trajectory.terms))
+    config.term("root_position").weight = root_position
     if positions is not None:
-        config.task("positions").weight = positions
+        config.term("positions").weight = positions
     return config
 
 
 def _default_body() -> HumanoidRetargeterOfflineConfig:
-    """Whole-body tracking with each grasp wrist injected as a high-weight target track."""
-    from robokit.helpers.humanoid_retargeting.presets.g1_offline import g1_offline  # resolves the G1 assets
+    """Whole-body tracking (`g1_smplx`) with each grasp wrist injected as a high-weight target track."""
+    from robokit.helpers.humanoid_retargeting.presets.g1 import g1_smplx  # resolves the G1 assets
 
-    config = replace(g1_offline, terms=deepcopy(g1_offline.terms))
-    positions, orientations = config.task("positions"), config.task("orientations").dense_task
-    rest = config.task("rest").dense_task.weight
+    config = replace(g1_smplx, terms=deepcopy(g1_smplx.terms))
+    positions, orientations = config.term("positions"), config.term("orientations")
+    positions.weight = dict.fromkeys(config.links, positions.weight)  # each part's, the wrists' raised below
+    orientations.weight = dict.fromkeys(config.links, orientations.weight)
     for side in ("left", "right"):
-        positions.weight[f"{side}_wrist_yaw_link"] = 500.0
-        orientations.weight[f"{side}_wrist_yaw_link"] = 150.0
-        positions.weight[f"{side}_elbow_link"] = 60.0
-    for start in (15, 22):  # G1's left and right shoulder pitch, roll and yaw, in its joint order
-        rest[start : start + 3] = [1.0, 0.5, 0.1]
+        positions.weight[f"{side}_wrist"] = 500.0
+        orientations.weight[f"{side}_wrist"] = 150.0
+        positions.weight[f"{side}_elbow"] = 60.0
     return config
 
 
-def _default_contact_refine() -> HandRetargeterOfflineConfig:
+def _default_contact_refine() -> HandTrajectoryConfig:
     """Captured trajectory anchored against contact and collision only."""
-    config = refine_config(replace(inspire_preset.offline, locked_prefix_frames=2))
-    config.task("velocity").weight = 10.0
-    config.task("acceleration").weight = 20.0
-    config.task("root_smoothness").base_weight[0:3] = 100.0
-    config.task("root_smoothness").base_weight[3:6] = 50.0
-    config.task("contact").weight = 300.0
-    config.task("contact").contact_margin = 0.0
-    config.task("collision").weight = 100.0
-    config.task("collision").margin = 0.0
-    config.task("anchor").dense_task.weight = 10.0
-    return config
+    return deepcopy(inspire_preset.trajectory_refine)
 
 
 @dataclass
 class FullBodyRetargetingConfig:
     """Robot-free recipe for the full-body pipeline; each stage solves its own config's terms."""
 
-    hand_pass: HandRetargeterOfflineConfig = field(default_factory=lambda: _hand_pass(30.0, 10.0))
+    hand_pass: HandTrajectoryConfig = field(default_factory=lambda: _hand_pass(30.0, 10.0))
     """Captured MANO keypoints onto each standalone hand."""
-    grasp_hand_pass: HandRetargeterOfflineConfig = field(default_factory=lambda: _hand_pass(10.0))
+    grasp_hand_pass: HandTrajectoryConfig = field(default_factory=lambda: _hand_pass(10.0))
     """The hand pass of grasp refinement."""
     body: HumanoidRetargeterOfflineConfig = field(default_factory=_default_body)
     """Whole-body trajectory pass, with the grasp wrists as high-weight targets."""
@@ -78,14 +68,14 @@ class FullBodyRetargetingConfig:
                 solver=PopulationSolverConfig(
                     stages=[Stage(15, optimizer=LMOptimizerConfig(lm_lambda=1.0))], cuda_graph_mode="full"
                 ),
-                sampler=RobertsSamplerConfig(keep_first=True, scale=0.0),
+                sampler=RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, scale=0.0),
             )
-            .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=50.0))
+            .add(PositionCost(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=50.0))
             .add(PositionLimit(weight=50.0))
         )
     )
     """Arm-only IK that puts each palm at its hand-pass pose."""
-    contact_refine: HandRetargeterOfflineConfig = field(default_factory=_default_contact_refine)
+    contact_refine: HandTrajectoryConfig = field(default_factory=_default_contact_refine)
     """Hand trajectory refinement against contact and collision."""
     hand_span_clamp: Tuple[float, float] = (0.9, 1.4)
     """Range of the robot-to-human hand span ratio that scales the captured hand."""

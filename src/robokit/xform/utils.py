@@ -1,4 +1,6 @@
-"""Backend-neutral transform utilities (pure torch/numpy, no warp kernels): coord specs, look-at, 6D rotation."""
+"""Backend-neutral transform utilities (pure torch/numpy, no warp kernels): coords, look-at, 6D rotation, 3x3 math."""
+
+# The look-at follows PyTorch3D's `cameras.py`, the 6D rotation Zhou et al. 2019.
 
 import re
 from typing import TYPE_CHECKING, List, Literal, Union, overload
@@ -39,8 +41,7 @@ def coord_conversion(
 def coord_conversion(
     src_spec: str, dst_spec: str, check_handness: bool = True, return_tensors: Literal["np", "pt"] = "np"
 ) -> "Union[Float[np.ndarray, '3 3'], Float[torch.Tensor, '3 3']]":
-    """
-    Construct a rotation matrix based on given source and destination coordinate specifications.
+    """Construct a rotation matrix based on given source and destination coordinate specifications.
 
     Args:
         src_spec: Source coordinate specification, e.g., "x: right, y: down, z: front" or "opencv".
@@ -72,16 +73,13 @@ def coord_conversion(
 
     def parse_spec(spec: str) -> List[str]:
         spec = spec.strip().lower()
-        if spec in COMMON_COORDS:
-            coord = COMMON_COORDS[spec]
-        else:
-            coord = spec
+        coord = COMMON_COORDS.get(spec, spec)
         # use regex to parse the coordinate specification
         pattern = r"\s*(x|y|z)\s*:\s*(\w+)\s*"
         matches = re.findall(pattern, coord)
         if len(matches) != 3:
             raise ValueError(f"Invalid coordinate specification: '{spec}'.")
-        dirs = {axis: direction for axis, direction in matches}
+        dirs = dict(matches)
         if set(dirs.keys()) != {"x", "y", "z"}:
             raise ValueError(f"Invalid coordinate specification: '{spec}'.")
         return [dirs["x"], dirs["y"], dirs["z"]]
@@ -107,14 +105,12 @@ def coord_conversion(
         raise ValueError(f"Invalid return_tensors: '{return_tensors}'")
 
 
-# Ref: https://github.com/facebookresearch/pytorch3d/blob/main/pytorch3d/renderer/cameras.py
 def look_at_rotation(
     camera_position: "Float[torch.Tensor, '*batch 3']",
     at: "Float[torch.Tensor, '*batch 3']",
     up: "Float[torch.Tensor, '*batch 3']",
 ) -> "Float[torch.Tensor, '*batch 3 3']":
-    """
-    Camera-to-world rotation in OpenGL coords (x right, y up, z backward); column-major, unlike pytorch3d.
+    """Camera-to-world rotation in OpenGL coords (x right, y up, z backward); column-major, unlike pytorch3d.
 
     Args:
         camera_position: position of the camera in world coordinates
@@ -152,7 +148,7 @@ def look_at_rotation(
 
 
 def rotation_6d_to_matrix(d6: "Float[torch.Tensor, '... 6']") -> "Float[torch.Tensor, '... 3 3']":
-    """Convert 6D rotation representation (Zhou et al. 2019) to rotation matrix via Gram-Schmidt.
+    """Convert 6D rotation representation to rotation matrix via Gram-Schmidt.
 
     Args:
         d6: 6D rotation representation, shape [..., 6].
@@ -167,10 +163,6 @@ def rotation_6d_to_matrix(d6: "Float[torch.Tensor, '... 6']") -> "Float[torch.Te
         tensor([[1., 0., 0.],
                 [0., 1., 0.],
                 [0., 0., 1.]])
-
-    Reference:
-        Zhou, Y., Barnes, C., Lu, J., Yang, J., & Li, H.
-        On the Continuity of Rotation Representations in Neural Networks. CVPR 2019.
     """
     import torch
     import torch.nn.functional as F
@@ -184,7 +176,7 @@ def rotation_6d_to_matrix(d6: "Float[torch.Tensor, '... 6']") -> "Float[torch.Te
 
 
 def matrix_to_rotation_6d(rot_mat: "Float[torch.Tensor, '... 3 3']") -> "Float[torch.Tensor, '... 6']":
-    """Convert rotation matrix to 6D representation (Zhou et al. 2019) by dropping the last row.
+    """Convert rotation matrix to 6D representation by dropping the last row.
 
     Args:
         rot_mat: Rotation matrices, shape [..., 3, 3].
@@ -199,12 +191,151 @@ def matrix_to_rotation_6d(rot_mat: "Float[torch.Tensor, '... 3 3']") -> "Float[t
         tensor([1., 0., 0., 0., 1., 0.])
     """
     batch_dim = rot_mat.size()[:-2]
-    return rot_mat[..., :2, :].clone().reshape(batch_dim + (6,))
+    return rot_mat[..., :2, :].clone().reshape((*batch_dim, 6))
+
+
+def matmul3(
+    A: "Float[torch.Tensor, '... 3 3']", B: "Float[torch.Tensor, '... 3 3']"
+) -> "Float[torch.Tensor, '... 3 3']":
+    """`A @ B` elementwise: torch.compile fuses it (batched 3x3 `@` is ~30x slower there) and it stays exact under TF32.
+
+    Example:
+        >>> import torch
+        >>> A, B = torch.randn(5, 3, 3), torch.randn(5, 3, 3)
+        >>> torch.allclose(matmul3(A, B), A @ B, atol=1e-6)
+        True
+    """
+    return (A[..., :, :, None] * B[..., None, :, :]).sum(-2)
+
+
+def matvec3(A: "Float[torch.Tensor, '... 3 3']", v: "Float[torch.Tensor, '... 3']") -> "Float[torch.Tensor, '... 3']":
+    """`A @ v` elementwise, as `matmul3`.
+
+    Example:
+        >>> import torch
+        >>> A, v = torch.randn(5, 3, 3), torch.randn(5, 3)
+        >>> torch.allclose(matvec3(A, v), (A @ v[..., None])[..., 0], atol=1e-6)
+        True
+    """
+    return (A * v[..., None, :]).sum(-1)
+
+
+def yaw_matrix(rot_mat: "Float[torch.Tensor, '... 3 3']") -> "Float[torch.Tensor, '... 3 3']":
+    """The rotations about z by each rotation's heading (its x axis projected onto the xy plane).
+
+    Example:
+        >>> import math, torch
+        >>> c, s = math.cos(0.3), math.sin(0.3)
+        >>> R_yaw = torch.tensor([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        >>> R_pitch = torch.tensor(
+        ...     [[math.cos(0.2), 0.0, math.sin(0.2)], [0.0, 1.0, 0.0], [-math.sin(0.2), 0.0, math.cos(0.2)]]
+        ... )
+        >>> torch.allclose(yaw_matrix(R_yaw @ R_pitch), R_yaw, atol=1e-6)
+        True
+    """
+    import torch
+
+    fx, fy = rot_mat[..., 0, 0], rot_mat[..., 1, 0]
+    n = torch.sqrt(fx * fx + fy * fy + 1e-9)
+    c, s, o = fx / n, fy / n, torch.zeros_like(n)
+    return torch.stack((c, -s, o, s, c, o, o, o, o + 1), -1).unflatten(-1, (3, 3))
+
+
+def quaternion_to_matrix(q_wxyz: "Float[torch.Tensor, '... 4']") -> "Float[torch.Tensor, '... 3 3']":
+    """Quaternions, normalized first, to rotation matrices, elementwise (any float dtype; torch.compile fuses it).
+
+    Example:
+        >>> import torch
+        >>> quaternion_to_matrix(torch.tensor([2.0, 0.0, 0.0, 2.0])).round(decimals=6)  # 90 degrees about z
+        tensor([[ 0., -1.,  0.],
+                [ 1.,  0.,  0.],
+                [ 0.,  0.,  1.]])
+    """
+    import torch
+
+    w, x, y, z = (q_wxyz / torch.linalg.vector_norm(q_wxyz, dim=-1, keepdim=True).clamp_min(1e-12)).unbind(-1)
+    m = (1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+         2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+         2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y))  # fmt: skip
+    return torch.stack(m, -1).unflatten(-1, (3, 3))
+
+
+def matrix_to_quaternion(rot_mat: "Float[torch.Tensor, '... 3 3']") -> "Float[torch.Tensor, '... 4']":
+    """Rotation matrices to quaternions with w >= 0 (the largest-diagonal branch), elementwise.
+
+    Example:
+        >>> import torch
+        >>> R = torch.tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+        >>> torch.allclose(matrix_to_quaternion(R), torch.tensor([0.7071068, 0.0, 0.0, 0.7071068]))
+        True
+    """
+    import torch
+
+    m00, m01, m02, m10, m11, m12, m20, m21, m22 = rot_mat.flatten(-2).unbind(-1)
+    qw, qx = (1 + m00 + m11 + m22).clamp_min(1e-10).sqrt() / 2, (1 + m00 - m11 - m22).clamp_min(1e-10).sqrt() / 2
+    qy, qz = (1 - m00 + m11 - m22).clamp_min(1e-10).sqrt() / 2, (1 - m00 - m11 + m22).clamp_min(1e-10).sqrt() / 2
+    cands = torch.stack((torch.stack((qw, (m21 - m12) / (4 * qw), (m02 - m20) / (4 * qw), (m10 - m01) / (4 * qw)), -1),
+                         torch.stack(((m21 - m12) / (4 * qx), qx, (m01 + m10) / (4 * qx), (m02 + m20) / (4 * qx)), -1),
+                         torch.stack(((m02 - m20) / (4 * qy), (m01 + m10) / (4 * qy), qy, (m12 + m21) / (4 * qy)), -1),
+                         torch.stack(((m10 - m01) / (4 * qz), (m02 + m20) / (4 * qz), (m12 + m21) / (4 * qz), qz), -1)), -2)  # fmt: skip
+    idx = torch.stack((qw, qx, qy, qz), -1).argmax(-1)
+    q = torch.gather(cands, -2, idx[..., None, None].expand((*idx.shape, 1, 4)))[..., 0, :]
+    q = q / torch.linalg.vector_norm(q, dim=-1, keepdim=True).clamp_min(1e-12)
+    return q * torch.where(q[..., :1] < 0, -1.0, 1.0)
+
+
+def axis_angle_to_matrix(axis_angle: "Float[torch.Tensor, '... 3']") -> "Float[torch.Tensor, '... 3 3']":
+    """Rotation vectors to rotation matrices (Rodrigues), elementwise.
+
+    Example:
+        >>> import math, torch
+        >>> torch.allclose(
+        ...     axis_angle_to_matrix(torch.tensor([0.0, 0.0, math.pi / 2])),
+        ...     quaternion_to_matrix(torch.tensor([1.0, 0.0, 0.0, 1.0])),
+        ...     atol=1e-6,
+        ... )
+        True
+    """
+    import torch
+
+    th2 = (axis_angle * axis_angle).sum(-1, keepdim=True)
+    th, small = torch.sqrt(th2 + 1e-12), th2 < 1e-8
+    a = torch.where(small, 1 - th2 / 6, torch.sin(th) / th)
+    b = torch.where(small, 0.5 - th2 / 24, (1 - torch.cos(th)) / (th2 + 1e-12))
+    x, y, z = axis_angle.unbind(-1)
+    o = torch.zeros_like(x)
+    K = torch.stack((o, -z, y, z, o, -x, -y, x, o), -1).unflatten(-1, (3, 3))
+    return torch.eye(3, device=axis_angle.device) + a[..., None] * K + b[..., None] * matmul3(K, K)
+
+
+def matrix_to_axis_angle(rot_mat: "Float[torch.Tensor, '... 3 3']") -> "Float[torch.Tensor, '... 3']":
+    """Rotation matrices to rotation vectors, with finite gradients at the identity.
+
+    Example:
+        >>> import torch
+        >>> v = torch.tensor([0.1, -0.2, 0.3])
+        >>> torch.allclose(matrix_to_axis_angle(axis_angle_to_matrix(v)), v, atol=1e-6)
+        True
+    """
+    import torch
+
+    q = matrix_to_quaternion(rot_mat)
+    v = q[..., 1:]
+    sin_half = (v * v).sum(-1, keepdim=True).clamp_min(1e-30).sqrt()
+    scale = 2 * torch.atan2(sin_half, q[..., :1]) / (sin_half + 1e-12)
+    return v * torch.where(sin_half < 1e-6, 2.0 / q[..., :1].clamp_min(1e-6), scale)
 
 
 __all__ = [
+    "axis_angle_to_matrix",
     "coord_conversion",
     "look_at_rotation",
-    "rotation_6d_to_matrix",
+    "matmul3",
+    "matrix_to_axis_angle",
+    "matrix_to_quaternion",
     "matrix_to_rotation_6d",
+    "matvec3",
+    "quaternion_to_matrix",
+    "rotation_6d_to_matrix",
+    "yaw_matrix",
 ]

@@ -18,7 +18,7 @@ from robokit.lie.se3_kernels import (
     se3_to_matrix_kernel,
 )
 from robokit.lie.so3_torch_wrappers import get_epsilon
-from robokit.utils.warp_utils import wp_mat66, wp_vec6, wp_vec7
+from robokit.utils.warp_utils import reset_grads, wp_mat66, wp_vec6, wp_vec7
 
 
 class SE3Compose(torch.autograd.Function):
@@ -62,11 +62,8 @@ class SE3Compose(torch.autograd.Function):
         ctx, xyz_wxyz_grad: Float[torch.Tensor, "... 7"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 7"]], Optional[Float[torch.Tensor, "... 7"]]]:
         wp.init()
-        if ctx.xyz_wxyz1_wp.grad is not None:
-            ctx.xyz_wxyz1_wp.grad.zero_()
-        if ctx.xyz_wxyz2_wp.grad is not None:
-            ctx.xyz_wxyz2_wp.grad.zero_()
-        ctx.result_wp.grad = wp.from_torch(xyz_wxyz_grad.contiguous().view(-1, 7), dtype=wp_vec7)
+        reset_grads(ctx.xyz_wxyz1_wp, ctx.xyz_wxyz2_wp)
+        ctx.result_wp.grad = wp.from_torch(xyz_wxyz_grad.contiguous().clone().view(-1, 7), dtype=wp_vec7)
         wp.launch(
             kernel=se3_compose_kernel,
             dim=(ctx.xyz_wxyz1_wp.shape[0],),
@@ -99,7 +96,7 @@ class SE3Adjoint(torch.autograd.Function):
             xyz_wxyz.contiguous().view(-1, 7), dtype=wp_vec7, requires_grad=xyz_wxyz.requires_grad
         )
         adjoint_output = torch.zeros(
-            xyz_wxyz.shape[:-1] + (6, 6),
+            (*xyz_wxyz.shape[:-1], 6, 6),
             dtype=xyz_wxyz.dtype,
             device=xyz_wxyz.device,
             requires_grad=xyz_wxyz.requires_grad,
@@ -120,8 +117,8 @@ class SE3Adjoint(torch.autograd.Function):
     @staticmethod
     def backward(ctx, adjoint_grad: Float[torch.Tensor, "... 6 6"]) -> Optional[Float[torch.Tensor, "... 7"]]:
         wp.init()
-        ctx.xyz_wxyz_wp.grad.zero_()
-        ctx.adjoint_output_wp.grad = wp.from_torch(adjoint_grad.contiguous().view(-1, 6, 6), dtype=wp_mat66)
+        reset_grads(ctx.xyz_wxyz_wp)
+        ctx.adjoint_output_wp.grad = wp.from_torch(adjoint_grad.contiguous().clone().view(-1, 6, 6), dtype=wp_mat66)
         wp.launch(
             kernel=se3_adjoint_kernel,
             dim=(ctx.xyz_wxyz_wp.shape[0],),
@@ -146,7 +143,7 @@ class SE3Jlog(torch.autograd.Function):
             xyz_wxyz.contiguous().view(-1, 7), dtype=wp_vec7, requires_grad=xyz_wxyz.requires_grad
         )
         jlog_output = torch.zeros(
-            xyz_wxyz.shape[:-1] + (6, 6),
+            (*xyz_wxyz.shape[:-1], 6, 6),
             dtype=xyz_wxyz.dtype,
             device=xyz_wxyz.device,
             requires_grad=xyz_wxyz.requires_grad,
@@ -170,11 +167,11 @@ class SE3Jlog(torch.autograd.Function):
             dtype=wp_vec7,
             grad=wp.from_torch(grad_xyz_wxyz.contiguous().view(-1, 7), dtype=wp_vec7),
         )
-        jlog_output = torch.zeros(xyz_wxyz.shape[:-1] + (6, 6), dtype=xyz_wxyz.dtype, device=xyz_wxyz.device)
+        jlog_output = torch.zeros((*xyz_wxyz.shape[:-1], 6, 6), dtype=xyz_wxyz.dtype, device=xyz_wxyz.device)
         jlog_output_wp = wp.from_torch(
             jlog_output.view(-1, 6, 6),
             dtype=wp_mat66,
-            grad=wp.from_torch(grad_output.contiguous().view(-1, 6, 6), dtype=wp_mat66),
+            grad=wp.from_torch(grad_output.contiguous().clone().view(-1, 6, 6), dtype=wp_mat66),
         )
         wp.launch(
             kernel=se3_jlog_kernel,
@@ -195,9 +192,9 @@ class SE3ExpMap(torch.autograd.Function):
             log_transforms.contiguous().view(-1, 6), dtype=wp_vec6, requires_grad=log_transforms.requires_grad
         )
         xyz_wxyz_output_wp = wp.from_torch(
-            torch.empty(
-                log_transforms.shape[:-1] + (7,), dtype=log_transforms.dtype, device=log_transforms.device
-            ).view(-1, 7),
+            torch.empty((*log_transforms.shape[:-1], 7), dtype=log_transforms.dtype, device=log_transforms.device).view(
+                -1, 7
+            ),
             dtype=wp_vec7,
             requires_grad=log_transforms.requires_grad,
         )
@@ -212,16 +209,15 @@ class SE3ExpMap(torch.autograd.Function):
             ctx.log_transform_wp = log_transform_wp
             ctx.xyz_wxyz_output_wp = xyz_wxyz_output_wp
             ctx.eps = eps
-        return wp.to_torch(xyz_wxyz_output_wp).view(log_transforms.shape[:-1] + (7,))
+        return wp.to_torch(xyz_wxyz_output_wp).view((*log_transforms.shape[:-1], 7))
 
     @staticmethod
     def backward(
         ctx, xyz_wxyz_grad: Float[torch.Tensor, "... 7"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 6"]], None]:
         wp.init()
-        if ctx.log_transform_wp.grad is not None:
-            ctx.log_transform_wp.grad.zero_()
-        ctx.xyz_wxyz_output_wp.grad = wp.from_torch(xyz_wxyz_grad.contiguous().view(-1, 7), dtype=wp_vec7)
+        reset_grads(ctx.log_transform_wp)
+        ctx.xyz_wxyz_output_wp.grad = wp.from_torch(xyz_wxyz_grad.contiguous().clone().view(-1, 7), dtype=wp_vec7)
         wp.launch(
             kernel=se3_exp_map_kernel,
             dim=(ctx.log_transform_wp.shape[0],),
@@ -232,7 +228,7 @@ class SE3ExpMap(torch.autograd.Function):
             adjoint=True,
             device=ctx.log_transform_wp.device,
         )
-        return wp.to_torch(cast(wp.array, ctx.log_transform_wp.grad)).view(xyz_wxyz_grad.shape[:-1] + (6,)), None
+        return wp.to_torch(cast(wp.array, ctx.log_transform_wp.grad)).view((*xyz_wxyz_grad.shape[:-1], 6)), None
 
 
 class SE3ExpMapToMatrix(torch.autograd.Function):
@@ -244,7 +240,7 @@ class SE3ExpMapToMatrix(torch.autograd.Function):
         )
         matrix_output_wp = wp.from_torch(
             torch.empty(
-                log_transforms.shape[:-1] + (4, 4), dtype=log_transforms.dtype, device=log_transforms.device
+                (*log_transforms.shape[:-1], 4, 4), dtype=log_transforms.dtype, device=log_transforms.device
             ).view(-1, 4, 4),
             dtype=wp.mat44,
             requires_grad=log_transforms.requires_grad,
@@ -260,16 +256,15 @@ class SE3ExpMapToMatrix(torch.autograd.Function):
             ctx.log_transform_wp = log_transform_wp
             ctx.matrix_output_wp = matrix_output_wp
             ctx.eps = eps
-        return wp.to_torch(matrix_output_wp).view(log_transforms.shape[:-1] + (4, 4))
+        return wp.to_torch(matrix_output_wp).view((*log_transforms.shape[:-1], 4, 4))
 
     @staticmethod
     def backward(
         ctx, matrix_grad: Float[torch.Tensor, "... 4 4"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 6"]], None]:
         wp.init()
-        if ctx.log_transform_wp.grad is not None:
-            ctx.log_transform_wp.grad.zero_()
-        ctx.matrix_output_wp.grad = wp.from_torch(matrix_grad.contiguous().view(-1, 4, 4), dtype=wp.mat44)
+        reset_grads(ctx.log_transform_wp)
+        ctx.matrix_output_wp.grad = wp.from_torch(matrix_grad.contiguous().clone().view(-1, 4, 4), dtype=wp.mat44)
         wp.launch(
             kernel=se3_exp_map_to_matrix_kernel,
             dim=(ctx.log_transform_wp.shape[0],),
@@ -280,7 +275,7 @@ class SE3ExpMapToMatrix(torch.autograd.Function):
             adjoint=True,
             device=ctx.log_transform_wp.device,
         )
-        return wp.to_torch(cast(wp.array, ctx.log_transform_wp.grad)).view(matrix_grad.shape[:-2] + (6,)), None
+        return wp.to_torch(cast(wp.array, ctx.log_transform_wp.grad)).view((*matrix_grad.shape[:-2], 6)), None
 
 
 class SE3LogMap(torch.autograd.Function):
@@ -291,7 +286,7 @@ class SE3LogMap(torch.autograd.Function):
             xyz_wxyz.contiguous().view(-1, 7), dtype=wp_vec7, requires_grad=xyz_wxyz.requires_grad
         )
         log_transform_wp = wp.from_torch(
-            torch.empty(xyz_wxyz.shape[:-1] + (6,), dtype=xyz_wxyz.dtype, device=xyz_wxyz.device).view(-1, 6),
+            torch.empty((*xyz_wxyz.shape[:-1], 6), dtype=xyz_wxyz.dtype, device=xyz_wxyz.device).view(-1, 6),
             dtype=wp_vec6,
             requires_grad=xyz_wxyz.requires_grad,
         )
@@ -307,16 +302,15 @@ class SE3LogMap(torch.autograd.Function):
             ctx.log_transform_wp = log_transform_wp
             ctx.eps = eps
             ctx.input_shape = xyz_wxyz.shape
-        return wp.to_torch(log_transform_wp).view(xyz_wxyz.shape[:-1] + (6,))
+        return wp.to_torch(log_transform_wp).view((*xyz_wxyz.shape[:-1], 6))
 
     @staticmethod
     def backward(
         ctx, log_transforms_grad: Float[torch.Tensor, "... 6"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 7"]], None]:
         wp.init()
-        if ctx.xyz_wxyz_wp.grad is not None:
-            ctx.xyz_wxyz_wp.grad.zero_()
-        ctx.log_transform_wp.grad = wp.from_torch(log_transforms_grad.contiguous().view(-1, 6), dtype=wp_vec6)
+        reset_grads(ctx.xyz_wxyz_wp)
+        ctx.log_transform_wp.grad = wp.from_torch(log_transforms_grad.contiguous().clone().view(-1, 6), dtype=wp_vec6)
         wp.launch(
             kernel=se3_log_map_kernel,
             dim=(ctx.xyz_wxyz_wp.shape[0],),
@@ -355,9 +349,8 @@ class SE3Inverse(torch.autograd.Function):
     @staticmethod
     def backward(ctx, result_grad: Float[torch.Tensor, "... 7"]) -> Optional[Float[torch.Tensor, "... 7"]]:
         wp.init()
-        if ctx.xyz_wxyz_wp.grad is not None:
-            ctx.xyz_wxyz_wp.grad.zero_()
-        ctx.result_wp.grad = wp.from_torch(result_grad.contiguous().view(-1, 7), dtype=wp_vec7)
+        reset_grads(ctx.xyz_wxyz_wp)
+        ctx.result_wp.grad = wp.from_torch(result_grad.contiguous().clone().view(-1, 7), dtype=wp_vec7)
         wp.launch(
             kernel=se3_inverse_kernel,
             dim=(ctx.xyz_wxyz_wp.shape[0],),
@@ -405,11 +398,8 @@ class SE3Apply(torch.autograd.Function):
         ctx, result_grad: Float[torch.Tensor, "... 3"]
     ) -> Tuple[Optional[Float[torch.Tensor, "... 7"]], Optional[Float[torch.Tensor, "... 3"]]]:
         wp.init()
-        if ctx.xyz_wxyz_wp.grad is not None:
-            ctx.xyz_wxyz_wp.grad.zero_()
-        if ctx.points_wp.grad is not None:
-            ctx.points_wp.grad.zero_()
-        ctx.result_wp.grad = wp.from_torch(result_grad.contiguous().view(-1, 3), dtype=wp.vec3)
+        reset_grads(ctx.xyz_wxyz_wp, ctx.points_wp)
+        ctx.result_wp.grad = wp.from_torch(result_grad.contiguous().clone().view(-1, 3), dtype=wp.vec3)
         wp.launch(
             kernel=se3_apply_kernel,
             dim=(ctx.points_wp.shape[0],),
@@ -438,7 +428,7 @@ class SE3ToMatrix(torch.autograd.Function):
         xyz_wxyz_wp = wp.from_torch(
             xyz_wxyz.contiguous().view(-1, 7), dtype=wp_vec7, requires_grad=xyz_wxyz.requires_grad
         )
-        matrix = torch.empty(xyz_wxyz.shape[:-1] + (4, 4), dtype=xyz_wxyz.dtype, device=xyz_wxyz.device)
+        matrix = torch.empty((*xyz_wxyz.shape[:-1], 4, 4), dtype=xyz_wxyz.dtype, device=xyz_wxyz.device)
         matrix_wp = wp.from_torch(matrix.view(-1, 4, 4), dtype=wp.mat44, requires_grad=xyz_wxyz.requires_grad)
         wp.launch(
             kernel=se3_to_matrix_kernel,
@@ -456,9 +446,8 @@ class SE3ToMatrix(torch.autograd.Function):
     @staticmethod
     def backward(ctx, matrix_grad: Float[torch.Tensor, "... 4 4"]) -> Optional[Float[torch.Tensor, "... 7"]]:
         wp.init()
-        if ctx.xyz_wxyz_wp.grad is not None:
-            ctx.xyz_wxyz_wp.grad.zero_()
-        ctx.matrix_wp.grad = wp.from_torch(matrix_grad.contiguous().view(-1, 4, 4), dtype=wp.mat44)
+        reset_grads(ctx.xyz_wxyz_wp)
+        ctx.matrix_wp.grad = wp.from_torch(matrix_grad.contiguous().clone().view(-1, 4, 4), dtype=wp.mat44)
         wp.launch(
             kernel=se3_to_matrix_kernel,
             dim=(ctx.xyz_wxyz_wp.shape[0],),

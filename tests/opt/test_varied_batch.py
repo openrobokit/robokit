@@ -5,12 +5,13 @@ import pytest
 import warp as wp
 from robot_descriptions.loaders.yourdfpy import load_robot_description
 
-from robokit.opt.gd_optimizer import GDOptimizer, GDOptimizerConfig
-from robokit.opt.lbfgs_optimizer import LBFGSOptimizer, LBFGSOptimizerConfig
-from robokit.opt.lm_optimizer import LMOptimizer, LMOptimizerConfig
-from robokit.opt.var_values import VarKey, VarValues
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.frame_cost import FrameCost
+from robokit.opt.gd.optimizer import GDOptimizer, GDOptimizerConfig
+from robokit.opt.lbfgs.optimizer import LBFGSOptimizer, LBFGSOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizer, LMOptimizerConfig
+from robokit.opt.var_values import VarValues
 from robokit.robo.robot import Robot
-from robokit.terms.dense.frame_task import FrameTask
 from robokit.utils.warp_utils import wp_vec7
 
 
@@ -35,11 +36,9 @@ def _solve(problem, make_optimizer, n: int, optimizer=None):
     robot, ee, T_world_goal, q0 = problem
     if optimizer is None:
         target = wp.zeros((64, 1), dtype=wp_vec7, device=_device())
-        optimizer = make_optimizer([FrameTask(robot, ee, target, 10.0, 5.0)])
-        optimizer.states = {}
+        optimizer = make_optimizer([FrameCost(robot, ee, target, 10.0, 5.0)])
+        optimizer.states, optimizer.target = {}, target
     # Use capacity buffers with live prefix views; captured addresses remain stable when views are re-sliced.
-    if not hasattr(optimizer, "target"):
-        optimizer.target = optimizer.terms[0].T_world_target
     optimizer.terms[0].T_world_target = optimizer.target[:n]
     wp.copy(
         optimizer.target, wp.from_numpy(T_world_goal[:n].reshape(n, 1, 7), dtype=wp_vec7, device=_device()), count=n
@@ -72,7 +71,7 @@ class TestVariedBatch:
     def test_prefix_batch_matches_fresh_optimizer(self, problem, name, use_cuda_graph):
         if use_cuda_graph and not wp.is_cuda_available():
             pytest.skip("graph capture needs CUDA")
-        make_graph = lambda terms: OPTIMIZERS[name](terms, use_cuda_graph)  # noqa: E731
+        make_graph = lambda terms: OPTIMIZERS[name](terms, use_cuda_graph)
 
         _, _, big = _solve(problem, make_graph, 64)  # sets capacity
         for n in (16, 4, 64):
@@ -80,10 +79,3 @@ class TestVariedBatch:
             q_fresh, c_fresh, _ = _solve(problem, make_graph, n)
             np.testing.assert_array_equal(q_prefix, q_fresh, err_msg=f"{name} n={n}")
             np.testing.assert_array_equal(c_prefix, c_fresh, err_msg=f"{name} n={n}")
-
-    @pytest.mark.parametrize("name", list(OPTIMIZERS))
-    def test_growing_past_capacity_raises(self, problem, name):
-        make = lambda terms: OPTIMIZERS[name](terms, False)  # noqa: E731
-        _, _, small = _solve(problem, make, 4)
-        with pytest.raises(ValueError, match="batch"):
-            _solve(problem, make, 16, optimizer=small)

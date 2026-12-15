@@ -1,4 +1,4 @@
-"""BVH loader with forward kinematics, SMPL-X joint mapping, and internal wxyz quaternions."""
+"""BVH loader with forward kinematics, 100STYLE's SMPL-X joint mapping, and internal wxyz quaternions."""
 
 import re
 from dataclasses import dataclass
@@ -21,7 +21,7 @@ class BvhJoint:
     parent: int  # parent index, -1 for root
     offset: np.ndarray  # (3,) rest-pose offset in cm
     channels: str  # euler order string, e.g. "yxz"
-    channel_offset: int  # start index in per-frame channel data
+    channel_offset: int  # start index of its rotation channels in per-frame channel data
 
 
 @dataclass
@@ -34,27 +34,32 @@ class BvhData:
     num_frames: int
     frame_time: float
     local_quats: np.ndarray  # (T, J, 4) wxyz
-    root_positions: np.ndarray  # (T, 3) in cm
+    local_positions: np.ndarray  # (T, J, 3) in cm: each joint's offset, or its position channels where it has them
 
 
 # --- BVH to SMPL-X joint name mapping ---
-BVH_TO_SMPLX_MAP: Dict[str, str] = {
+# 100STYLE's T-pose rest skeleton faces +z with its left at +x like SMPL's, so its joint frames are SMPL-X's too
+STYLE100_TO_SMPLX_MAP: Dict[str, str] = {
     "Hips": "pelvis",
-    "LeftUpLeg": "left_hip",
-    "RightUpLeg": "right_hip",
-    "LeftLeg": "left_knee",
-    "RightLeg": "right_knee",
-    "LeftFoot": "left_ankle",
-    "RightFoot": "right_ankle",
-    "Spine": "spine1",
-    "Spine1": "spine2",
-    "Spine2": "spine3",
-    "LeftArm": "left_shoulder",
-    "RightArm": "right_shoulder",
-    "LeftForeArm": "left_elbow",
-    "RightForeArm": "right_elbow",
-    "LeftHand": "left_wrist",
-    "RightHand": "right_wrist",
+    "LeftHip": "left_hip",
+    "RightHip": "right_hip",
+    "LeftKnee": "left_knee",
+    "RightKnee": "right_knee",
+    "LeftAnkle": "left_ankle",
+    "RightAnkle": "right_ankle",
+    "LeftToe": "left_foot",
+    "RightToe": "right_foot",
+    "Chest": "spine1",
+    "Chest2": "spine2",
+    "Chest4": "spine3",
+    "LeftCollar": "left_collar",
+    "RightCollar": "right_collar",
+    "LeftShoulder": "left_shoulder",
+    "RightShoulder": "right_shoulder",
+    "LeftElbow": "left_elbow",
+    "RightElbow": "right_elbow",
+    "LeftWrist": "left_wrist",
+    "RightWrist": "right_wrist",
     "Neck": "neck",
     "Head": "head",
 }
@@ -105,7 +110,7 @@ def parse_bvh(path: Union[str, Path]) -> BvhData:
     end_site = False
     euler_order: str = "yxz"
     channel_offset = 0
-    root_channels = 0
+    position_channels: Dict[int, int] = {}  # joint -> start index of its position channels (any joint may have them)
 
     num_frames = 0
     frame_time = 0.0
@@ -157,7 +162,7 @@ def parse_bvh(path: Union[str, Path]) -> BvhData:
                         active = parents[active]
                     continue
 
-                offmatch = re.match(r"OFFSET\s+([\-\d\.e]+)\s+([\-\d\.e]+)\s+([\-\d\.e]+)", stripped)
+                offmatch = re.match(r"OFFSET\s+(\S+)\s+(\S+)\s+(\S+)", stripped)  # float() reads any literal
                 if offmatch:
                     off = np.array([float(x) for x in offmatch.groups()], dtype=np.float64)
                     if end_site:
@@ -169,23 +174,14 @@ def parse_bvh(path: Union[str, Path]) -> BvhData:
 
                 chanmatch = re.match(r"CHANNELS\s+(\d+)(.*)", stripped)
                 if chanmatch:
-                    nchan = int(chanmatch.group(1))
                     parts = stripped.split()[2:]
-                    if nchan == 6:
-                        # Root channels contain three positions followed by three rotations.
-                        root_channels = 6
-                        rot_parts = parts[3:6]
-                        order = "".join(_CHANNEL_MAP[p] for p in rot_parts if p in _CHANNEL_MAP)
-                        joints[active].channels = order
-                        joints[active].channel_offset = 0
-                        channel_offset = 6
-                    else:
-                        rot_parts = parts[:3]
-                        order = "".join(_CHANNEL_MAP[p] for p in rot_parts if p in _CHANNEL_MAP)
-                        joints[active].channels = order
-                        joints[active].channel_offset = channel_offset
-                        channel_offset += 3
-
+                    rotations = [i for i, p in enumerate(parts) if p in _CHANNEL_MAP]
+                    order = "".join(_CHANNEL_MAP[parts[i]] for i in rotations)
+                    joints[active].channels = order
+                    joints[active].channel_offset = channel_offset + rotations[0]
+                    if "Xposition" in parts:
+                        position_channels[active] = channel_offset + parts.index("Xposition")
+                    channel_offset += len(parts)
                     euler_order = order
                     continue
 
@@ -195,7 +191,7 @@ def parse_bvh(path: Union[str, Path]) -> BvhData:
                 num_frames = int(fmatch.group(1))
                 continue
 
-            ftmatch = re.match(r"Frame Time:\s+([\d\.]+)", stripped)
+            ftmatch = re.match(r"Frame Time:\s+(\S+)", stripped)
             if ftmatch:
                 frame_time = float(ftmatch.group(1))
                 continue
@@ -209,19 +205,12 @@ def parse_bvh(path: Union[str, Path]) -> BvhData:
     num_joints = len(joints)
     offsets_arr = np.array(offsets, dtype=np.float64)
 
-    # Build rotation and position arrays.
-    root_positions = np.zeros((num_frames, 3), dtype=np.float64)
-    all_euler = np.zeros((num_frames, num_joints, 3), dtype=np.float64)
-
-    for t, data in enumerate(raw_frames):
-        if root_channels == 6:
-            root_positions[t] = data[0:3]
-        for j, joint in enumerate(joints):
-            co = joint.channel_offset
-            if j == 0 and root_channels == 6:
-                all_euler[t, j] = data[3:6]
-            else:
-                all_euler[t, j] = data[co : co + 3]
+    # Rotations per joint; translations are the offsets, but a joint's position channels (the root's, SOMA's hips) win.
+    raw = np.stack(raw_frames) if raw_frames else np.zeros((0, channel_offset))
+    all_euler = raw[:, np.array([j.channel_offset + np.arange(3) for j in joints])]
+    local_positions = np.tile(offsets_arr, (num_frames, 1, 1))
+    for j, start in position_channels.items():
+        local_positions[:, j] = raw[:, start : start + 3]
 
     # Convert per-joint Euler angles together when all joints share the common rotation order.
     orders = [j.channels for j in joints]
@@ -246,35 +235,28 @@ def parse_bvh(path: Union[str, Path]) -> BvhData:
         num_frames=num_frames,
         frame_time=frame_time,
         local_quats=local_quats,
-        root_positions=root_positions.astype(np.float32),
+        local_positions=local_positions.astype(np.float32),
     )
 
 
 # --- forward kinematics ---
 def _quat_fk(
     local_quats: np.ndarray,
-    root_positions: np.ndarray,
-    offsets: np.ndarray,
+    local_pos: np.ndarray,
     parents: np.ndarray,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Vectorized forward kinematics.
 
     Args:
         local_quats: (T, J, 4) wxyz local rotations.
-        root_positions: (T, 3) root world positions in cm.
-        offsets: (J, 3) rest-pose offsets in cm.
+        local_pos: (T, J, 3) translations from each joint's parent (the root's from the world) in cm.
         parents: (J,) parent indices, -1 for root.
 
     Returns:
         global_positions: (T, J, 3) in cm, BVH Y-up frame.
         global_quats: (T, J, 4) wxyz in BVH Y-up frame.
     """
-    num_frames = local_quats.shape[0]
     num_joints = local_quats.shape[1]
-
-    # Build local positions from the root trajectory and child offsets.
-    local_pos = np.tile(offsets[np.newaxis], (num_frames, 1, 1)).copy()
-    local_pos[:, 0] = root_positions
 
     gp = [local_pos[:, 0:1, :]]
     gr = [local_quats[:, 0:1, :]]
@@ -293,7 +275,6 @@ def _quat_fk(
 
 # --- coordinate conversion from BVH Y-up centimeters to Z-up meters ---
 _Y_UP_TO_Z_UP = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], dtype=np.float32)
-_Y_UP_TO_Z_UP_QUAT = matrix_to_quaternion(_Y_UP_TO_Z_UP).astype(np.float32)
 
 
 def _convert_to_zup(
@@ -311,7 +292,7 @@ def _convert_to_zup(
         quats_wxyz: (..., 4) in wxyz, Z-up.
     """
     positions_m = (positions_cm @ _Y_UP_TO_Z_UP.T) / 100.0
-    quats_zup = quaternion_raw_multiply(_Y_UP_TO_Z_UP_QUAT, quats_wxyz)
+    quats_zup = quaternion_raw_multiply(matrix_to_quaternion(_Y_UP_TO_Z_UP).astype(np.float32), quats_wxyz)
     return positions_m, quats_zup
 
 
@@ -320,14 +301,24 @@ def get_bvh_motion(
     data: BvhData,
     human_joint_names: Sequence[str],
     tgt_fps: Optional[float] = None,
+    name_map: Optional[Dict[str, str]] = None,
+    rest: Optional[BvhData] = None,
 ) -> Tuple[np.ndarray, float]:
-    """Run FK and return `[T, J, 7]` transforms in `human_joint_names` order."""
-    global_pos_cm, global_quats = _quat_fk(
-        data.local_quats,
-        data.root_positions,
-        data.offsets,
-        data.parents,
-    )
+    """Run FK and return `[T, J, 7]` transforms in `human_joint_names` order, BVH joints named by `name_map`.
+
+    Args:
+        data: The parsed BVH.
+        human_joint_names: The joints to return.
+        tgt_fps: Subsample toward this frame rate.
+        name_map: BVH joint name -> returned name (e.g. `STYLE100_TO_SMPLX_MAP`); None keeps the BVH's names.
+        rest: The skeleton in a reference pose in its first frame; rotations are then relative to it.
+    """
+    global_pos_cm, global_quats = _quat_fk(data.local_quats, data.local_positions, data.parents)
+    if rest is not None:
+        if rest.joint_names != data.joint_names:
+            raise ValueError("rest skeleton's joints differ from the motion's")
+        _, rest_quats = _quat_fk(rest.local_quats[:1], rest.local_positions[:1], rest.parents)
+        global_quats = quaternion_raw_multiply(global_quats, rest_quats * np.array([1, -1, -1, -1], np.float32))
 
     global_pos_m, global_quats_zup = _convert_to_zup(global_pos_cm, global_quats)
 
@@ -338,6 +329,7 @@ def get_bvh_motion(
     actual_fps = src_fps / step
 
     name_to_idx = {name: i for i, name in enumerate(data.joint_names)}
+    name_map = name_map if name_map is not None else {name: name for name in data.joint_names}
 
     foot_synthetics: Dict[str, Tuple[int, np.ndarray]] = {}
     for ankle_bvh, foot_smplx in [("LeftFoot", "left_foot"), ("RightFoot", "right_foot")]:
@@ -349,7 +341,7 @@ def get_bvh_motion(
 
     sample = np.arange(0, data.num_frames, step)
     T_by_name: Dict[str, np.ndarray] = {}
-    for bvh_name, smplx_name in BVH_TO_SMPLX_MAP.items():
+    for bvh_name, smplx_name in name_map.items():
         if bvh_name not in name_to_idx:
             continue
         idx = name_to_idx[bvh_name]
@@ -375,6 +367,8 @@ def load_bvh_motion(
     path: Union[str, Path],
     human_joint_names: Sequence[str],
     tgt_fps: Optional[float] = None,
+    name_map: Optional[Dict[str, str]] = None,
+    rest: Optional[BvhData] = None,
 ) -> Tuple[np.ndarray, float]:
-    """Load a BVH file as ordered transforms plus FPS."""
-    return get_bvh_motion(parse_bvh(path), human_joint_names, tgt_fps=tgt_fps)
+    """Load a BVH file as ordered transforms plus FPS, its joints named by `name_map` (None: the BVH's names)."""
+    return get_bvh_motion(parse_bvh(path), human_joint_names, tgt_fps=tgt_fps, name_map=name_map, rest=rest)

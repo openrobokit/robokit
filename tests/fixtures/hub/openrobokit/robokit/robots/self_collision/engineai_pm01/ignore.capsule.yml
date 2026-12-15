@@ -1,0 +1,103 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  LINK_BASE:
+  - LINK_HEAD_YAW  # Adjacent
+  - LINK_HIP_PITCH_L  # Adjacent
+  - LINK_HIP_PITCH_R  # Adjacent
+  - LINK_HIP_ROLL_L  # Default
+  - LINK_HIP_ROLL_R  # Default
+  - LINK_SHOULDER_ROLL_L  # Never
+  - LINK_SHOULDER_ROLL_R  # Never
+  - LINK_TORSO_YAW  # Adjacent
+  LINK_ELBOW_PITCH_L:
+  - LINK_ELBOW_END_L  # Adjacent
+  - LINK_ELBOW_YAW_L  # Adjacent
+  - LINK_SHOULDER_ROLL_R  # Never
+  LINK_ELBOW_PITCH_R:
+  - LINK_ELBOW_END_R  # Adjacent
+  - LINK_ELBOW_YAW_R  # Adjacent
+  LINK_ELBOW_YAW_L:
+  - LINK_ELBOW_END_L  # Adjacent
+  - LINK_SHOULDER_ROLL_R  # Never
+  LINK_ELBOW_YAW_R:
+  - LINK_ELBOW_END_R  # Adjacent
+  LINK_HIP_PITCH_L:
+  - LINK_HEAD_YAW  # Never
+  - LINK_HIP_PITCH_R  # Never
+  - LINK_HIP_ROLL_L  # Adjacent
+  - LINK_HIP_ROLL_R  # Never
+  - LINK_HIP_YAW_L  # Never
+  - LINK_HIP_YAW_R  # Never
+  - LINK_KNEE_PITCH_L  # Never
+  - LINK_SHOULDER_ROLL_L  # Never
+  - LINK_SHOULDER_ROLL_R  # Never
+  - LINK_SHOULDER_YAW_L  # Never
+  - LINK_SHOULDER_YAW_R  # Never
+  - LINK_TORSO_YAW  # Never
+  LINK_HIP_PITCH_R:
+  - LINK_HEAD_YAW  # Never
+  - LINK_HIP_ROLL_R  # Adjacent
+  - LINK_HIP_YAW_R  # Never
+  - LINK_KNEE_PITCH_R  # Never
+  - LINK_SHOULDER_ROLL_L  # Never
+  - LINK_SHOULDER_ROLL_R  # Never
+  - LINK_TORSO_YAW  # Never
+  LINK_HIP_ROLL_L:
+  - LINK_ANKLE_ROLL_L  # Never
+  - LINK_ELBOW_END_L  # Default
+  - LINK_HEAD_YAW  # Never
+  - LINK_HIP_PITCH_R  # Never
+  - LINK_HIP_ROLL_R  # Never
+  - LINK_HIP_YAW_L  # Adjacent
+  - LINK_HIP_YAW_R  # Never
+  - LINK_SHOULDER_ROLL_L  # Never
+  - LINK_SHOULDER_ROLL_R  # Never
+  LINK_HIP_ROLL_R:
+  - LINK_ANKLE_ROLL_R  # Never
+  - LINK_ELBOW_END_R  # Default
+  - LINK_HEAD_YAW  # Never
+  - LINK_HIP_YAW_R  # Adjacent
+  - LINK_SHOULDER_ROLL_L  # Never
+  - LINK_SHOULDER_ROLL_R  # Never
+  LINK_HIP_YAW_L:
+  - LINK_ANKLE_ROLL_L  # Never
+  - LINK_ELBOW_END_L  # Default
+  - LINK_HEAD_YAW  # Never
+  - LINK_HIP_PITCH_R  # Never
+  - LINK_HIP_ROLL_R  # Never
+  - LINK_KNEE_PITCH_L  # Adjacent
+  LINK_HIP_YAW_R:
+  - LINK_ANKLE_ROLL_R  # Never
+  - LINK_ELBOW_END_R  # Default
+  - LINK_HEAD_YAW  # Never
+  - LINK_KNEE_PITCH_R  # Adjacent
+  LINK_KNEE_PITCH_L:
+  - LINK_KNEE_PITCH_R  # Default
+  LINK_SHOULDER_ROLL_L:
+  - LINK_ELBOW_END_L  # Never
+  - LINK_ELBOW_PITCH_R  # Never
+  - LINK_HEAD_YAW  # Never
+  - LINK_SHOULDER_ROLL_R  # Never
+  - LINK_SHOULDER_YAW_L  # Adjacent
+  - LINK_SHOULDER_YAW_R  # Never
+  LINK_SHOULDER_ROLL_R:
+  - LINK_ELBOW_END_R  # Never
+  - LINK_HEAD_YAW  # Never
+  - LINK_SHOULDER_YAW_R  # Adjacent
+  LINK_SHOULDER_YAW_L:
+  - LINK_ELBOW_END_L  # Never
+  - LINK_ELBOW_PITCH_L  # Adjacent
+  - LINK_ELBOW_YAW_L  # Never
+  - LINK_SHOULDER_ROLL_R  # Never
+  - LINK_SHOULDER_YAW_R  # Never
+  LINK_SHOULDER_YAW_R:
+  - LINK_ELBOW_END_R  # Never
+  - LINK_ELBOW_PITCH_R  # Adjacent
+  - LINK_ELBOW_YAW_R  # Never
+  LINK_TORSO_YAW:
+  - LINK_HEAD_YAW  # Adjacent
+  - LINK_SHOULDER_ROLL_L  # Default
+  - LINK_SHOULDER_ROLL_R  # Default
+  - LINK_SHOULDER_YAW_L  # Default
+  - LINK_SHOULDER_YAW_R  # Default

@@ -1,13 +1,21 @@
 """Allegro Hand retargeting presets."""
 
+from copy import deepcopy
 from dataclasses import replace
+from typing import cast
 
-from robokit.assets.robots.end_effectors import allegro_hand
+from robokit.assets.robots.end_effectors import hand_axes
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.frame_vector_cost import FrameVectorCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.dense.self_collision_cost import SelfCollisionCost
+from robokit.costs.dense.smoothness_cost import SmoothnessCost
 from robokit.helpers.hand_retargeting.config import (
     HandContext,
-    HandRetargeterOfflineConfig,
     HandRetargeterOnlineConfig,
     HandSpec,
+    HandTrajectoryConfig,
 )
 from robokit.helpers.hand_retargeting.presets._common import (
     FOUR_DIRECTION_PAIRS,
@@ -18,15 +26,14 @@ from robokit.helpers.hand_retargeting.presets._common import (
     TARGET_CHAINS,
     TARGET_NAMES,
     correspondences,
-    wrist_config,
+    kinematics_config,
+    object_collision_config,
+    offline_config,
 )
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.opt.sampler import RobertsSamplerConfig
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.frame_vector_task import FrameVectorTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.smoothness_task import SmoothnessTask
+from robokit.utils.ee_coord_utils import MANO_LEFT_HAND_COORD_SPEC
 
 
 ctx = HandContext  # the values the retargeters give their templates
@@ -87,11 +94,11 @@ spec = HandSpec(
     target_chains=TARGET_CHAINS,
     root_target_name="wrist",
     contact_target_names=FOUR_FINGERTIPS,
-    root_link_coord_spec=allegro_hand.EE_COORD_SPEC_RIGHT,
+    root_link_coord_spec=hand_axes.ALLEGRO_HAND_RIGHT,
 )
 online = HandRetargeterOnlineConfig(  # tuned on DexYCB subjects 01/02 (RetargetingKit benchmark)
     terms=[
-        FrameVectorTask(
+        FrameVectorCost(
             targets=ctx.VECTORS,
             target_names=ctx.TARGET_NAMES,
             soft_gate_targets=ctx.CONTACT_TARGETS,
@@ -106,8 +113,8 @@ online = HandRetargeterOnlineConfig(  # tuned on DexYCB subjects 01/02 (Retarget
             soft_gate_full_distance=0.008,
             name="vectors",
         ),
-        SmoothnessTask(prev_var=ctx.PREVIOUS_STATE, warmup_frames=1, frame=ctx.FRAME, weight=0.03, name="smoothness"),
-        ConfigurationTask(rest_q=ctx.REST_Q, weight=0.001, name="rest"),
+        SmoothnessCost(prev_var=ctx.PREVIOUS_STATE, warmup_frames=1, frame=ctx.FRAME, weight=0.03, name="smoothness"),
+        ConfigurationCost(rest_q=ctx.REST_Q, weight=0.001, name="rest"),
         PositionLimit(weight=1.0, name="position_limit"),
     ],
     pinch_correspondences=tuple(correspondences(_LINKS, FOUR_PINCH_PAIRS)),
@@ -116,18 +123,21 @@ online = HandRetargeterOnlineConfig(  # tuned on DexYCB subjects 01/02 (Retarget
     solver=PopulationSolverConfig(
         stages=[Stage(10, optimizer=LMOptimizerConfig(lm_lambda=0.01))], cuda_graph_mode="full"
     ),
-    sampler=RobertsSamplerConfig(keep_first=True, scale=0.0),
+    sampler=RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, scale=0.0),
 )
-offline = HandRetargeterOfflineConfig(target_scale=1.6)
-offline.task("positions").weight = 26.0
-
-online_wrist = wrist_config(spec, online=online, fingertip_weight=26.0)
+trajectory = HandTrajectoryConfig(target_scale=1.6)
+trajectory.term("positions").weight = 26.0
 
 
-spec_left = replace(spec, target_link_names=_LINKS_LEFT)
+spec_left = replace(
+    spec,
+    target_link_names=_LINKS_LEFT,
+    root_link_coord_spec=hand_axes.ALLEGRO_HAND_LEFT,
+    target_coord_spec=MANO_LEFT_HAND_COORD_SPEC,
+)
 online_left = HandRetargeterOnlineConfig(
     terms=[
-        FrameVectorTask(
+        FrameVectorCost(
             targets=ctx.VECTORS,
             target_names=ctx.TARGET_NAMES,
             soft_gate_targets=ctx.CONTACT_TARGETS,
@@ -142,7 +152,7 @@ online_left = HandRetargeterOnlineConfig(
             soft_gate_full_distance=0.016,
             name="vectors",
         ),
-        FrameVectorTask(
+        FrameVectorCost(
             targets=ctx.DIRECTIONS,
             target_names=ctx.TARGET_NAMES,
             weight=correspondences(_LINKS_LEFT, FOUR_DIRECTION_PAIRS),
@@ -150,12 +160,39 @@ online_left = HandRetargeterOnlineConfig(
             direction_only=True,
             name="directions",
         ),
-        SmoothnessTask(prev_var=ctx.PREVIOUS_STATE, warmup_frames=1, frame=ctx.FRAME, weight=0.05, name="smoothness"),
+        SmoothnessCost(prev_var=ctx.PREVIOUS_STATE, warmup_frames=1, frame=ctx.FRAME, weight=0.05, name="smoothness"),
         PositionLimit(weight=1.0, name="position_limit"),
     ],
     pinch_correspondences=tuple(correspondences(_LINKS_LEFT, FOUR_PINCH_PAIRS)),
     target_scale=1.6,
 )
 
+# one LM step a frame, always taken (each window's first frame converges over ten first), as shadow.py's
+_step = replace(cast(LMOptimizerConfig, online.solver.stages[0].optimizer), lm_lambda=0.03, rho_min=-float("inf"))
+_offline_solver = replace(online.solver, stages=[Stage(1, optimizer=_step)])
+offline = offline_config(spec, online, sigma=2.0, solver=_offline_solver, start_iters=10)
+offline.terms.append(SelfCollisionCost(weight=50.0, margin=0.006, max_active_pairs=32, name="self_collision"))
+offline_left = offline_config(spec_left, online_left, sigma=2.0, solver=_offline_solver, start_iters=10)
 
-__all__ = ["offline", "online", "online_left", "online_wrist", "spec", "spec_left"]
+
+offline_kinematics = kinematics_config(offline)
+offline_object_collision = object_collision_config(offline)
+offline_kinematics_left = kinematics_config(offline_left)
+offline_object_collision_left = object_collision_config(offline_left)
+trajectory_left = deepcopy(trajectory)  # the same settings, on spec_left
+
+
+__all__ = [
+    "offline",
+    "offline_kinematics",
+    "offline_kinematics_left",
+    "offline_left",
+    "offline_object_collision",
+    "offline_object_collision_left",
+    "online",
+    "online_left",
+    "spec",
+    "spec_left",
+    "trajectory",
+    "trajectory_left",
+]

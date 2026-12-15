@@ -1,0 +1,109 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  base:
+  - index_L1  # Adjacent
+  - index_L2  # Never
+  - middle_L1  # Adjacent
+  - middle_L2  # Never
+  - pinky_L1  # Adjacent
+  - pinky_L2  # Never
+  - ring_L1  # Adjacent
+  - ring_L2  # Never
+  - thumb_L1  # Adjacent
+  - thumb_L2  # Never
+  - thumb_base  # Adjacent
+  index_L1:
+  - index_L2  # Adjacent
+  - middle_L1  # Always
+  - middle_L2  # Default
+  - pinky_L1  # Never
+  - pinky_L2  # Never
+  - ring_L1  # Never
+  index_L2:
+  - middle_L1  # Default
+  - middle_L2  # Default
+  - pinky_L1  # Never
+  - ring_L2  # Default
+  link1:
+  - link2  # Adjacent
+  - link3  # Default
+  - link6  # Default
+  link2:
+  - link3  # Adjacent
+  - link4  # Default
+  - link5  # Default
+  - link6  # Default
+  link3:
+  - base  # Never
+  - link4  # Adjacent
+  - link5  # Default
+  link4:
+  - link5  # Adjacent
+  link5:
+  - link6  # Adjacent
+  link6:
+  - base  # Adjacent
+  - index_L1  # Never
+  - index_L2  # Never
+  - link7  # Adjacent
+  - middle_L1  # Never
+  - middle_L2  # Never
+  - pinky_L1  # Never
+  - pinky_L2  # Never
+  - ring_L1  # Never
+  - ring_L2  # Never
+  - thumb_L1  # Never
+  - thumb_L2  # Never
+  - thumb_base  # Adjacent
+  link7:
+  - base  # Adjacent
+  - index_L1  # Adjacent
+  - index_L2  # Never
+  - middle_L1  # Adjacent
+  - middle_L2  # Never
+  - pinky_L1  # Adjacent
+  - pinky_L2  # Never
+  - ring_L1  # Adjacent
+  - ring_L2  # Never
+  - thumb_L1  # Adjacent
+  - thumb_L2  # Default
+  - thumb_base  # Adjacent
+  link_base:
+  - link1  # Adjacent
+  - link6  # Default
+  middle_L1:
+  - middle_L2  # Adjacent
+  - pinky_L1  # Never
+  - pinky_L2  # Default
+  - ring_L1  # Always
+  - ring_L2  # Default
+  middle_L2:
+  - pinky_L2  # Default
+  - ring_L1  # Default
+  - ring_L2  # Default
+  pinky_L1:
+  - pinky_L2  # Adjacent
+  ring_L1:
+  - pinky_L1  # Always
+  - pinky_L2  # Default
+  - ring_L2  # Adjacent
+  ring_L2:
+  - pinky_L1  # Default
+  - pinky_L2  # Default
+  thumb_L1:
+  - index_L1  # Never
+  - middle_L1  # Never
+  - middle_L2  # Never
+  - pinky_L1  # Never
+  - pinky_L2  # Never
+  - ring_L1  # Never
+  - ring_L2  # Never
+  - thumb_L2  # Adjacent
+  thumb_base:
+  - index_L1  # Adjacent
+  - middle_L1  # Adjacent
+  - pinky_L1  # Adjacent
+  - ring_L1  # Adjacent
+  - thumb_L1  # Adjacent
+  - thumb_L2  # Always

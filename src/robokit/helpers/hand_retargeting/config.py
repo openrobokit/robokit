@@ -1,28 +1,28 @@
 """Robot specifications and solver settings for hand retargeting."""
 
-from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Dict, List, Literal, Optional, Tuple
 
 import numpy as np
 
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.frame_vector_cost import FrameVectorCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.dense.rotation_cost import RotationCost
+from robokit.costs.dense.self_collision_cost import SelfCollisionCost
+from robokit.costs.dense.smoothness_cost import SmoothnessCost
+from robokit.costs.sparse.trajectory_position_cost import TrajectoryPositionCost
+from robokit.costs.sparse.trajectory_retargeting_cost import TrajectoryRetargetingCost
+from robokit.costs.sparse.trajectory_smoothness_cost import TrajectorySmoothnessCost
+from robokit.costs.trajectory_cost import TrajectoryCost
+from robokit.opt.lm.optimizer import LMOptimizerConfig
+from robokit.opt.optimizer import Context, ResidualCost
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.opt.sampler import RobertsSamplerConfig
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.frame_vector_task import FrameVectorTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.rotation_task import RotationTask
-from robokit.terms.dense.self_collision_task import SelfCollisionTask
-from robokit.terms.dense.smoothness_task import SmoothnessTask
-from robokit.terms.sparse.trajectory_collision_task import TrajectoryCollisionTask
-from robokit.terms.sparse.trajectory_position_task import TrajectoryContactTask, TrajectoryPositionTask
-from robokit.terms.sparse.trajectory_retargeting_task import TrajectoryRetargetingTask
-from robokit.terms.sparse.trajectory_smoothness_task import TrajectorySmoothnessTask
-from robokit.terms.sparse.trajectory_surface_contact_task import TrajectorySurfaceContactTask
-from robokit.terms.task import Context, ResidualTask
-from robokit.terms.trajectory_task import TrajectoryTask
-from robokit.utils.ee_coord_utils import MANOPTH_HAND_COORD_SPEC, HandCoordinateSpec
+from robokit.robo import Robot
+from robokit.utils.ee_coord_utils import MANO_RIGHT_HAND_COORD_SPEC, HandCoordinateSpec
+from robokit.xform.numpy import quaternion_to_matrix
 
 
 _Correspondence = Tuple[str, str, str, str]  # origin link, task link, origin target, task target
@@ -51,7 +51,7 @@ def _offline_solver() -> LMOptimizerConfig:
 
 
 class HandContext(Context):
-    """Hand task-template values as per-solve buffers: `(batch, ...)` online, `(batch, frames, ...)` offline."""
+    """Hand term-template values as per-solve buffers: `(batch, ...)` online, `(batch, frames, ...)` offline."""
 
     POINTS = 0
     """Point targets in `spec.target_names` order."""
@@ -64,62 +64,64 @@ class HandContext(Context):
     REST_Q = 4
     """The spec's rest configuration."""
     REST_MASK = 5
-    """Joints a rest task pulls: the hand's own joints on a fixed-base arm, every joint otherwise (offline)."""
+    """Joints a rest term pulls: the hand's own joints on a fixed-base arm, every joint otherwise (trajectory)."""
     TARGET_LINKS = 6
-    """Links of the mapped targets (offline)."""
+    """Links of the mapped targets (trajectory)."""
     TARGET_POINTS = 7
-    """Point indices of the mapped targets (offline)."""
+    """Point indices of the mapped targets (trajectory)."""
     PAIRS = 8
-    """Retargeting pairs over the mapped targets: adjacent chain targets and the root (offline)."""
+    """Retargeting pairs over the mapped targets: adjacent chain targets and the root (trajectory)."""
     TARGET_SCALES = 9
-    """Pairwise target scale of each trajectory (offline)."""
+    """Pairwise target scale of each trajectory (trajectory)."""
     CONTACT_LINKS = 10
-    """Links of the contact targets (offline)."""
+    """Links of the contact targets (trajectory)."""
     CONTACT_TARGETS = 11
     """Point indices of the contact targets."""
     ROOT_LINK = 12
-    """The link of the root target (offline)."""
+    """The link of the root target."""
     ROOT_TARGET = 13
-    """Point index of the root target (offline)."""
+    """Point index of the root target (trajectory)."""
     ROOT_POSE = 14
-    """Root target poses `(batch * frames, 1)`; `solve` needs `root_quat_wxyz` when a template reads them."""
+    """Root target poses, `(batch, 1)` online, `(batch * frames, 1)` trajectory; `solve` then needs `root_quat_wxyz`."""
     REFERENCE_Q = 15
     """The trajectory velocity and acceleration smoothness follow: the anchor when anchored, zero otherwise."""
     CONTACT_POINTS = 16
-    """World contact points of the contact targets (offline)."""
+    """World contact points of the contact targets (trajectory)."""
     CONTACT_MASK = 17
-    """Active contacts (offline)."""
+    """Active contacts (trajectory)."""
     LOCAL_CONTACT_POINTS = 18
-    """Contact points in each contact link's frame; zero places them at the link origins (offline)."""
+    """Contact points in each contact link's frame; zero places them at the link origins (trajectory)."""
     SURFACE_CONTACT_MASK = 19
-    """Active sphere-surface contacts (offline)."""
+    """Active sphere-surface contacts (trajectory)."""
     CONTACT_SPHERES = 20
-    """`spec.contact_sphere_indices`: one collision sphere per contact target (offline)."""
+    """`spec.contact_sphere_indices`: one collision sphere per contact target (trajectory)."""
     COLLISION_SPHERES = 21
-    """Collision spheres of the contact fingers' branches; empty without a scene (offline)."""
+    """Collision spheres of the contact fingers' branches and the palm; empty without a scene."""
     SCENE = 22
-    """The caller's collision scene, or None (offline)."""
+    """The caller's collision scene, or None."""
     SCENE_INDICES = 23
-    """The caller's scene mapping, or None (offline)."""
+    """Each stream's scene (online, offline: `set_scene_indices`), or the caller's mapping or None (trajectory)."""
     VALID_FRAMES = 24
-    """Real, unpadded frames `(batch, frames, 1)` (offline)."""
+    """Real, unpadded frames `(batch, frames, 1)` (trajectory)."""
     ANCHOR_Q = 25
     """Joint trajectory `(batch * frames, dofs)` a refinement stays near: the init state of `solve_with_contact`."""
     ANCHOR_BASE = 26
-    """Base trajectory `(batch * frames,)` a refinement stays near (offline)."""
+    """Base trajectory `(batch * frames,)` a refinement stays near (trajectory)."""
     TARGET_NAMES = 27
     """`spec.target_names`: the order of target rows (online)."""
     TARGET_LINK_NAMES = 28
     """`spec.target_link_names`: the link that tracks each target (online)."""
     FRAME = 29
     """Frames solved since the last reset, a `(1,)` int32 buffer (online)."""
+    SCALED_POINTS = 30
+    """Point targets scaled about the root target by each stream's target scale, as the vector targets are."""
 
 
-def _default_online_terms() -> List[ResidualTask]:
+def _default_online_terms() -> List[ResidualCost]:
     """Track points, link-pair vectors and directions; weights are keyed by target or by correspondence."""
     ctx = HandContext
     return [
-        FrameVectorTask(
+        FrameVectorCost(
             targets=ctx.POINTS,
             target_names=ctx.TARGET_NAMES,
             target_links=ctx.TARGET_LINK_NAMES,
@@ -128,7 +130,7 @@ def _default_online_terms() -> List[ResidualTask]:
             huber_delta=0.02,
             name="positions",
         ),
-        FrameVectorTask(
+        FrameVectorCost(
             targets=ctx.VECTORS,
             target_names=ctx.TARGET_NAMES,
             soft_gate_targets=ctx.CONTACT_TARGETS,
@@ -137,7 +139,7 @@ def _default_online_terms() -> List[ResidualTask]:
             huber_on_norm=True,
             name="vectors",
         ),
-        FrameVectorTask(
+        FrameVectorCost(
             targets=ctx.DIRECTIONS,
             target_names=ctx.TARGET_NAMES,
             weight={},
@@ -146,35 +148,35 @@ def _default_online_terms() -> List[ResidualTask]:
             name="directions",
         ),
         # smoothness starts with the second frame of a stream
-        SmoothnessTask(prev_var=ctx.PREVIOUS_STATE, warmup_frames=1, frame=ctx.FRAME, weight=0.0, name="smoothness"),
-        ConfigurationTask(rest_q=ctx.REST_Q, weight=0.0, name="rest"),
+        SmoothnessCost(prev_var=ctx.PREVIOUS_STATE, warmup_frames=1, frame=ctx.FRAME, weight=0.0, name="smoothness"),
+        ConfigurationCost(rest_q=ctx.REST_Q, weight=0.0, name="rest"),
         PositionLimit(weight=1.0, name="position_limit"),
-        SelfCollisionTask(weight=0.0, margin=0.005, name="self_collision"),
+        SelfCollisionCost(weight=0.0, margin=0.005, name="self_collision"),
     ]
 
 
-def _default_offline_terms() -> List[ResidualTask]:
+def _default_offline_terms() -> List[ResidualCost]:
     """Track the target points: contact and root positions, root rotation, pairwise shape, and regularizers."""
     ctx = HandContext
     return [
-        TrajectoryPositionTask(
+        TrajectoryPositionCost(
             frame_index=ctx.CONTACT_LINKS,
             target_positions=ctx.POINTS,
             target_point_indices=ctx.CONTACT_TARGETS,
             weight=20.0,
             name="positions",
         ),
-        TrajectoryPositionTask(
+        TrajectoryPositionCost(
             frame_index=ctx.ROOT_LINK,
             target_positions=ctx.POINTS,
             target_point_indices=ctx.ROOT_TARGET,
             weight=1.0,
             name="root_position",
         ),
-        TrajectoryTask(
-            RotationTask(frame_index=ctx.ROOT_LINK, T_world_target=ctx.ROOT_POSE, weight=0.2), name="root_rotation"
+        TrajectoryCost(
+            RotationCost(frame_index=ctx.ROOT_LINK, T_world_target=ctx.ROOT_POSE, weight=0.2), name="root_rotation"
         ),
-        TrajectoryRetargetingTask(
+        TrajectoryRetargetingCost(
             target_keypoints=ctx.POINTS,
             robot_link_indices=ctx.TARGET_LINKS,
             target_joint_indices=ctx.TARGET_POINTS,
@@ -184,43 +186,11 @@ def _default_offline_terms() -> List[ResidualTask]:
             angle_weight=10.0,
             name="retargeting",
         ),
-        TrajectorySmoothnessTask(reference_q=ctx.REFERENCE_Q, weight=9.0, name="velocity"),
-        TrajectorySmoothnessTask(reference_q=ctx.REFERENCE_Q, weight=2.0, order=2, name="acceleration"),
-        TrajectorySmoothnessTask(weight=0.0, base_weight=np.array([10.0] * 3 + [5.0] * 3), name="root_smoothness"),
-        TrajectoryTask(PositionLimit(weight=100.0), name="position_limit"),
-        TrajectoryTask(ConfigurationTask(rest_q=ctx.REST_Q, weight=0.05, mask=ctx.REST_MASK), name="rest"),
-    ]
-
-
-def _contact_tasks() -> List[ResidualTask]:
-    ctx = HandContext
-    return [
-        TrajectoryContactTask(
-            contact_points=ctx.CONTACT_POINTS,
-            contact_link_indices=ctx.CONTACT_LINKS,
-            contact_mask=ctx.CONTACT_MASK,
-            local_contact_points=ctx.LOCAL_CONTACT_POINTS,
-            weight=100.0,
-            contact_margin=0.01,
-            name="contact",
-        ),
-        TrajectorySurfaceContactTask(
-            scene=ctx.SCENE,
-            sphere_indices=ctx.CONTACT_SPHERES,
-            contact_mask=ctx.SURFACE_CONTACT_MASK,
-            scene_indices=ctx.SCENE_INDICES,
-            weight=0.0,
-            name="surface_contact",
-        ),
-        TrajectoryCollisionTask(
-            scene=ctx.SCENE,
-            sphere_indices=ctx.COLLISION_SPHERES,
-            scene_indices=ctx.SCENE_INDICES,
-            frame_sphere_mask=ctx.VALID_FRAMES,
-            weight=20.0,
-            margin=0.005,
-            name="collision",
-        ),
+        TrajectorySmoothnessCost(reference_q=ctx.REFERENCE_Q, weight=9.0, name="velocity"),
+        TrajectorySmoothnessCost(reference_q=ctx.REFERENCE_Q, weight=2.0, order=2, name="acceleration"),
+        TrajectorySmoothnessCost(weight=0.0, base_weight=np.array([10.0] * 3 + [5.0] * 3), name="root_smoothness"),
+        TrajectoryCost(PositionLimit(weight=100.0), name="position_limit"),
+        TrajectoryCost(ConfigurationCost(rest_q=ctx.REST_Q, weight=0.05, mask=ctx.REST_MASK), name="rest"),
     ]
 
 
@@ -242,22 +212,78 @@ class HandSpec:
     """Targets that touch objects, usually the fingertips."""
     root_link_coord_spec: HandCoordinateSpec
     """Hand axes in the root link's frame."""
-    target_coord_spec: HandCoordinateSpec = MANOPTH_HAND_COORD_SPEC
-    """Hand axes in the input wrist frame (`root_quat_wxyz`)."""
+    target_coord_spec: HandCoordinateSpec = MANO_RIGHT_HAND_COORD_SPEC
+    """Hand axes of the input points."""
     init_q_by_name: Dict[str, float] = field(default_factory=dict)
     """Initial-guess joint values by joint name."""
     rest_q_by_name: Dict[str, float] = field(default_factory=dict)
     """Rest joint values by joint name; other joints rest at zero."""
     contact_sphere_indices: Tuple[int, ...] = ()
-    """One collision sphere per contact target, for sphere-surface contact (offline)."""
+    """One collision sphere per contact target, for sphere-surface contact (trajectory)."""
+    extra_links: Dict[str, Tuple[str, Tuple[float, ...]]] = field(default_factory=dict)
+    """Fixed links the robot gains, e.g. a scene's sites to track: name -> (parent link, 7D pose in it)."""
+    joint_limits_by_name: Dict[str, Tuple[float, float]] = field(default_factory=dict)
+    """Actuated joint limits by joint name, replacing the robot's."""
+    mimic_by_name: Dict[str, Tuple[str, float, float]] = field(default_factory=dict)
+    """Joints the model frees but the hand links: name -> (the actuated joint it follows, multiplier, offset)."""
+
+    def build_robot(self, robot: Robot) -> Robot:
+        """`robot` with the extra links it lacks, the joint limits and mimics; `robot` itself when the spec has none.
+
+        Example:
+            >>> from robokit.assets.robots.end_effectors import shadow_hand
+            >>> robot = Robot.load(str(shadow_hand.URDF_PATH_RIGHT), load_meshes=False)
+            >>> spec = HandSpec(
+            ...     True,
+            ...     ("wrist",),
+            ...     {"wrist": "palm_site"},
+            ...     (),
+            ...     "wrist",
+            ...     (),
+            ...     shadow_hand.EE_COORD_SPEC_RIGHT,
+            ...     extra_links={"palm_site": (robot.link_names[1], (0.0, 0.0, 0.05, 1.0, 0.0, 0.0, 0.0))},
+            ... )
+            >>> (
+            ...     spec.build_robot(robot).link_names[-1],
+            ...     spec.build_robot(spec.build_robot(robot)).spec.num_links - robot.spec.num_links,
+            ... )
+            ('palm_site', 1)
+        """
+        if not self.extra_links and not self.joint_limits_by_name and not self.mimic_by_name:
+            return robot
+        spec = robot.spec
+        for name, (parent, pose) in self.extra_links.items():
+            if name not in spec.link_names:
+                T_parent_link = np.eye(4)
+                T_parent_link[:3, :3], T_parent_link[:3, 3] = quaternion_to_matrix(np.asarray(pose[3:])), pose[:3]
+                spec = spec.add_fixed_link(name, parent, T_parent_link)
+        names = spec.actuated_joint_names
+        keep = [n for n in names if n not in self.mimic_by_name]  # a built robot's followers are no longer actuated
+        act, mimic = spec.actuated_joint_indices.copy(), spec.mimic_actuated_joint_indices.copy()
+        multipliers, offsets = spec.mimic_multipliers.copy(), spec.mimic_offsets.copy()
+        for j, name in enumerate(spec.joint_names):
+            if act[j] >= 0 and name in self.mimic_by_name:
+                parent, multipliers[j], offsets[j] = self.mimic_by_name[name]
+                act[j], mimic[j] = -1, keep.index(parent)
+            elif act[j] >= 0 or mimic[j] >= 0:
+                act[j], mimic[j] = (keep.index(names[act[j]]), -1) if act[j] >= 0 else (-1, keep.index(names[mimic[j]]))
+        rows = [names.index(n) for n in keep]
+        limits = spec.actuated_joint_limits[rows]
+        for name, limit in self.joint_limits_by_name.items():
+            limits[keep.index(name)] = limit
+        spec = replace(spec, actuated_joint_names=keep, actuated_joint_indices=act, mimic_actuated_joint_indices=mimic,
+                       mimic_multipliers=multipliers, mimic_offsets=offsets, actuated_joint_limits=limits,
+                       actuated_joint_velocity_limits=spec.actuated_joint_velocity_limits[rows],
+                       actuated_joint_effort_limits=spec.actuated_joint_effort_limits[rows])  # fmt: skip
+        return Robot(spec)
 
 
 @dataclass
 class HandRetargeterOnlineConfig:
     """Frame-level hand-retargeting configuration."""
 
-    terms: List[ResidualTask] = field(default_factory=_default_online_terms)
-    """Task templates built at warmup; `HandContext` lists their inputs."""
+    terms: List[ResidualCost] = field(default_factory=_default_online_terms)
+    """Cost templates built at warmup; `HandContext` lists their inputs."""
     pinch_correspondences: Tuple[_Correspondence, ...] = ()
     """Vector rows whose target shrinks to near zero while their two targets pinch."""
     target_scale: float = 1.0
@@ -266,12 +292,16 @@ class HandRetargeterOnlineConfig:
     """EMA weight of the newest vector and direction targets, in (0, 1]; 1 disables smoothing."""
     output_ema_alpha: float = 1.0
     """EMA weight of the newest output joints, in (0, 1]; 1 disables smoothing."""
-    sampler: RobertsSamplerConfig = field(default_factory=lambda: RobertsSamplerConfig(keep_first=True))
+    sampler: RobertsSamplerConfig = field(
+        default_factory=lambda: RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True)
+    )
     """Joint noise around the previous solution; `scale` is a fraction of each joint's range."""
     base_init_sample_range: Tuple[float, float, float] = (0.1, 0.1, 0.0)
     """Per-axis base translation noise (m) around the previous solution of a floating hand."""
     solver: PopulationSolverConfig = field(default_factory=_online_solver)
     """Candidate schedule and LM settings of each frame's solve."""
+    fused: bool = True
+    """Fuse its solver into kernels (on the CPU when its terms fuse there); False leaves the solver's own."""
     pinch_threshold: float = 0.03
     """Target distance (m) below which a pinch pair latches."""
     pinch_release_threshold: float = 0.05
@@ -279,41 +309,57 @@ class HandRetargeterOnlineConfig:
     reference_origin: Literal["world", "wrist"] = "world"
     """Solve floating hands relative to the target wrist position ("wrist") or in world; I/O frames are unchanged."""
 
-    def add(self, term: ResidualTask, *, name: Optional[str] = None) -> "HandRetargeterOnlineConfig":
-        """Append a task, optionally assigning its input role.
+    def add(self, term: ResidualCost, *, name: Optional[str] = None) -> "HandRetargeterOnlineConfig":
+        """Append a term, optionally assigning its input role.
 
-        >>> from robokit.terms.dense.configuration_task import ConfigurationTask
-        >>> config = HandRetargeterOnlineConfig(terms=[]).add(ConfigurationTask(weight=0.1), name="rest")
-        >>> config.task("rest").weight
+        >>> from robokit.costs.dense.configuration_cost import ConfigurationCost
+        >>> config = HandRetargeterOnlineConfig(terms=[]).add(ConfigurationCost(weight=0.1), name="rest")
+        >>> config.term("rest").weight
         0.1
         """
         if name is not None:
             term.name = name
         if term.name and any(t.name == term.name for t in self.terms):
-            raise ValueError(f"Duplicate task name {term.name!r}.")
+            raise ValueError(f"Duplicate term name {term.name!r}.")
         self.terms.append(term)
         return self
 
-    def task(self, name: str) -> ResidualTask:
-        """Return a named task; raise KeyError when absent.
+    def term(self, name: str) -> ResidualCost:
+        """Return a named term; raise KeyError when absent.
 
-        >>> from robokit.terms.dense.configuration_task import ConfigurationTask
-        >>> config = HandRetargeterOnlineConfig(terms=[]).add(ConfigurationTask(weight=0.2), name="rest")
-        >>> config.task("rest").weight
+        >>> from robokit.costs.dense.configuration_cost import ConfigurationCost
+        >>> config = HandRetargeterOnlineConfig(terms=[]).add(ConfigurationCost(weight=0.2), name="rest")
+        >>> config.term("rest").weight
         0.2
         """
         for term in self.terms:
             if term.name == name:
                 return term
-        raise KeyError(f"No task named {name!r}.")
+        raise KeyError(f"No term named {name!r}.")
 
 
 @dataclass
-class HandRetargeterOfflineConfig:
-    """One whole-trajectory problem; `contact_config` and `refine_config` derive the contact ones from tracking."""
+class HandRetargeterOfflineConfig(HandRetargeterOnlineConfig):
+    """The online solve's settings, stepped frame by frame over whole clips cut into windows, then smoothed."""
 
-    terms: List[ResidualTask] = field(default_factory=_default_offline_terms)
-    """Task templates of the tracking solve; `HandContext` lists their inputs."""
+    window: int = 224
+    """Frames each window keeps; all windows of all clips step at once."""
+    context: int = 16
+    """Lead-in frames before each window, cross-faded into the previous window's."""
+    sigma: float = 2.5
+    """Gaussian smoothing of the solution, in frames; 0 is off."""
+    wrist_sigma: float = 0.0
+    """Gaussian smoothing of the wrist's targets (the first point, the rotations) before solving, in frames; 0: off."""
+    start_iters: int = 0
+    """Extra solves of each window's first frame before it steps on, converging it from its start."""
+
+
+@dataclass
+class HandTrajectoryConfig:
+    """A whole-trajectory problem: hand tracking, contact tracking and refinement, and full-body hand passes."""
+
+    terms: List[ResidualCost] = field(default_factory=_default_offline_terms)
+    """Cost templates of the tracking solve; `HandContext` lists their inputs."""
     target_scale: float = 1.0
     """Scale from human to robot hand size of each trajectory's pairwise targets until `set_target_scales`."""
     optimize_base: bool = True
@@ -325,68 +371,33 @@ class HandRetargeterOfflineConfig:
     solver: LMOptimizerConfig = field(default_factory=_offline_solver)
     """LM settings of the whole-trajectory solve."""
 
-    def add(self, term: ResidualTask, *, name: Optional[str] = None) -> "HandRetargeterOfflineConfig":
-        """Append a task, optionally assigning its input role.
+    def add(self, term: ResidualCost, *, name: Optional[str] = None) -> "HandTrajectoryConfig":
+        """Append a term, optionally assigning its input role.
 
-        >>> from robokit.terms.dense.configuration_task import ConfigurationTask
-        >>> config = HandRetargeterOfflineConfig(terms=[]).add(ConfigurationTask(weight=0.1), name="rest")
-        >>> config.task("rest").weight
+        >>> from robokit.costs.dense.configuration_cost import ConfigurationCost
+        >>> config = HandTrajectoryConfig(terms=[]).add(ConfigurationCost(weight=0.1), name="rest")
+        >>> config.term("rest").weight
         0.1
         """
         if name is not None:
             term.name = name
         if term.name and any(t.name == term.name for t in self.terms):
-            raise ValueError(f"Duplicate task name {term.name!r}.")
+            raise ValueError(f"Duplicate term name {term.name!r}.")
         self.terms.append(term)
         return self
 
-    def task(self, name: str) -> ResidualTask:
-        """Return a named task; raise KeyError when absent.
+    def term(self, name: str) -> ResidualCost:
+        """Return a named term; raise KeyError when absent.
 
-        >>> from robokit.terms.dense.configuration_task import ConfigurationTask
-        >>> config = HandRetargeterOfflineConfig(terms=[]).add(ConfigurationTask(weight=0.2), name="rest")
-        >>> config.task("rest").weight
+        >>> from robokit.costs.dense.configuration_cost import ConfigurationCost
+        >>> config = HandTrajectoryConfig(terms=[]).add(ConfigurationCost(weight=0.2), name="rest")
+        >>> config.term("rest").weight
         0.2
         """
         for term in self.terms:
             if term.name == name:
                 return term
-        raise KeyError(f"No task named {name!r}.")
-
-
-def contact_config(config: HandRetargeterOfflineConfig) -> HandRetargeterOfflineConfig:
-    """Derive contact tracking from a tracking config: pairwise shape, every mapped point, regularizers, contacts.
-
-    >>> [term.name for term in contact_config(HandRetargeterOfflineConfig()).terms][:3]
-    ['retargeting', 'positions', 'velocity']
-    """
-    ctx, terms = HandContext, {term.name: deepcopy(term) for term in config.terms}
-    positions = TrajectoryPositionTask(
-        frame_index=ctx.TARGET_LINKS,
-        target_positions=ctx.POINTS,
-        target_point_indices=ctx.TARGET_POINTS,
-        weight=terms["positions"].weight,
-        name="positions",
-    )
-    kept = [terms[name] for name in ("velocity", "acceleration", "root_smoothness", "position_limit", "rest")]
-    return replace(config, terms=[terms["retargeting"], positions, *kept, *_contact_tasks()])
-
-
-def refine_config(config: HandRetargeterOfflineConfig) -> HandRetargeterOfflineConfig:
-    """Derive anchored refinement from a tracking config: contacts near the init trajectory, its smoothness and limits.
-
-    >>> [term.name for term in refine_config(HandRetargeterOfflineConfig()).terms][:2]
-    ['contact', 'anchor']
-    """
-    ctx, terms = HandContext, {term.name: deepcopy(term) for term in config.terms}
-    contact, surface_contact, collision = _contact_tasks()
-    anchor = TrajectoryTask(ConfigurationTask(rest_q=ctx.ANCHOR_Q, weight=1.0), name="anchor")
-    base_anchor = TrajectoryTask(
-        ConfigurationTask(T_world_base_rest=ctx.ANCHOR_BASE, weight=0.0, base_weight=20.0, include_joints=False),
-        name="base_anchor",
-    )
-    kept = [terms[name] for name in ("velocity", "acceleration", "root_smoothness", "position_limit")]
-    return replace(config, terms=[contact, anchor, surface_contact, collision, *kept, base_anchor])
+        raise KeyError(f"No term named {name!r}.")
 
 
 __all__ = [
@@ -394,6 +405,5 @@ __all__ = [
     "HandRetargeterOfflineConfig",
     "HandRetargeterOnlineConfig",
     "HandSpec",
-    "contact_config",
-    "refine_config",
+    "HandTrajectoryConfig",
 ]

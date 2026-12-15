@@ -1,5 +1,4 @@
 # Project Specific
-scripts/benchmark/self_collision/cache/
 .worktrees/
 runs/
 MUJOCO_LOG.TXT
@@ -125,6 +124,7 @@ celerybeat.pid
 .env
 .venv
 .venv-oldest
+.venv-newest
 env/
 venv/
 ENV/
@@ -171,13 +171,11 @@ cython_debug/
 /robokit_assets
 /assets
 /robot_assets
-/results/
 
 data/
 motion_data/
 
 best_model_stats/
-outputs
 out
 scripts/benchmark/motion_plan/.results.lock
 uv.lock

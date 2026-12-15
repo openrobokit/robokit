@@ -4,12 +4,9 @@
 # [tool.uv.sources]
 # robokit = { path = "../../..", editable = true }
 # ///
-"""Replay saved DexYCB hand-retargeting results without running solvers.
+"""Replay saved hand-retargeting results beside the human keypoints, per dataset, without running any solver.
 
-Displays:
-- Human: 21 keypoints, pinch/open labels, and the thumb-index tip gap used to judge them.
-- Robot: each method's saved `--hand` motion, fingertip error, and missed pinch/open frames.
-
+Usage:
     uv run scripts/benchmark/hand_retargeting_online/inspect_cases.py --hand shadow
 """
 
@@ -23,15 +20,19 @@ import viser
 from run_benchmark import resolve_hand_urdf
 from viser.extras import ViserUrdf
 
+from robokit.assets import RUNS_DIR
 from robokit.utils.visualize_utils import ViserHandSkeleton
 
 
 def main(hand: str = "shadow") -> None:
-    bundles = {"dexycb.pkl": pickle.loads((Path(__file__).parent / "outputs" / "dexycb.pkl").read_bytes())}
-    solved: dict = {}  # (bundle file, method) -> saved npz
-    for path in sorted((Path(__file__).parent / "outputs").glob(f"*.{hand}.*.npz")):
-        stem, _, method = path.name.removesuffix(".npz").split(".", 2)
-        solved[f"{stem}.pkl", method] = dict(np.load(path))
+    outputs = RUNS_DIR / "benchmark/hand_retargeting_online"
+    bundles = {}  # dataset -> its latest loaded clips (`<dataset>_<captures>_<frames>.pkl`)
+    for path in sorted(outputs.glob("*_*_*.pkl"), key=lambda path: path.stat().st_mtime):
+        bundles[path.name.split("_")[0]] = pickle.loads(path.read_bytes())
+    solved: dict = {}  # (dataset, method) -> saved npz
+    for path in sorted(outputs.glob(f"*.{hand}.*.npz")):
+        dataset, _, method = path.name.removesuffix(".npz").split(".", 2)
+        solved[dataset, method] = dict(np.load(path))
     methods = sorted({m for _, m in solved})
     server = viser.ViserServer()
     skeleton = ViserHandSkeleton(server)
@@ -40,7 +41,7 @@ def main(hand: str = "shadow") -> None:
         server.scene.add_label(f"/{m}/label", m, position=(0.0, 0.0, -0.05))
     bases = {m: server.scene.add_frame(f"/{m}/base", show_axes=False) for m in methods}  # a floating solve's base
     hands = {m: ViserUrdf(server, Path(resolve_hand_urdf(hand)), root_node_name=f"/{m}/base") for m in methods}
-    bundle = server.gui.add_dropdown("Bundle", tuple(bundles))
+    bundle = server.gui.add_dropdown("Dataset", tuple(bundles))
     frame = server.gui.add_slider("Frame", min=0, max=1, step=1, initial_value=0)
     play = server.gui.add_checkbox("Play", initial_value=bool(solved))
     info = server.gui.add_markdown("")
@@ -67,7 +68,7 @@ def main(hand: str = "shadow") -> None:
         skeleton.update(keypoints)
         label = "pinch" if t in b["pinch_frames"] else "open" if t in b["open_frames"] else "-"
         gap = np.linalg.norm(keypoints[4] - keypoints[8]) * 100
-        lines = [f"`DexYCB` · {len(b['keypoints'])} frames · label **{label}** · tip gap {gap:.1f} cm"]
+        lines = [f"`{bundle.value}` · {len(b['keypoints'])} frames · label **{label}** · tip gap {gap:.1f} cm"]
         for m, urdf in hands.items():
             s = solved.get((bundle.value, m))
             urdf.show_visual = s is not None

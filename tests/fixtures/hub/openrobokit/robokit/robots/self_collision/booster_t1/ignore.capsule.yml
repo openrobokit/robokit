@@ -1,0 +1,113 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  aahead_pitch_link:
+  - left_hip_pitch_link  # Never
+  - left_hip_roll_link  # Never
+  - left_hip_yaw_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  - waist_yaw_link  # Never
+  aahead_yaw_link:
+  - aahead_pitch_link  # Adjacent
+  - left_elbow_pitch_link  # Never
+  - left_hip_pitch_link  # Never
+  - left_hip_roll_link  # Never
+  - left_hip_yaw_link  # Never
+  - left_shoulder_pitch_link  # Never
+  - right_elbow_pitch_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - waist_yaw_link  # Never
+  left_ankle_roll_link:
+  - right_ankle_roll_link  # Default
+  left_elbow_pitch_link:
+  - left_elbow_yaw_link  # Adjacent
+  - right_elbow_pitch_link  # Never
+  - right_elbow_yaw_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - waist_yaw_link  # Never
+  left_elbow_yaw_link:
+  - left_wrist_roll_link  # Always
+  - right_elbow_pitch_link  # Never
+  - right_elbow_yaw_link  # Never
+  - right_shoulder_pitch_link  # Never
+  left_hip_pitch_link:
+  - left_ankle_roll_link  # Never
+  - left_hip_roll_link  # Adjacent
+  - left_hip_yaw_link  # Never
+  - left_knee_pitch_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  left_hip_roll_link:
+  - left_ankle_roll_link  # Never
+  - left_hip_yaw_link  # Adjacent
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  left_hip_yaw_link:
+  - left_ankle_roll_link  # Never
+  - left_knee_pitch_link  # Adjacent
+  - right_hip_pitch_link  # Never
+  left_knee_pitch_link:
+  - left_ankle_roll_link  # Always
+  left_shoulder_pitch_link:
+  - left_elbow_pitch_link  # Always
+  - left_elbow_yaw_link  # Never
+  - left_hip_pitch_link  # Never
+  - left_hip_roll_link  # Never
+  - right_elbow_pitch_link  # Never
+  - right_elbow_yaw_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - waist_yaw_link  # Never
+  right_elbow_pitch_link:
+  - left_hip_pitch_link  # Never
+  - left_hip_roll_link  # Never
+  - right_elbow_yaw_link  # Adjacent
+  - waist_yaw_link  # Never
+  right_elbow_yaw_link:
+  - right_wrist_roll_link  # Default
+  right_hip_pitch_link:
+  - right_ankle_roll_link  # Never
+  - right_hip_roll_link  # Adjacent
+  - right_hip_yaw_link  # Never
+  - right_knee_pitch_link  # Never
+  right_hip_roll_link:
+  - right_ankle_roll_link  # Never
+  - right_hip_yaw_link  # Adjacent
+  right_hip_yaw_link:
+  - right_ankle_roll_link  # Never
+  - right_knee_pitch_link  # Adjacent
+  right_knee_pitch_link:
+  - right_ankle_roll_link  # Always
+  right_shoulder_pitch_link:
+  - left_hip_pitch_link  # Never
+  - left_hip_roll_link  # Never
+  - left_hip_yaw_link  # Never
+  - right_elbow_pitch_link  # Always
+  - right_elbow_yaw_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - waist_yaw_link  # Never
+  trunk:
+  - aahead_pitch_link  # Always
+  - aahead_yaw_link  # Adjacent
+  - left_hip_pitch_link  # Always
+  - left_shoulder_pitch_link  # Adjacent
+  - right_hip_pitch_link  # Always
+  - right_shoulder_pitch_link  # Adjacent
+  - waist_yaw_link  # Adjacent
+  waist_yaw_link:
+  - left_hip_pitch_link  # Adjacent
+  - left_hip_yaw_link  # Never
+  - right_hip_pitch_link  # Adjacent
+  - right_hip_yaw_link  # Never

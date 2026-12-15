@@ -1,4 +1,4 @@
-"""Self-collision term in online retargeting: both wrists target one point, so only the term keeps spheres clear."""
+"""Self-collision term in online and offline retargeting: both wrists target one point, only it keeps them clear."""
 
 from dataclasses import replace
 
@@ -6,11 +6,13 @@ import numpy as np
 import warp as wp
 
 from robokit.helpers.humanoid_retargeting import (
+    HumanoidRetargeterOffline,
+    HumanoidRetargeterOfflineConfig,
     HumanoidRetargeterOnline,
     HumanoidRetargeterOnlineConfig,
     LinkMapping,
 )
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.robo import Robot
 from robokit.utils.warp_utils import wp_vec7
@@ -35,21 +37,21 @@ def _config(weight: float) -> HumanoidRetargeterOnlineConfig:
             cuda_graph_mode="none",
         ),
     )
-    config.task("position_limit").warmup_frames = 0
-    config.task("smoothness").weight = 0.0
-    config.task("smoothness").base_weight = 0.0
-    config.task("velocity_limit").weight = 0.0
-    config.task("position_limit").weight = 10.0
-    config.task("self_collision").weight = weight
-    config.task("self_collision").margin = 0.01
-    config.task("target").position_weight = {"pelvis": 200.0, "left_wrist_yaw_link": 50.0, "right_wrist_yaw_link": 50.0}
-    config.task("target").orientation_weight = {"pelvis": 50.0, "left_wrist_yaw_link": 0.0, "right_wrist_yaw_link": 0.0}
+    config.term("position_limit").warmup_frames = 0
+    config.term("smoothness").weight = 0.0
+    config.term("smoothness").base_weight = 0.0
+    config.term("velocity_limit").weight = 0.0
+    config.term("position_limit").weight = 10.0
+    config.term("self_collision").weight = weight
+    config.term("self_collision").margin = 0.01
+    config.term("target").position_weight = {"pelvis": 200.0, "left_wrist_yaw_link": 50.0, "right_wrist_yaw_link": 50.0}
+    config.term("target").orientation_weight = {"pelvis": 50.0, "left_wrist_yaw_link": 0.0, "right_wrist_yaw_link": 0.0}
     return config
 
 
 def _left_right_min_dist(robot: Robot, qpos: np.ndarray) -> float:
     """Min surface distance over left-arm <-> right-arm collision sphere pairs."""
-    from robokit.terms.dense.self_collision_task import compute_active_collision_pairs
+    from robokit.costs.dense.self_collision_cost import compute_active_collision_pairs
 
     pairs = compute_active_collision_pairs(robot.spec)
     sphere_link = robot.spec.collision_spheres_link_indices
@@ -101,3 +103,32 @@ class TestRetargetingSelfCollision:
 
         assert dist_off < -0.02, f"scenario should force interpenetration without the term, got {dist_off}"
         assert dist_on > -0.002, f"self-collision term should keep the spheres apart, got {dist_on}"
+
+    def test_offline_rerooted_follows_moved_spheres(self, g1_robot: Robot):
+        """Solved rooted at the left ankle, wrist spheres grown on the robot after its construction keep them clear."""
+        wrists = [g1_robot.link_names.index(f"{side}_wrist_yaw_link") for side in ("left", "right")]
+        robot = Robot(
+            replace(
+                g1_robot.spec,
+                local_collision_sphere_centers=np.zeros((2, 3), dtype=np.float32),
+                collision_sphere_radii=np.full(2, 0.005, dtype=np.float32),
+                collision_spheres_link_indices=np.array(wrists, dtype=np.int32),
+            )
+        )
+        names = ["left_ankle_roll_link", "left_wrist_yaw_link", "right_wrist_yaw_link"]
+        config = HumanoidRetargeterOfflineConfig(
+            human_root_name=names[0],
+            scale_table=dict.fromkeys(names, 1.0),
+            link_mapping={name: LinkMapping(name, _ZERO3, _IDENT) for name in names},
+            foot_links=[],
+            solver=LMOptimizerConfig(linear_solver="cg", lm_lambda=0.5, max_iter=20),
+        )
+        config.term("positions").weight = dict.fromkeys(names, 10.0)
+        config.term("self_collision").weight = 100.0
+        helper = HumanoidRetargeterOffline(config, robot=robot, device=_DEVICE)  # (it solves on a rerooted copy)
+        robot.spec.set_collision_spheres(np.zeros((2, 3)), np.full(2, 0.25))
+        T_world_link = robot.forward_kinematics_numpy(robot.spec.midrange_q, device="cpu")
+        human = T_world_link[[robot.link_names.index(name) for name in names]].astype(np.float32)
+        human[1:, :3] = [0.25, 0.0, 0.1]  # both wrists at one point, in front of the pelvis
+        for qpos in helper.solve_numpy(np.repeat(human[None, None], 2, axis=1))[0]:
+            assert _left_right_min_dist(robot, qpos) > -0.005

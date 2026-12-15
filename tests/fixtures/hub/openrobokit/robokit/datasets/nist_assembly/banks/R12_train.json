@@ -1,0 +1,42 @@
+{
+ "task": "R12",
+ "split": "train",
+ "per_family": 640,
+ "families": [
+  "loose",
+  "pickup",
+  "inhand",
+  "partial",
+  "near"
+ ],
+ "fine_families": "gear+nut",
+ "stats": {
+  "loose": {
+   "n": 640,
+   "attempts": 640,
+   "cpu_s": 83.60000000000001
+  },
+  "pickup": {
+   "n": 640,
+   "attempts": 925,
+   "cpu_s": 957.8999999999999
+  },
+  "inhand": {
+   "n": 640,
+   "attempts": 640,
+   "cpu_s": 56.10000000000001
+  },
+  "partial": {
+   "n": 640,
+   "attempts": 851,
+   "cpu_s": 3377.5000000000005
+  },
+  "near": {
+   "n": 640,
+   "attempts": 648,
+   "cpu_s": 240.8
+  }
+ },
+ "wall_s": 387.7,
+ "workers": 17
+}

@@ -130,7 +130,6 @@ MOCAP_DEMO_JOINTS: List[str] = [
 SMPLH_TOE_NAMES: Tuple[str, str] = ("L_Toe", "R_Toe")
 MOCAP_TOE_NAMES: Tuple[str, str] = ("LeftToeBase", "RightToeBase")
 OMOMO_FPS: int = 30
-_MOCAP_SOURCE_FPS: int = 120  # climbing capture rate before `load_mocap_clip`'s downsample
 
 
 def _ground_and_order(
@@ -200,4 +199,4 @@ def load_mocap_clip(
     joints = np.load(npy_path)[::downsample].astype(np.float32)
     scale = robot_height / default_human_height
     T_world_human = _ground_and_order(joints, MOCAP_DEMO_JOINTS, human_joint_names, MOCAP_TOE_NAMES, scale)
-    return T_world_human, _MOCAP_SOURCE_FPS / downsample, float(scale)
+    return T_world_human, 120 / downsample, float(scale)  # climbing capture rate (120 FPS) before the downsample

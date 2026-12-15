@@ -11,7 +11,7 @@ from robokit.helpers.hand_eye_calibration.config import (
     PyramidLevel,
     QposTrajectoryCalibratorConfig,
 )
-from robokit.helpers.hand_eye_calibration.mask_alignment_task import HandEyeContext
+from robokit.helpers.hand_eye_calibration.mask_alignment_cost import HandEyeContext
 from robokit.helpers.hand_eye_calibration.qpos_trajectory_calibrator import QposTrajectoryCalibrator
 
 

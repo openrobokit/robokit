@@ -1,0 +1,164 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  right_finger1_link1:
+  - right_finger1_link2  # Adjacent
+  - right_finger1_link3  # Never
+  - right_finger1_link4  # Never
+  - right_finger1_tip_link  # Never
+  - right_finger2_link1  # Never
+  - right_finger2_link2  # Never
+  - right_finger2_link3  # Never
+  - right_finger2_link4  # Never
+  - right_finger3_link1  # Never
+  - right_finger3_link2  # Never
+  - right_finger3_link3  # Never
+  - right_finger4_link1  # Never
+  - right_finger4_link2  # Never
+  - right_finger4_link3  # Never
+  - right_finger4_link4  # Never
+  - right_finger5_link1  # Never
+  - right_finger5_link2  # Never
+  - right_finger5_link3  # Never
+  - right_finger5_link4  # Never
+  - right_finger5_tip_link  # Never
+  right_finger1_link2:
+  - right_finger1_link3  # Adjacent
+  - right_finger1_link4  # Never
+  - right_finger1_tip_link  # Never
+  - right_finger2_link1  # Never
+  - right_finger2_link2  # Never
+  - right_finger3_link1  # Never
+  - right_finger4_link1  # Never
+  - right_finger4_link2  # Never
+  - right_finger5_link1  # Never
+  - right_finger5_link2  # Never
+  right_finger1_link3:
+  - right_finger1_link4  # Adjacent
+  - right_finger1_tip_link  # Adjacent
+  right_finger1_link4:
+  - right_finger1_tip_link  # Adjacent
+  right_finger2_link1:
+  - right_finger2_link2  # Adjacent
+  - right_finger2_link3  # Never
+  - right_finger2_link4  # Never
+  - right_finger2_tip_link  # Never
+  - right_finger3_link1  # Never
+  - right_finger3_link3  # Never
+  - right_finger3_link4  # Never
+  - right_finger3_tip_link  # Never
+  - right_finger4_link1  # Never
+  - right_finger4_link2  # Never
+  - right_finger4_link3  # Never
+  - right_finger4_link4  # Never
+  - right_finger4_tip_link  # Never
+  - right_finger5_link1  # Never
+  - right_finger5_link2  # Never
+  - right_finger5_link3  # Never
+  - right_finger5_link4  # Never
+  - right_finger5_tip_link  # Never
+  right_finger2_link2:
+  - right_finger2_link3  # Adjacent
+  - right_finger2_link4  # Never
+  - right_finger2_tip_link  # Never
+  - right_finger3_link1  # Never
+  - right_finger4_link1  # Never
+  - right_finger5_link1  # Never
+  - right_finger5_tip_link  # Never
+  right_finger2_link3:
+  - right_finger2_link4  # Adjacent
+  - right_finger2_tip_link  # Adjacent
+  - right_finger3_link1  # Never
+  - right_finger4_link1  # Never
+  - right_finger5_link1  # Never
+  right_finger2_link4:
+  - right_finger2_tip_link  # Adjacent
+  - right_finger3_link1  # Never
+  - right_finger4_link1  # Never
+  - right_finger5_link1  # Never
+  right_finger2_tip_link:
+  - right_finger3_link1  # Never
+  - right_finger4_link1  # Never
+  - right_finger5_link1  # Never
+  right_finger3_link1:
+  - right_finger3_link2  # Adjacent
+  - right_finger3_link3  # Never
+  - right_finger3_link4  # Never
+  - right_finger3_tip_link  # Never
+  - right_finger4_link1  # Never
+  - right_finger4_link2  # Never
+  - right_finger4_link3  # Never
+  - right_finger4_link4  # Never
+  - right_finger4_tip_link  # Never
+  - right_finger5_link1  # Never
+  - right_finger5_link2  # Never
+  - right_finger5_link3  # Never
+  - right_finger5_link4  # Never
+  - right_finger5_tip_link  # Never
+  right_finger3_link2:
+  - right_finger3_link3  # Adjacent
+  - right_finger3_link4  # Never
+  - right_finger3_tip_link  # Never
+  - right_finger4_link1  # Never
+  - right_finger5_link1  # Never
+  right_finger3_link3:
+  - right_finger3_link4  # Adjacent
+  - right_finger3_tip_link  # Adjacent
+  - right_finger4_link1  # Never
+  - right_finger5_link1  # Never
+  right_finger3_link4:
+  - right_finger3_tip_link  # Adjacent
+  - right_finger4_link1  # Never
+  - right_finger5_link1  # Never
+  right_finger3_tip_link:
+  - right_finger4_link1  # Never
+  - right_finger5_link1  # Never
+  right_finger4_link1:
+  - right_finger4_link2  # Adjacent
+  - right_finger4_link3  # Never
+  - right_finger4_link4  # Never
+  - right_finger4_tip_link  # Never
+  - right_finger5_link1  # Never
+  - right_finger5_link3  # Never
+  - right_finger5_link4  # Never
+  - right_finger5_tip_link  # Never
+  right_finger4_link2:
+  - right_finger4_link3  # Adjacent
+  - right_finger4_link4  # Never
+  - right_finger4_tip_link  # Never
+  - right_finger5_link1  # Never
+  right_finger4_link3:
+  - right_finger4_link4  # Adjacent
+  - right_finger4_tip_link  # Adjacent
+  - right_finger5_link1  # Never
+  right_finger4_link4:
+  - right_finger4_tip_link  # Adjacent
+  - right_finger5_link1  # Never
+  right_finger4_tip_link:
+  - right_finger5_link1  # Never
+  right_finger5_link1:
+  - right_finger5_link2  # Adjacent
+  - right_finger5_link3  # Never
+  - right_finger5_link4  # Never
+  - right_finger5_tip_link  # Never
+  right_finger5_link2:
+  - right_finger5_link3  # Adjacent
+  - right_finger5_link4  # Never
+  - right_finger5_tip_link  # Never
+  right_finger5_link3:
+  - right_finger5_link4  # Adjacent
+  - right_finger5_tip_link  # Adjacent
+  right_finger5_link4:
+  - right_finger5_tip_link  # Adjacent
+  right_palm_link:
+  - right_finger1_link1  # Adjacent
+  - right_finger1_link2  # Always
+  - right_finger1_link3  # Default
+  - right_finger2_link1  # Adjacent
+  - right_finger2_link2  # Always
+  - right_finger3_link1  # Adjacent
+  - right_finger3_link2  # Always
+  - right_finger4_link1  # Adjacent
+  - right_finger4_link2  # Always
+  - right_finger5_link1  # Adjacent
+  - right_finger5_link2  # Always
