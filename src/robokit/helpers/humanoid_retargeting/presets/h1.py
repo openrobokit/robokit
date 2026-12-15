@@ -1,119 +1,56 @@
-"""Unitree H1 retargeting preset."""
+"""Unitree H1 presets: whole clips from SMPL-X, SOMA or LAFAN1 humans; `_sc` also clear of itself."""
 
-import numpy as np
+import copy
+import dataclasses
 
 from robokit.assets.robots.humanoids import unitree_h1
-from robokit.helpers.humanoid_retargeting.config import (
-    HumanoidContext,
-    HumanoidRetargeterOnlineConfig,
-    LinkMapping,
-)
-from robokit.opt.lm_optimizer import LMOptimizerConfig
-from robokit.opt.population_solver import PopulationSolverConfig, Stage
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.frame_task import FrameTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.scene_collision_task import SceneCollisionTask
-from robokit.terms.dense.self_collision_task import SelfCollisionTask
-from robokit.terms.dense.smoothness_task import SmoothnessTask
-from robokit.terms.dense.velocity_limit_task import VelocityLimitTask
+from robokit.helpers.humanoid_retargeting.config import HumanoidRetargeterOfflineConfig
+from robokit.helpers.humanoid_retargeting.skeletons import LAFAN1_SKELETON, SOMA_SKELETON
 
 
-h1 = HumanoidRetargeterOnlineConfig(
-    urdf_path=str(unitree_h1.URDF_PATH),
-    human_root_name="pelvis",
-    human_height_assumption=1.8,
-    velocity_limit_dt=0.03333333,
-    velocity_clamp_scale=0.8,
-    solver=PopulationSolverConfig(
-        stages=[Stage(6, 4, LMOptimizerConfig(lm_lambda=1.5)), Stage(3, 1)],
-        cuda_graph_mode="full",
-    ),
-    scale_table={
-        "pelvis": 1.062,
-        "spine3": 1.062,
-        "left_hip": 1.062,
-        "left_knee": 1.062,
-        "left_foot": 1.062,
-        "left_elbow": 1.062,
-        "right_hip": 1.062,
-        "right_knee": 1.062,
-        "right_foot": 1.062,
-        "right_elbow": 1.062,
-    },
-    link_mapping={
-        "pelvis": LinkMapping(
-            "pelvis", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "torso_link": LinkMapping(
-            "spine3", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_hip_roll_link": LinkMapping(
-            "left_hip", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_knee_link": LinkMapping(
-            "left_knee", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_ankle_link": LinkMapping(
-            "left_foot", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "left_elbow_link": LinkMapping(
-            "left_elbow", np.zeros(3, dtype=np.float32), np.array([0.5002, -0.5002, -0.4998, 0.4998], dtype=np.float32)
-        ),
-        "right_hip_roll_link": LinkMapping(
-            "right_hip", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "right_knee_link": LinkMapping(
-            "right_knee", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "right_ankle_link": LinkMapping(
-            "right_foot", np.zeros(3, dtype=np.float32), np.array([0.5, -0.5, -0.5, -0.5], dtype=np.float32)
-        ),
-        "right_elbow_link": LinkMapping(
-            "right_elbow", np.zeros(3, dtype=np.float32), np.array([0.5002, -0.5002, 0.4998, -0.4998], dtype=np.float32)
-        ),
-    },
-    terms=[
-        FrameTask(
-            frame_index=HumanoidContext.TARGET_LINKS,
-            T_world_target=HumanoidContext.TARGETS,
-            position_weight={
-                "pelvis": 100,
-                "torso_link": 0,
-                "left_hip_roll_link": 10,
-                "left_knee_link": 10,
-                "left_ankle_link": 100,
-                "left_elbow_link": 30,
-                "right_hip_roll_link": 10,
-                "right_knee_link": 10,
-                "right_ankle_link": 100,
-                "right_elbow_link": 30,
-            },
-            orientation_weight={
-                "pelvis": 60,
-                "torso_link": 10,
-                "left_hip_roll_link": 1,
-                "left_knee_link": 1,
-                "left_ankle_link": 10,
-                "left_elbow_link": 10,
-                "right_hip_roll_link": 1,
-                "right_knee_link": 1,
-                "right_ankle_link": 10,
-                "right_elbow_link": 10,
-            },
-            name="target",
-        ),
-        PositionLimit(weight=30.0, residual_mode="exp_barrier", frame=HumanoidContext.FRAME, name="position_limit"),
-        ConfigurationTask(rest_q="midrange", weight=0.1, name="rest"),
-        SmoothnessTask(prev_var=HumanoidContext.PREVIOUS_STATE, weight=15.0, base_weight=1.5, name="smoothness"),
-        VelocityLimitTask(
-            prev_state_var=HumanoidContext.PREVIOUS_STATE,
-            dt=HumanoidContext.STEP,
-            velocity_limits=HumanoidContext.VELOCITY_LIMITS,
-            weight=0.2,
-            name="velocity_limit",
-        ),
-        SceneCollisionTask(scene=HumanoidContext.SCENE, weight=0.0, margin=0.02, name="collision"),
-        SelfCollisionTask(weight=0.0, margin=0.01, name="self_collision"),
-    ],
+# each body part's Unitree H1 link; offsets and scales follow from both T-poses when a retargeter loads
+H1_LINKS = {
+    "pelvis": "pelvis",
+    "spine3": "torso_link",
+    "left_hip": "left_hip_pitch_link",
+    "left_knee": "left_knee_link",
+    "left_ankle": "left_ankle_link",
+    "left_shoulder": "left_shoulder_yaw_link",
+    "left_elbow": "left_elbow_link",
+    "left_wrist": "left_hand_link",
+    "right_hip": "right_hip_pitch_link",
+    "right_knee": "right_knee_link",
+    "right_ankle": "right_ankle_link",
+    "right_shoulder": "right_shoulder_yaw_link",
+    "right_elbow": "right_elbow_link",
+    "right_wrist": "right_hand_link",
+}
+
+h1_smplx = HumanoidRetargeterOfflineConfig(
+    urdf_path=str(unitree_h1.URDF_HANDS_PATH),
+    collision_spheres_path=unitree_h1.COLLISION_SPHERE_FULL_BODY_PATH,
+    self_collision_ignore_path=unitree_h1.SPHERE_SELF_COLLISION_IGNORE_PATH,
+    links=H1_LINKS,
 )
+h1_soma = dataclasses.replace(h1_smplx, skeleton=SOMA_SKELETON)
+# LAFAN1: its actor's height and its base lifted to the floor, as the G1's; untuned
+h1_lafan1 = dataclasses.replace(h1_smplx, skeleton=LAFAN1_SKELETON, human_height_assumption=1.91)
+
+# self-collision weighted while stepping
+h1_smplx_sc = copy.deepcopy(h1_smplx)
+h1_smplx_sc.term("self_collision").weight = 300.0
+h1_soma_sc = copy.deepcopy(h1_soma)
+h1_soma_sc.term("self_collision").weight = 300.0
+h1_lafan1_sc = copy.deepcopy(h1_lafan1)
+h1_lafan1_sc.term("self_collision").weight = 300.0
+
+
+__all__ = [
+    "H1_LINKS",
+    "h1_lafan1",
+    "h1_lafan1_sc",
+    "h1_smplx",
+    "h1_smplx_sc",
+    "h1_soma",
+    "h1_soma_sc",
+]

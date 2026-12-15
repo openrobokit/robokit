@@ -4,38 +4,24 @@
 # pyright: reportAttributeAccessIssue=false
 # pyright: reportCallIssue=false
 # pyright: reportOperatorIssue=false
-"""Receding-horizon MPPI (`PopulationSolver` with a `GaussianSampler`) scored by batched simulator rollouts.
+"""Plan with receding-horizon MPPI, scoring each sampled plan by a rollout in a copy of the env's task."""
 
-Each `SimMPC.plan`, from every instance's given state:
-1. `_optimize`: draw node offsets around each plan (draw zero is the plan) and score each by its rollout.
-2. Move each plan to the draws' cost-weighted mean and redraw, until the best draws stop beating the plans.
-3. Score the moved plans; an instance whose moved plan costs over `best_draw_margin` temperatures more keeps its best draw.
-4. Return each plan's first `ctrl_steps` commands, then shift the plans forward.
-
-`robokit.sim.Sim`s resized from the given one hold the worlds: "rollout" (`batch_size * num_samples * num_replicas`) and "validation" (`batch_size * num_replicas`), instance-major. Coarse to fine (`config.stages`): a stage's rollouts step at its `dt`, or along its dt schedule over the horizon, each step's costs weighted by the sim steps it spans. `SimMPC.execute` runs the planner in closed loop on a simulator of its own.
-"""
-
-import copy
-import dataclasses
+import re
+from dataclasses import replace
 from enum import Enum
-from functools import partial
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, cast
+from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 import warp as wp
 
-from robokit.helpers.sim_mpc.config import SimMPCConfig, SimMPCStage
-from robokit.opt.population_solver import PopulationSolver, PopulationSolverConfig, Stage
-from robokit.opt.sampler import GaussianSampler, GaussianSamplerConfig
+from robokit.env import Env, EnvConfig, Policy
+from robokit.helpers.sim_mpc.config import SimMPCConfig
+from robokit.opt.sampler import GaussianSampler
 from robokit.opt.var_values import VarValues, VectorVar
-from robokit.terms.simulation import SimContext
-from robokit.terms.simulation.sim_context import sim_context
-from robokit.terms.task import Task
-from robokit.utils.warp_utils import masked_copy
 
 
 if TYPE_CHECKING:
-    from robokit.sim import Sim
+    import torch
 
 
 class _Key(Enum):
@@ -44,67 +30,58 @@ class _Key(Enum):
 
 # --- kernels ----------------------------------------------------------------
 @wp.kernel
-def _compute_ctrl_kernel(
+def _compute_action_kernel(
     nodes: wp.array2d(dtype=wp.float32),
     interpolation: wp.array2d(dtype=float),
+    clock: wp.array(dtype=int),
+    action: wp.array3d(dtype=float),
+):
+    """Write each world's actions at steps `clock[1] + k` into `action[k]`: its nodes, interpolated."""
+    world, k, i = wp.tid()  # pyright: ignore[reportAssignmentType]
+    step = clock[1] + k
+    n = action.shape[2]
+    value = float(0.0)
+    for node in range(interpolation.shape[1]):
+        value += interpolation[step, node] * nodes[world, node * n + i]
+    action[k, world, i] = value
+
+
+@wp.kernel
+def _set_clock_kernel(
+    steps: wp.array(dtype=wp.int64),
+    horizon: int,
+    ctrl_steps: int,
+    clock: wp.array(dtype=int),
+    epoch: wp.array(dtype=int),
+):
+    """The plan's clock `[t0, 0, horizon]`, t0 the first world's step, and the sampler's epoch: no host read."""
+    clock[0] = int(steps[0])
+    clock[1] = 0
+    clock[2] = horizon
+    epoch[0] = clock[0] // ctrl_steps
+
+
+@wp.kernel
+def _tick_steps_kernel(steps: wp.array(dtype=wp.int64)):
+    steps[wp.tid()] += wp.int64(1)
+
+
+@wp.kernel
+def _set_node_bounds_kernel(
     ctrl_ref: wp.array3d(dtype=float),
     clock: wp.array(dtype=int),
-    row_worlds: int,
-    instance_worlds: int,
+    node_steps: int,
     bounds: wp.array2d(dtype=float),
-    ctrl: wp.array3d(dtype=float),
+    lower: wp.array2d(dtype=wp.float32),
+    upper: wp.array2d(dtype=wp.float32),
 ):
-    """Each world's commands at steps `clock[1] + k`, into `ctrl[k]`: its reference plus its node row weighted by that step's `interpolation` row."""
-    world, k, command = wp.tid()  # pyright: ignore[reportAssignmentType]
-    step = clock[1] + k
-    nu = ctrl.shape[2]
-    row = wp.min(world // row_worlds, nodes.shape[0] - 1)
-    offset = float(0.0)
-    for node in range(interpolation.shape[1]):
-        offset += interpolation[step, node] * nodes[row, node * nu + command]
-    reference = ctrl_ref[world // instance_worlds, wp.min(clock[0] + step, ctrl_ref.shape[1] - 1), command]
-    ctrl[k, world, command] = wp.clamp(reference + offset, bounds[command, 0], bounds[command, 1])
-
-
-@wp.kernel
-def _set_clipped_ctrl_kernel(limits: wp.array2d(dtype=float), ctrl: wp.array2d(dtype=float)):
-    world, command = wp.tid()  # pyright: ignore[reportAssignmentType]
-    ctrl[world, command] = wp.clamp(ctrl[world, command], limits[command, 0], limits[command, 1])
-
-
-@wp.kernel
-def _set_broadcast_state_kernel(
-    qpos: wp.array2d(dtype=float),
-    qvel: wp.array2d(dtype=float),
-    qpos_std: wp.array(dtype=float),
-    qvel_std: wp.array(dtype=float),
-    num_replicas: int,
-    instance_worlds: int,
-    seed: int,
-    clock: wp.array(dtype=int),
-    iteration: wp.array(dtype=int),
-    out_qpos: wp.array2d(dtype=float),
-    out_qvel: wp.array2d(dtype=float),
-):
-    """Each world's instance's executed state plus its replica's noise, redrawn per plan start and iteration."""
-    world = wp.tid()
-    instance = world // instance_worlds
-    rng = wp.rand_init(seed + clock[0], world % num_replicas + num_replicas * iteration[0])
-    for i in range(qpos.shape[1]):
-        out_qpos[world, i] = qpos[instance, i] + qpos_std[i] * wp.randn(rng)
-    for i in range(qvel.shape[1]):
-        out_qvel[world, i] = qvel[instance, i] + qvel_std[i] * wp.randn(rng)
-
-
-@wp.kernel
-def _set_value_kernel(value: float, out: wp.array(dtype=float)):
-    out[wp.tid()] = value
-
-
-@wp.kernel
-def _set_broadcast_kernel(x: wp.array2d(dtype=float), instance_worlds: int, out: wp.array2d(dtype=float)):
-    world, i = wp.tid()  # pyright: ignore[reportAssignmentType]
-    out[world, i] = x[world // instance_worlds, i]
+    """Each node's command bounds as offsets from its reference at the node's step; the sampler clamps draws to them."""
+    instance, column = wp.tid()  # pyright: ignore[reportAssignmentType]
+    command = column % bounds.shape[0]
+    step = wp.min(clock[0] + column // bounds.shape[0] * node_steps, ctrl_ref.shape[1] - 1)
+    reference = ctrl_ref[instance * ctrl_ref.shape[0] // lower.shape[0], step, command]  # a shared one: row 0
+    lower[instance, column] = wp.float32(bounds[command, 0] - reference)
+    upper[instance, column] = wp.float32(bounds[command, 1] - reference)
 
 
 @wp.kernel
@@ -112,15 +89,14 @@ def _compute_step_cost_kernel(
     term_cost: wp.array2d(dtype=float),
     scales: wp.array2d(dtype=float),
     clock: wp.array(dtype=int),
-    ticks: int,
     cost: wp.array(dtype=float),
 ):
-    """Add every term's step cost at its running scale times the `ticks` sim steps this step stands for; thread 0 ticks the clock, which no thread here reads."""
+    """Add every term's step cost at its running scale; thread 0 ticks the clock, which no thread here reads."""
     world = wp.tid()
     for term in range(term_cost.shape[0]):
-        cost[world] += float(ticks) * scales[term, 0] * term_cost[term, world]
+        cost[world] += scales[term, 0] * term_cost[term, world]
     if world == 0:
-        clock[1] = clock[1] + ticks
+        clock[1] = clock[1] + 1
 
 
 @wp.kernel
@@ -128,32 +104,36 @@ def _compute_draw_cost_kernel(
     term_cost: wp.array2d(dtype=float),
     scales: wp.array2d(dtype=float),
     horizon: int,
-    ticks: int,
-    num_rows: int,
-    num_replicas: int,
+    num_samples: int,
+    temperature: float,
     iteration: int,
-    rollout_cost: wp.array(dtype=float),
     cost: wp.array(dtype=float),
-    history: wp.array3d(dtype=float),
+    temperatures: wp.array(dtype=wp.float32),
+    costs: wp.array3d(dtype=float),
 ):
-    """Per instance: finish each world's cost, add each row's replica mean, and record history."""
+    """Per instance: finish each draw's mean step cost, record the plan's and cheapest draw's, set the temperature."""
     instance = wp.tid()
-    best = float(0.0)
-    for row in range(instance * num_rows, (instance + 1) * num_rows):
-        total = float(0.0)
-        for world in range(row * num_replicas, (row + 1) * num_replicas):
-            value = rollout_cost[world]
-            for term in range(term_cost.shape[0]):
-                value += (scales[term, 1] - float(ticks) * scales[term, 0]) * term_cost[term, world]
-            value = value / float(horizon)
-            value = wp.where(wp.isfinite(value), value, 1.0e6)
-            rollout_cost[world] = value
+    start = instance * num_samples
+    best, total, count = float(1.0e6), float(0.0), float(0.0)
+    for draw in range(start, start + num_samples):
+        value = cost[draw]
+        for term in range(term_cost.shape[0]):
+            value += (scales[term, 1] - scales[term, 0]) * term_cost[term, draw]
+        value = value / float(horizon)
+        if not wp.isfinite(value) or value > 1.0e6:  # a diverged rollout, left out of the spread
+            value = 1.0e6
+        cost[draw] = value
+        best = wp.min(best, value)
+        if value < 1.0e6:
             total += value
-        cost[row] += total / float(num_replicas)
-        best = wp.where(row == instance * num_rows, cost[row], wp.min(best, cost[row]))
-    if iteration >= 0:
-        history[iteration, instance, 0] = cost[instance * num_rows]
-        history[iteration, instance, 1] = best
+            count += 1.0
+    mean, squares = total / wp.max(count, 1.0), float(0.0)
+    for draw in range(start, start + num_samples):
+        if cost[draw] < 1.0e6:
+            squares += (cost[draw] - mean) * (cost[draw] - mean)
+    temperatures[instance] = temperature * wp.sqrt(squares / wp.max(count, 1.0)) + 1.0e-9
+    costs[iteration, instance, 0] = cost[start]
+    costs[iteration, instance, 1] = best
 
 
 @wp.kernel
@@ -171,79 +151,98 @@ def _compute_shifted_nodes_kernel(
     shifted[instance, column] = value
 
 
+@wp.kernel
+def _set_carried_std_kernel(
+    std: wp.array2d(dtype=wp.float32),
+    node_std: wp.array2d(dtype=wp.float32),
+    low: float,
+    high: float,
+    std_reset: wp.array2d(dtype=wp.float32),
+):
+    """Per world: the next plan's noise, the configured one at this plan's refit scale (RMS of drawn nodes), clipped."""
+    instance = wp.tid()
+    total, count = float(0.0), float(0.0)
+    for j in range(std.shape[1]):
+        if node_std[instance, j] > 0.0:
+            ratio = float(std[instance, j]) / float(node_std[instance, j])
+            total += ratio * ratio
+            count += 1.0
+    scale = wp.clamp(wp.sqrt(total / wp.max(count, 1.0)), low, high)
+    for j in range(std.shape[1]):
+        std_reset[instance, j] = wp.float32(scale * float(node_std[instance, j]))
+
+
 # --- planner ----------------------------------------------------------------
-class SimMPC(Task):
-    """Receding-horizon MPPI over simulated rollouts, for `config.batch_size` instances.
+class SimMPC(Policy):
+    """Receding-horizon MPPI for every world of an `Env`, each planned by `config.num_samples` simulated rollouts.
 
     Lifecycle:
-        1. `__init__` resizes `sim` into the rollout and validation worlds and captures their graphs on the first plan.
-        2. `plan(data, t0)` refines every instance's plan from its state and returns the next `ctrl_steps` commands.
-        3. The caller executes them on its own simulator (or `execute` does on one), then plans again at `t0 + ctrl_steps`.
+        1. `__init__` builds the rollouts on `num_envs * num_samples` worlds: no events, observations or terminations.
+        2. The first `get_action` captures their graphs: one per step with `mdp.CostReward`s and `mdp.ReferenceTarget`.
+        3. `get_action` runs them from the env's state (`Env.get_state`) and returns the next `ctrl_steps` actions.
+        4. The caller steps the env through them, then plans again; `reset` starts a new episode's plans.
+        `run` does 3 and 4 from a reset for a number of steps.
 
     Args:
-        config: The settings, with the cost terms (`config.add`), the node noise (`ctrl_std`) and command bounds.
-        sim: The planning simulator, e.g. `MjWarpSim(model, 1)`; for scenes that differ, one scene per instance.
-        ctrl_ref: The reference commands the plans offset, `(T, nu)` or `(batch_size, T, nu)`.
+        config: The settings: node noise (`ctrl_std`), horizon and sampling budget.
+        env: The env planned for, one instance per world; each task reward costs -weight x value per step.
+        task: The task the rollouts run instead of `env`'s, such as one with a cheaper model; its state must match.
 
     Example:
-        >>> # xdoctest: +REQUIRES(module:mujoco_warp)
+        >>> # xdoctest: +REQUIRES(module:mujoco_warp,module:torch)
         >>> import mujoco
-        >>> from robokit.helpers.sim_mpc import SimMPCConfig
-        >>> from robokit.sim import MjWarpSim
-        >>> from robokit.terms import SensorTask
+        >>> from robokit import mdp
+        >>> from robokit.env import Action, Env, EnvConfig, Reward, Scene, Use
+        >>> from robokit.sim import SimDriver
+        >>> from robokit.costs import SensorCost
         >>> xml = (
         ...     '<mujoco><option timestep="0.01"/><worldbody><body><joint name="x" type="slide" damping="5"/>'
         ...     '<geom size="0.05" mass="1"/></body></worldbody><actuator><position joint="x" kp="50"/></actuator>'
         ...     '<sensor><jointpos name="x" joint="x"/></sensor></mujoco>'
         ... )
-        >>> model = mujoco.MjModel.from_xml_string(xml)
-        >>> config = SimMPCConfig(num_samples=32, horizon_steps=20, node_steps=10, ctrl_steps=10, max_iterations=2)
-        >>> config = config.add(SensorTask(np.full((60, 1), 0.3), {"x": 100.0}))
-        >>> mpc = SimMPC(config, MjWarpSim(model, 1), np.zeros((60, 1)))
-        >>> commands, infos = mpc.plan(mujoco.MjData(model), 0)  # execute these, then plan again at step 10
-        >>> commands.shape, mpc.sims["rollout"].nworld
-        ((10, 1, 1), 31)
-        >>> (rollout,), (plans,) = mpc.execute(MjWarpSim(model, 1), 40)  # or run the loop on a simulator
-        >>> rollout["qpos"].shape, len(plans)
-        ((40, 1), 4)
-        >>> # "auto" picked 4x on the CPU (2x on an RTX 3090): every rollout's first quarter steps at 10 ms, the rest at 40 ms
-        >>> mpc.stages  # xdoctest: +IGNORE_WANT
-        [SimMPCStage(iters=2, dt=[(0.25, None), (1.0, 0.04)])]
+        >>> task = EnvConfig(
+        ...     num_envs=1,
+        ...     dt=0.01,
+        ...     scene=Scene(mujoco.MjModel.from_xml_string(xml)),  # a cart to drive to x = 0.3
+        ...     devices={"cart": SimDriver},
+        ...     observations={},
+        ...     components={
+        ...         "action": mdp.ReferenceTarget,
+        ...         "x": Use(mdp.CostReward, term=SensorCost(np.full((1, 1), 0.3), {"x": 100.0})),
+        ...     },
+        ...     actions=Action(mdp.ReferenceTarget.targets, device="cart"),
+        ...     rewards={"x": Reward(mdp.CostReward.cost, -1.0)},
+        ... )
+        >>> env = Env(task)
+        >>> mpc = SimMPC(SimMPCConfig(num_samples=32, horizon_steps=20, node_steps=10, ctrl_steps=10), env)
+        >>> obs, info = env.reset()
+        >>> for _ in range(6):
+        ...     for action in mpc.get_action(obs):  # (ctrl_steps, worlds, actions)
+        ...         obs, reward, terminated, truncated, info = env.step(action)
+        >>> round(float(env.sim.data.torch.qpos[0, 0]), 1), mpc.costs.shape  # each iteration's plan and best costs
+        (0.3, (4, 1, 2))
+        >>> qpos = mpc.run(60)  # the same from a reset: the states before and after each step
+        >>> round(float(qpos[0, -1, 0]), 1), tuple(qpos.shape)
+        (0.3, (1, 61, 1))
     """
 
-    var_key = _Key.NODES
+    def __init__(self, config: SimMPCConfig, env: Env, task: Optional[EnvConfig] = None):
 
-    def __init__(self, config: SimMPCConfig, sim: "Sim", ctrl_ref: np.ndarray):
-        import mujoco  # pyright: ignore[reportMissingImports]  # here, so that the module imports without MuJoCo
+        from robokit import mdp
+        from robokit.sim import MotorDriver, SimDriver
 
-        batch_size = config.batch_size
-        num_replicas = config.num_replicas
-        self.config = config
-        self.batch_size = batch_size
-        self.device = wp.get_device()
-        self.num_samples = config.num_samples - 1  # one draw's budget scores the moved plan
-        if batch_size < 1 or num_replicas < 1 or self.num_samples < 2:
-            raise ValueError("batch_size and num_replicas must be positive; num_samples needs three draws")
-        self.instance_worlds = dict(rollout=self.num_samples * num_replicas, validation=num_replicas)
-        mppi = config.planner == "mppi"
-        with wp.ScopedDevice(self.device):  # each instance's worlds consecutive
-            self.sims = {name: sim.resized(batch_size * n) for name, n in self.instance_worlds.items() if mppi}
-        self.dt = sim.mjm.opt.timestep
-        self.stages, self.check = config.stages or [SimMPCStage(config.max_iterations)], False  # auto: fine at first
-        dts = [dt for stage in self.stages for _, dt in self._schedule(stage.dt)]
-        ratios = np.array([(dt or self.dt) / self.dt for dt in dts])
-        if np.any(ratios < 1) or not np.allclose(ratios, np.round(ratios)):
-            raise ValueError("a stage's dt must be a whole multiple of the simulator's timestep")
-        model = self.model = (self.sims["rollout"] if mppi else sim).mjm  # its layout: for several scenes, their merge
-        nu = model.nu
-        self.nu = nu
-        ctrl_ref = np.asarray(ctrl_ref)
-        if ctrl_ref.ndim == 2:  # one reference for every instance
-            ctrl_ref = np.broadcast_to(ctrl_ref, (batch_size, *ctrl_ref.shape))
-        if ctrl_ref.shape[-1] != nu or ctrl_ref.ndim != 3 or len(ctrl_ref) != batch_size:
-            raise ValueError("ctrl_ref must be (T, nu) or (batch_size, T, nu)")
-        self.ctrl_ref = wp.array(ctrl_ref, dtype=float)
-        # --- interpolation: every mode is linear in the nodes, so one row of node weights per sim step ---
+        batch_size, worlds = env.num_envs, config.num_samples
+        self.config, self.env, self.batch_size = config, env, batch_size
+        self.device = wp.device_from_torch(env.device)
+        if config.num_samples < 2:
+            raise ValueError("num_samples needs two draws")
+        task = env.config if task is None else task
+        rollout = replace(task, num_envs=batch_size * worlds, events={}, observations={}, terminations={})
+        with wp.ScopedDevice(self.device):
+            self.model = Env(rollout)
+            """The rollout env: each world's `num_samples` worlds in a row."""
+        n = self.n = len(env.action_names)
+        # --- interpolation: every mode is linear in the nodes, so one row of node weights per step ---
         num_nodes = -(-config.horizon_steps // config.node_steps) + 1
         self.num_nodes = num_nodes
         steps = np.arange(config.ctrl_steps + (num_nodes - 1) * config.node_steps + 1)  # past the last shifted node
@@ -251,11 +250,11 @@ class SimMPC(Task):
         if isinstance(basis, str):
             node = np.minimum(steps // config.node_steps, num_nodes - 1)  # each step's segment start
             phase = np.minimum(steps / config.node_steps - node, 1.0)  # and how far into the segment it is
-            powers = dict(  # weights of nodes `node - 1 .. node + 2` per power of `phase`, clamped to the ends
-                linear=[[0, 1, 0, 0], [0, -1, 1, 0]],
-                cubic=[[0, 1, 0, 0], [-0.5, 0, 0.5, 0], [1, -2.5, 2, -0.5], [-0.5, 1.5, -1.5, 0.5]],
-                zero=[[0, 1, 0, 0]],
-            )[basis]
+            powers = {  # weights of nodes `node - 1 .. node + 2` per power of `phase`, clamped to the ends
+                "linear": [[0, 1, 0, 0], [0, -1, 1, 0]],
+                "cubic": [[0, 1, 0, 0], [-0.5, 0, 0.5, 0], [1, -2.5, 2, -0.5], [-0.5, 1.5, -1.5, 0.5]],
+                "zero": [[0, 1, 0, 0]],
+            }[basis]
             weights = phase[:, None] ** np.arange(len(powers)) @ np.array(powers)
             interpolation = np.zeros((len(steps), num_nodes))
             for neighbor in range(4):
@@ -264,307 +263,217 @@ class SimMPC(Task):
             if np.ndim(basis) != 2 or np.shape(basis)[1] != num_nodes:
                 raise ValueError("an interpolation basis needs one column per node")
             interpolation = np.asarray(basis)[np.minimum(steps, len(basis) - 1)]
-        self.interpolation = wp.array(interpolation, dtype=float)
-        # a shift moves node j to the plan's time ctrl_steps later, fading to zero past the horizon
-        shifted_steps = steps[config.ctrl_steps :: config.node_steps]
-        tail = np.clip(1 - (shifted_steps - config.horizon_steps) / config.ctrl_steps, 0, 1)
-        shift = tail[:, None] * interpolation[config.ctrl_steps :: config.node_steps]
-        self.shift = wp.array(shift, dtype=float)
-        clamp = not model.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_CLAMPCTRL  # MuJoCo clamps ctrl to ctrlrange
-        limits = np.where(model.actuator_ctrllimited[:, None] * clamp, model.actuator_ctrlrange, [-np.inf, np.inf])
-        self.ctrl_limits = wp.array(limits, dtype=float)
-        bounds = limits if config.ctrl_range is None else np.asarray(config.ctrl_range)
-        if bounds.shape != (nu, 2) or np.any(bounds[:, 0] > bounds[:, 1]):
-            raise ValueError("ctrl_range must contain ordered bounds for every command")
-        self.command_bounds = wp.array(bounds, dtype=float)
-        self._host = dict(ctrl_ref=ctrl_ref, bounds=bounds)  # for the sampler's per-plan bounds
-        self.qpos_std = wp.array(np.broadcast_to(config.qpos_std, model.nq), dtype=float)
-        self.qvel_std = wp.array(np.broadcast_to(config.qvel_std, model.nv), dtype=float)
-        # --- buffers ---
-        self.state = dict(  # each instance's state, which `plan` copies in and every rollout starts from
-            time=wp.zeros((batch_size, 1), dtype=float),
-            qpos=wp.array(np.tile(model.qpos0, (batch_size, 1)), dtype=float),
-            qvel=wp.zeros((batch_size, model.nv), dtype=float),
-            act=wp.zeros((batch_size, model.na), dtype=float),
-            qacc_warmstart=wp.zeros((batch_size, model.nv), dtype=float),
-        )
-        self.commands = wp.zeros((config.ctrl_steps, batch_size, nu), dtype=float)
-        self.clock = wp.array([0, 0, config.horizon_steps], dtype=int)  # [t0, t, horizon]
-        self.rollout_cost = wp.zeros(batch_size * self.instance_worlds["rollout"], dtype=float)
-        self.counter = wp.zeros(1, dtype=int)  # the iteration, which seeds replica noise
-        self.history = wp.zeros((max(config.max_iterations, config.init_iterations, 1), batch_size, 2), dtype=float)
-        self.plan_values = VarValues({_Key.NODES: VectorVar(wp.zeros((batch_size, num_nodes * nu), dtype=wp.float32))})
+        with wp.ScopedDevice(self.device):
+            self.interpolation = wp.array(interpolation, dtype=float)
+            # a shift moves node j to the plan's time ctrl_steps later, fading to zero past the horizon
+            shifted_steps = steps[config.ctrl_steps :: config.node_steps]
+            tail = np.clip(1 - (shifted_steps - config.horizon_steps) / config.ctrl_steps, 0, 1)
+            self.shift = wp.array(tail[:, None] * interpolation[config.ctrl_steps :: config.node_steps], dtype=float)
+            # --- the costs: each reward's running and terminal scale; `CostReward`s on the rollouts' clock ---
+            self.clock = wp.array([0, 0, config.horizon_steps], dtype=int)  # [t0, t, horizon]
+            self.names = list(rollout.rewards)
+            costs = {  # each `CostReward` reward's component
+                name: self.model.component(mdp.CostReward, name)
+                for name, reward in rollout.rewards.items()
+                if reward.fn is mdp.CostReward.cost
+            }
+            scales = []
+            for name in self.names:
+                running, cost = -rollout.rewards[name].weight, costs.get(name)
+                terminal = None if cost is None else cost.terminal
+                scales.append([running, running * config.terminal_scale if terminal is None else terminal])
+                if cost is not None:
+                    cost.resolve(self.model, self.clock, worlds)
+            self.scales = wp.array(np.reshape(scales, (-1, 2)), dtype=float)
+            self.term_cost = wp.zeros((len(self.names), batch_size * worlds), dtype=float)
+            # --- one Warp graph per step when Warp alone runs it: `CostReward`s, a `ReferenceTarget` on `ctrl` ---
+            driver = self.model.devices[rollout.actions.device]
+            referenced = rollout.actions.fn is mdp.ReferenceTarget.targets  # also a subclass's, if it keeps it
+            in_order = isinstance(driver, MotorDriver) or (isinstance(driver, SimDriver) and driver.in_order)
+            self.fast = referenced and in_order and len(costs) == len(self.names)  # its commands are `ctrl` itself
+            self.targets = self.model.component(mdp.ReferenceTarget, "action") if self.fast else None
+            self.terms = [costs[name] for name in self.names] if self.fast else []
+            # --- the commands' bounds about the action's reference, for `clamp_draws` ---
+            if env.config.actions.fn is mdp.ReferenceTarget.targets:
+                action = env.component(mdp.ReferenceTarget, "action")  # the env's: current when a plan starts
+                self.ref, self.bounds = wp.from_torch(action.ref.contiguous()), wp.from_torch(action.bounds)
+            else:
+                self.ref, self.bounds = (
+                    wp.zeros((1, 1, n), dtype=float),
+                    wp.array(np.tile([-np.inf, np.inf], (n, 1)), dtype=float),
+                )
+            # --- buffers ---
+            self.snapshot = env.get_state()  # the env's state, which every rollout starts from
+            self.action = wp.zeros((1, batch_size * worlds, n), dtype=float)  # the rollouts' action this step
+            self.commands = wp.zeros((config.ctrl_steps, batch_size, n), dtype=float)
+            self.draw_cost = wp.zeros(batch_size * worlds, dtype=float)
+            self.costs = wp.zeros((max(config.max_iterations, 1), batch_size, 2), dtype=float)
+            """Each iteration's plan cost (draw zero) and cheapest-draw cost, per world."""
+            nodes = wp.zeros((batch_size, num_nodes * n), dtype=wp.float32)
+        self.plan_values = VarValues({_Key.NODES: VectorVar(nodes)})
         self.execution = self.plan_values.get(_Key.NODES).x
         self.shifted = wp.zeros_like(self.execution)
-        self.best_draw_mask = wp.zeros(batch_size, dtype=wp.int32)
         self.graphs = {}
-        self.terms = {}
-        self.t0 = 0
-        self.iteration = 0
-        self.scales = np.reshape([[r, config.terminal_scale if t is None else t] for _, r, t in config.terms], (-1, 2))
-        if not mppi:  # iLQR on commands held for `node_steps`, first the reference's, from the instances' states
-            from robokit.opt.ilqr_optimizer import ILQROptimizer, ILQROptimizerConfig
-            from robokit.sim.dynamics import SimDynamics
-
-            if config.control_map is not None:
-                raise ValueError("planner 'ilqr' takes commands as controls: no control_map")
-            dynamics = SimDynamics(sim, config.node_steps)
-            dynamics.ctrl_range = bounds
-            ilqr_config = config.ilqr or ILQROptimizerConfig(improve=True, feedback_cap=0.1, min_regularization=30.0)
-            ilqr_config = dataclasses.replace(ilqr_config, max_iter=config.max_iterations)
-            self.ilqr = ILQROptimizer(dynamics, [term for term, _, _ in config.terms], ilqr_config, scales=self.scales)
-            self.ilqr_start = dynamics.build_state(self.state["qpos"], self.state["qvel"], self.state["act"])
-            ref = ctrl_ref[:, np.minimum(np.arange(0, config.horizon_steps, config.node_steps), ctrl_ref.shape[1] - 1)]
-            self.ilqr_plan = VectorVar(wp.array(np.clip(ref, *bounds.T).reshape(batch_size, -1), dtype=float))
-            return
-        # --- MPPI: node noise grows from ctrl_std at the first free node to std_growth times it at the last ---
-        ctrl_std = np.broadcast_to(config.ctrl_std, nu)
-        ramp = np.minimum(np.arange(num_nodes - 1) / max(config.horizon_steps // config.node_steps - 1, 1), 1.0)
-        node_std = np.vstack([np.zeros(nu), config.std_growth ** ramp[:, None] * ctrl_std])
-        if isinstance(basis, str) and basis == "zero" or config.draw_first_node:  # else it holds the last command
-            node_std[0] = ctrl_std
-        mask = wp.array(node_std.reshape(-1) > 0, dtype=wp.float32)
-        sampler_config = GaussianSamplerConfig(
-            var_key=_Key.NODES, num_draws=self.num_samples, init_std=0.0, min_std=config.min_std,
-            gamma=config.std_gamma, seed=config.seed, elite_ratio=config.elite_ratio, mean_elites=True,
-            noise_decay=config.noise_decay, wide_ratio=config.wide_ratio, wide_scale=config.wide_scale,
+        self._revision = getattr(self.model.sim, "graph_revision", None)  # Sim's
+        # --- fixed node noise, `std_growth` times larger at the last node; plans move to their draws' weighted mean ---
+        ramp = np.clip((np.arange(num_nodes) - 1) / max(config.horizon_steps // config.node_steps - 1, 1), 0, 1)
+        std = config.ctrl_std
+        if isinstance(std, dict):  # by name: each action's first regex that matches ("" matches every name)
+            std = [next(v for k, v in std.items() if re.search(k, a)) for a in env.action_names]
+        node_std = (config.std_growth ** ramp[:, None] * np.broadcast_to(std, n)).astype(np.float32)
+        if not (isinstance(basis, str) and basis == "zero"):  # it holds the last action, but for its drawn share
+            node_std[0] *= np.broadcast_to(np.asarray(config.first_node_noise, np.float32), n)
+        self.sampler = GaussianSampler(
+            config.num_samples, num_nodes * n, batch_size, init_std=0.0, min_std=0.0, gamma=config.std_gamma,
+            temperature=config.temperature, seed=config.seed, noise_decay=config.noise_decay,
+            elite_ratio=config.elite_ratio, mean_elites=True, wide_ratio=config.wide_ratio,
+            wide_scale=config.wide_scale, device=self.device, var_key=_Key.NODES,
         )  # fmt: skip
-        solver_config = PopulationSolverConfig(  # SimMPC captures its own step graphs, per `config.cuda_graph_mode`
-            stages=[Stage(config.max_iterations)], samplers=[sampler_config], cuda_graph_mode="none",
-            min_improvement=config.min_improvement, patience=config.patience,
-        )  # fmt: skip
-        self.solver = PopulationSolver([self], solver_config, self.device, active_dof_mask=mask)
-        self.solver.setup(self.plan_values)  # scores the plans once, which captures the rollout graphs
-        self.check = config.stages is None  # on the first plan's rollouts, from a given state
-        self.sampler = cast(GaussianSampler, self.solver.samplers[0])
-        self.node_std = np.tile(node_std.reshape(1, -1), (batch_size, 1))  # the configured noise
-        self.sampler.std_reset.assign(self.node_std)
-        self.sampler.reset()
-        self.sampler.lower = wp.zeros_like(self.execution)  # the sampler clamps the draws to the command bounds
-        self.sampler.upper = wp.zeros_like(self.execution)
+        with wp.ScopedDevice(self.device):
+            self.node_std = wp.array(np.tile(node_std.reshape(1, -1), (batch_size, 1)), dtype=wp.float32)
+        wp.copy(self.sampler.std_reset, self.node_std)
+        if config.clamp_draws:  # the bounds the sampler clamps the draws to, set each plan
+            self.sampler.lower, self.sampler.upper = wp.zeros_like(self.execution), wp.zeros_like(self.execution)
 
-    def _build(self, worlds: str, nodes: wp.array, spans: set):
-        """Resolve the costs on a world set and capture its reset and one-step graphs, each run once first: the reset copies the instances' states in with replica noise and settles them with zero controls; the step writes, maps and clips the commands, steps and adds the costs."""
-        config = self.config
-        sim = self.sims[worlds]
-        data = sim.data
-        instance_worlds = self.instance_worlds[worlds]
-        context = sim_context(sim)
-        context[SimContext.CLOCK] = self.clock
-        context[SimContext.WORLDS_PER_INSTANCE] = instance_worlds
-        context[SimContext.NUM_INSTANCES] = self.batch_size
-        terms = [copy.copy(term) for term, _, _ in config.terms]
-        for term in terms:
-            term.resolve(None, context)
-        scales = wp.array(self.scales, dtype=float)  # each term's running and terminal scales
-        term_cost = wp.zeros((len(terms), sim.nworld), dtype=float)
-        self.terms[worlds] = terms, term_cost, scales  # kept alive for the graphs
-        state = self.state
+    def _build(self, nodes: wp.array):
+        """Capture the rollouts' reset, action and scoring graphs; the sim's step keeps its own, which stops early."""
+        import torch
+
+        config, model, worlds = self.config, self.model, self.batch_size * self.config.num_samples
+        values, action = wp.to_torch(self.term_cost), wp.to_torch(self.action)[0]
 
         def reset():
             self.clock[1:2].zero_()
-            self.rollout_cost.zero_()
-            inputs = [state["qpos"], state["qvel"], self.qpos_std, self.qvel_std, config.num_replicas, instance_worlds]
-            inputs += [config.seed, self.clock, self.counter]
-            wp.launch(_set_broadcast_state_kernel, dim=sim.nworld, inputs=inputs, outputs=[data.qpos, data.qvel])
-            data.ctrl.zero_()
-            wp.launch(_set_value_kernel, dim=sim.opt.timestep.shape, inputs=[self.dt], outputs=[sim.opt.timestep])
-            for name, out in (("act", data.act), ("qacc_warmstart", data.qacc_warmstart), ("time", data.time)):
-                if name == "time":  # after settling: the rollouts start at the state's time
-                    for _ in range(config.settle_steps):
-                        sim.step()
-                out = out.reshape((sim.nworld, -1))
-                wp.launch(_set_broadcast_kernel, dim=out.shape, inputs=[state[name], instance_worlds], outputs=[out])
+            self.draw_cost.zero_()
+            model.set_state(self.snapshot)
 
-        def step(ticks: int):
-            timestep = sim.opt.timestep
-            wp.launch(_set_value_kernel, dim=timestep.shape, inputs=[ticks * self.dt], outputs=[timestep])
-            inputs = [nodes, self.interpolation, self.ctrl_ref, self.clock]
-            inputs += [config.num_replicas, instance_worlds, self.command_bounds]
-            ctrl = data.ctrl.reshape((1, *data.ctrl.shape))
-            wp.launch(_compute_ctrl_kernel, dim=(sim.nworld, 1, self.nu), inputs=inputs, outputs=[ctrl])
-            if config.control_map is not None:
-                config.control_map(sim, self.clock)
-            wp.launch(_set_clipped_ctrl_kernel, dim=data.ctrl.shape, inputs=[self.ctrl_limits], outputs=[data.ctrl])
-            sim.step()
-            term_cost.zero_()
+        def act():
+            wp.launch(
+                _compute_action_kernel, (worlds, 1, self.n), [nodes, self.interpolation, self.clock], [self.action]
+            )
+            model.act(action)
+
+        def score():
+            model.score()
+            if self.names:
+                torch.stack([model.reward_values[name] for name in self.names], out=values)
+            wp.launch(_compute_step_cost_kernel, worlds, [self.term_cost, self.scales, self.clock], [self.draw_cost])
+
+        def score_act():  # one launch for a step's scoring and the next one's action (unused after the last step)
+            score()
+            act()
+
+        rt, steps, ctrl = self.targets, wp.from_torch(model.steps), model.sim.data.ctrl
+        terms = [cost.term for cost in self.terms]
+
+        def fast_step():  # the same step in Warp launches alone, as one Warp graph
+            wp.launch(
+                _compute_action_kernel, (worlds, 1, self.n), [nodes, self.interpolation, self.clock], [self.action]
+            )
+            rt.write(model, self.action[0], ctrl)
+            model.sim.step()
+            wp.launch(_tick_steps_kernel, worlds, outputs=[steps])
+            self.term_cost.zero_()
             for i, term in enumerate(terms):
-                term.compute_weighted_cost(None, out_cost=term_cost[i])
-            inputs = [term_cost, scales, self.clock, ticks]
-            wp.launch(_compute_step_cost_kernel, dim=sim.nworld, inputs=inputs, outputs=[self.rollout_cost])
+                term.compute_weighted_cost(None, out_cost=self.term_cost[i])
+            wp.launch(_compute_step_cost_kernel, worlds, [self.term_cost, self.scales, self.clock], [self.draw_cost])
 
-        bodies = {worlds + "_reset": reset, **{f"{worlds}_{t}": partial(step, t) for t in spans}}
-        for name, body in bodies.items():
+        bodies = [("reset", reset), ("act", act), ("step", model.sim.step), ("score_act", score_act)]
+        if self.fast:
+            bodies = [("reset", reset), ("act", lambda: None), ("step", fast_step), ("score_act", lambda: None)]
+        for name, body in bodies:
             body()
-            if self.device.is_cuda and self.config.cuda_graph_mode == "step":
-                with wp.ScopedCapture() as capture:
+            if not self.device.is_cuda or config.cuda_graph_mode != "step":
+                self.graphs[name] = body
+            elif body is fast_step:  # Warp's own capture, in which the sim's solver may stop early
+                with wp.ScopedCapture(self.device) as capture:
                     body()
-                self.graphs[name] = partial(wp.capture_launch, capture.graph)
+                self.graphs[name] = lambda graph=capture.graph: wp.capture_launch(graph)
+            elif name == "reset" or not (self.fast or body == model.sim.step):  # torch's; the sim's step keeps its own
+                graph = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(graph), wp.ScopedStream(wp.stream_from_torch(), sync_enter=False):
+                    body()
+                self.graphs[name] = graph.replay
             else:
                 self.graphs[name] = body
+        if self._revision is not None:  # the graphs read the arrays as capturing left them
+            self._revision = model.sim.graph_revision
 
-    @staticmethod
-    def _schedule(dt: Any) -> List[Tuple[float, Optional[float]]]:
-        """A stage's dt as `(fraction of the horizon it runs to, dt)` pairs."""
-        return list(dt) if isinstance(dt, (list, tuple)) else [(1.0, dt)]
-
-    def _segments(self, dt: Any) -> List[Tuple[int, int]]:
-        """Runs of (sim steps per physics step, physics steps) along the horizon for a stage's dt; each part's remainder first, at the timestep."""
-        horizon, start, runs = self.config.horizon_steps, 0, []
-        for until, part_dt in self._schedule(dt):
-            k, end = round((part_dt or self.dt) / self.dt), round(until * horizon)
-            runs += [(1, (end - start) % k), (k, (end - start) // k)]
-            start = end
-        return [(t, n) for t, n in runs if n]
-
-    def compute_weighted_cost(self, var_values: Optional[VarValues], *, out_cost: wp.array):
-        """Add each node row's rollout cost: draws in the rollout worlds, moved plans in the validation worlds."""
-        nodes = cast(VectorVar, cast(VarValues, var_values).get(_Key.NODES)).x
-        is_rollout = nodes.shape[0] > self.batch_size
-        worlds = "rollout" if is_rollout else "validation"
-        plans = [self._segments(stage.dt) for stage in self.stages for _ in range(stage.iters)]
-        if worlds + "_reset" not in self.graphs:
-            self._build(worlds, nodes, {1, 2, 4, *(t for plan in plans for t, _ in plan)})
-        if is_rollout:
-            self.iteration += 1
-        self.counter.fill_(self.iteration - 1)
-        # this iteration's stage: a plan of other than `max_iterations` runs the stages' last iterations, the first stage longer or cut; the moved plans step at the timestep
-        index = max(self.iteration - 1 + len(plans) - self.solver.config.num_iters, 0)
-        ends, horizon, check = {}, self.config.horizon_steps, self.check and is_rollout
-        split = {k: [(0.25, None), (1.0, k * self.dt)] for k in (4, 2)}  # auto's: the first quarter at the timestep
-        for k in (4, 2, 1) if check else (None,):  # auto, once: the same draws at each k
-            plan = self._segments(split.get(k)) if check else plans[index] if is_rollout else [(1, horizon)]
-            self.graphs[worlds + "_reset"]()
-            for t, steps in plan:
-                for _ in range(steps):
-                    self.graphs[f"{worlds}_{t}"]()
-            if check:
-                ends[k] = self.sims[worlds].data.qpos.numpy().reshape(self.batch_size, -1, self.model.nq)
-        if check:  # the coarsest whose draws end within 11% of their spread of the fine ones
-            spread = np.linalg.norm(ends[1] - ends[1].mean(1, keepdims=True), axis=-1).mean(1)
-            error = {k: np.median(np.linalg.norm(ends[k] - ends[1], axis=-1), axis=1) / spread for k in (4, 2)}
-            coarse = next((k for k in (4, 2) if np.all(error[k] <= 0.11)), 1)
-            self.stages, self.check = [SimMPCStage(self.config.max_iterations, split.get(coarse))], False
-        last = plan[-1][0]  # the last step's sim steps, whose running cost the terminal one replaces
-        _, term_cost, scales = self.terms[worlds]
-        num_rows = self.num_samples if is_rollout else 1
-        iteration = self.iteration - 1 if is_rollout else -1  # validation records no history
-        inputs = [term_cost, scales, horizon, last, num_rows]
-        inputs += [self.config.num_replicas, iteration]
-        outputs = [self.rollout_cost, out_cost, self.history]
-        wp.launch(_compute_draw_cost_kernel, dim=self.batch_size, inputs=inputs, outputs=outputs)
-
-    def _optimize(self, t0: int) -> List[dict]:
-        """Refine every instance's plan from sim step `t0`; return each instance's iterations and costs."""
-        config = self.config
-        num_replicas = config.num_replicas
-        self.clock.assign([t0, 0, config.horizon_steps])
-        first_plan = t0 == 0 and config.init_iterations > 0
-        self.solver.config.stages = [Stage(config.init_iterations if first_plan else config.max_iterations)]
-        self.t0 = t0
-        self.iteration = 0
-        self.sampler.epoch.fill_(t0 // config.ctrl_steps)
-        if t0 == 0:  # an earlier episode's carried noise
-            self.sampler.std_reset.assign(self.node_std)
-        ctrl_ref, bounds = self._host["ctrl_ref"], self._host["bounds"]  # the bounds as offsets from each node's ref
-        node_ref = ctrl_ref[:, np.minimum(t0 + np.arange(self.num_nodes) * config.node_steps, ctrl_ref.shape[1] - 1)]
-        self.sampler.lower.assign((bounds[:, 0] - node_ref).reshape(self.batch_size, -1))
-        self.sampler.upper.assign((bounds[:, 1] - node_ref).reshape(self.batch_size, -1))
-        self.solver.solve(self.plan_values)
-        history = self.history.numpy()[: self.iteration].transpose(1, 0, 2)
-        # the solver scored the moved plans last; execute one unless it costs `best_draw_margin` temperatures more
-        validation_cost = self.rollout_cost.numpy()[: self.batch_size * num_replicas]
-        mean_costs = validation_cost.reshape(self.batch_size, num_replicas).mean(axis=1)
-        temperatures = self.sampler.temperatures.numpy().astype(np.float64)
-        best_costs = history[:, -1, 1].astype(np.float64)
-        executed_means = mean_costs.astype(np.float64) <= best_costs + config.best_draw_margin * temperatures
-        best_draws = cast(VectorVar, cast(VarValues, self.sampler.best_draws).get(_Key.NODES)).x
-        self.best_draw_mask.assign(~executed_means)
-        masked_copy(self.best_draw_mask, best_draws, self.execution)
-        scales = np.ones(self.batch_size)
-        if config.std_range is not None and self.solver.config.num_iters == 1:  # carry the refit spread, one scale
-            drawn = self.node_std[0] > 0
-            ratios = self.sampler.std.numpy()[:, drawn] / self.node_std[:, drawn]
-            scales = np.clip(np.sqrt(np.mean(ratios**2, axis=1)), *config.std_range)
-            self.sampler.std_reset.assign(scales[:, None] * self.node_std)
-        return [
-            dict(t0=t0, iterations=self.iteration, plan_cost=float(costs[-1, 0]), best_cost=float(costs[-1, 1]),
-                 history=[(float(plan), float(best)) for plan, best in costs], mean_cost=float(mean_cost),
-                 executed_mean=bool(executed_mean), rollout_evaluations=self.iteration * self.num_samples + 1,
-                 temperature=float(temperature), std_scale=float(scale))
-            for costs, mean_cost, executed_mean, temperature, scale in zip(history, mean_costs, executed_means,
-                                                                           temperatures, scales)
-        ]  # fmt: skip
-
-    def plan(self, data: Any, t0: int) -> Tuple[wp.array, List[dict]]:
-        """Refine every instance's plan from its state at sim step `t0`; return its next `ctrl_steps` commands.
+    def get_action(self, obs: Any = None) -> Any:
+        """Refine every world's plan from the env's state; return its next `ctrl_steps` actions.
 
         Args:
-            data: Each instance's `time`, `qpos`, `qvel`, `act` and `qacc_warmstart`, `(batch_size, ...)` arrays: e.g. the executing simulator's `data`, or a `mujoco.MjData` for one instance.
-            t0: The state's sim step, which indexes `ctrl_ref` and the costs' references.
+            obs: Unused: the plan starts from the env's whole state, at its first world's step.
 
         Returns:
-            The commands, `(ctrl_steps, batch_size, nu)` before any `control_map`, in a buffer the next call reuses, and each instance's plan info (`t0`, `iterations`, `plan_cost`, `best_cost`, ...).
+            The actions `(ctrl_steps, num_envs, len(action_names))`, a torch view of a reused buffer; then see `costs`.
         """
-        for out, value in zip(self.state.values(), (data.time, data.qpos, data.qvel, data.act, data.qacc_warmstart)):
-            if isinstance(value, wp.array):
-                wp.copy(out, value.reshape(out.shape))
-            else:
-                out.assign(np.reshape(value, out.shape))
-        if self.config.planner == "ilqr":  # from the last plan shifted to `t0` (after the first); then its first knots
-            steps, ref, bounds = self.config.node_steps, self._host["ctrl_ref"], self._host["bounds"]
-            shift = (t0 - self.t0) / steps if self.t0 < t0 else None
-            if shift and self.config.ctrl_steps > steps:  # several knots a plan, as mjbatch: open loop, reference after
-                plan, new = self.ilqr_plan.x.numpy().reshape(self.batch_size, -1, self.nu), int(shift)
-                times = np.minimum(t0 + (plan.shape[1] - new + np.arange(new)) * steps, ref.shape[1] - 1)
-                plan, shift = np.concatenate([plan[:, new:], np.clip(ref[:, times], *bounds.T)], axis=1), None
-                self.ilqr_plan.x.assign(plan.reshape(self.batch_size, -1))
-            self.ilqr.set_start(self.ilqr_start, t0)
-            _, costs = self.ilqr.solve(self.ilqr_plan, shift=shift)
-            self.t0 = t0
-            plan = self.ilqr_plan.x.numpy().reshape(self.batch_size, -1, self.nu)
-            self.commands.assign(plan[:, np.arange(self.config.ctrl_steps) // steps].transpose(1, 0, 2))
-            return self.commands, [dict(t0=t0, plan_cost=float(c) / self.config.horizon_steps) for c in costs.numpy()]
-        infos = self._optimize(t0)
-        self.clock.assign([t0, 0, 0])
-        inputs = [self.execution, self.interpolation, self.ctrl_ref, self.clock, 1, 1, self.command_bounds]
-        dim = (self.batch_size, self.config.ctrl_steps, self.nu)
-        wp.launch(_compute_ctrl_kernel, dim=dim, inputs=inputs, outputs=[self.commands])
-        inputs = [self.execution, self.shift]  # the plans from `t0 + ctrl_steps` on
-        wp.launch(_compute_shifted_nodes_kernel, dim=self.shifted.shape, inputs=inputs, outputs=[self.shifted])
-        wp.copy(self.execution, self.shifted)
-        return self.commands, infos
+        config, env, sampler = self.config, self.env, self.sampler
+        steps = wp.from_torch(env.steps)
+        for name, value in env.get_state().items():
+            if name in self.snapshot:
+                self.snapshot[name].copy_(value)
+        with wp.ScopedDevice(self.device):
+            inputs = [steps, config.horizon_steps, config.ctrl_steps]
+            wp.launch(_set_clock_kernel, dim=1, inputs=inputs, outputs=[self.clock, sampler.epoch])
+            if config.clamp_draws:
+                inputs = [self.ref, self.clock, config.node_steps, self.bounds]
+                wp.launch(_set_node_bounds_kernel, self.execution.shape, inputs, [sampler.lower, sampler.upper])
+            sampler.reset()
+            if self._revision is not None and self._revision != self.model.sim.graph_revision:  # arrays replaced
+                self.graphs, self._revision = {}, self.model.sim.graph_revision
+            draws = sampler.sample(self.plan_values, None)
+            if not self.graphs:
+                self._build(draws.get(_Key.NODES).x)
+            for iteration in range(config.max_iterations):
+                self.graphs["reset"]()
+                self.graphs["act"]()
+                for _ in range(config.horizon_steps):
+                    self.graphs["step"]()
+                    self.graphs["score_act"]()
+                inputs = [self.term_cost, self.scales, config.horizon_steps, config.num_samples, config.temperature]
+                outputs = [self.draw_cost, sampler.temperatures, self.costs]
+                wp.launch(_compute_draw_cost_kernel, dim=self.batch_size, inputs=[*inputs, iteration], outputs=outputs)
+                draws = sampler.sample(draws, self.draw_cost)  # moves the plans, then draws again
+            if config.std_range is not None:  # the next plan's noise
+                inputs = [sampler.std, self.node_std, *config.std_range]
+                wp.launch(_set_carried_std_kernel, self.batch_size, inputs, [sampler.std_reset])
+            wp.launch(
+                _set_clock_kernel, dim=1, inputs=[steps, 0, config.ctrl_steps], outputs=[self.clock, sampler.epoch]
+            )
+            dim = (self.batch_size, config.ctrl_steps, self.n)
+            wp.launch(_compute_action_kernel, dim, [self.execution, self.interpolation, self.clock], [self.commands])
+            inputs = [self.execution, self.shift]  # the plans from `t0 + ctrl_steps` on
+            wp.launch(_compute_shifted_nodes_kernel, dim=self.shifted.shape, inputs=inputs, outputs=[self.shifted])
+            wp.copy(self.execution, self.shifted)
+        return wp.to_torch(self.commands)
 
-    def execute(
-        self, sim: "Sim", num_steps: int, callback: Optional[Callable[[List[dict]], None]] = None
-    ) -> Tuple[List[Dict[str, np.ndarray]], List[List[dict]]]:
-        """Run the planner in closed loop on `sim`, one world per instance, for `num_steps` sim steps: each control period plans from `sim`'s state, then steps `sim` through the commands, mapped by the config's `control_map` and clipped to the controls MuJoCo applies, and calls `callback` with every instance's plan info.
+    def run(self, steps: int) -> "torch.Tensor":
+        """Reset the env and the plans; plan and step through each plan's actions until `steps` steps have run.
+
+        Args:
+            steps: The env steps to run; the last plan's actions past them are dropped.
 
         Returns:
-            Each instance's rows, `time`, `qpos`, `qvel`, `ctrl` and `sensordata` (after the step), each `(num_steps, ...)`, and its plan info per control period.
+            Each world's `qpos` before the first step and after each, `(num_envs, steps + 1, nq)`.
         """
-        data, control_map = sim.data, self.config.control_map
-        clock = wp.zeros(3, dtype=int)  # [t0, k, 0] for `control_map`
-        names, plans = ("time", "qpos", "qvel", "ctrl", "sensordata"), []
-        rows = {name: wp.empty((num_steps, *getattr(data, name).shape), dtype=float) for name in names}  # no syncs
-        for t0 in range(0, num_steps, self.config.ctrl_steps):
-            commands, infos = self.plan(data, t0)
-            for k in range(min(self.config.ctrl_steps, num_steps - t0)):
-                wp.copy(data.ctrl, commands[k])
-                if control_map is not None:
-                    clock.assign([t0, k, 0])
-                    control_map(sim, clock)
-                wp.launch(_set_clipped_ctrl_kernel, dim=data.ctrl.shape, inputs=[self.ctrl_limits], outputs=[data.ctrl])
-                for name in names:
-                    if name == "sensordata":  # after the step
-                        sim.step()
-                    if rows[name].size:  # no sensors: no sensordata
-                        wp.copy(rows[name][t0 + k], getattr(data, name))
-            plans.append(infos)
-            if callback is not None:
-                callback(infos)
-        rows = {name: np.moveaxis(x.numpy(), 0, 1) for name, x in rows.items()}  # (nworld, num_steps, ...)
-        return [{name: x[i] for name, x in rows.items()} for i in range(sim.nworld)], [list(p) for p in zip(*plans)]
+        import torch
+
+        env = self.env
+        self.reset()
+        obs, _ = env.reset()
+        qpos = [env.sim.data.torch.qpos.clone()]
+        for t0 in range(0, steps, self.config.ctrl_steps):
+            for action in self.get_action(obs)[: steps - t0]:
+                obs, *_ = env.step(action)
+                qpos.append(env.sim.data.torch.qpos.clone())
+        return torch.stack(qpos, 1)
+
+    def reset(self):
+        """A new episode: zero plans, the configured noise and `config.seed`."""
+        self.execution.zero_()
+        wp.copy(self.sampler.std_reset, self.node_std)
+        self.sampler.seed = self.config.seed
 
 
-__all__ = ["SimMPC", "sim_context"]
+__all__ = ["SimMPC"]

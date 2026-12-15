@@ -1,14 +1,14 @@
-"""Process one mesh or a directory in Docker, with multiprocessing for directories.
+# /// script
+# requires-python = ">=3.8"
+# dependencies = []  # the host needs only the standard library; CoACD runs inside the Docker image
+# ///
+"""Manifold, decompose and simplify one mesh or a directory of meshes inside a Docker container.
 
-Pipeline:
-1. Build CoACD and ACVD in the Docker image.
-2. Manifold, decompose, and simplify meshes inside the container.
-
-Usage (host):
-    python scripts/geom/mesh/process_mesh.py /path/to/mesh.obj -o /path/to/output/
-    python scripts/geom/mesh/process_mesh.py /path/to/meshes/ -o /path/to/output/ --workers 4
-    python scripts/geom/mesh/process_mesh.py mesh.stl -o out/ --steps manifold decompose simplify
-    python scripts/geom/mesh/process_mesh.py meshes/ -o out/ --extensions .obj,.stl
+Usage:
+    uv run scripts/geom/mesh/process_mesh.py /path/to/mesh.obj -o /path/to/output/
+    uv run scripts/geom/mesh/process_mesh.py /path/to/meshes/ -o /path/to/output/ --workers 4
+    uv run scripts/geom/mesh/process_mesh.py mesh.stl -o out/ --steps manifold decompose simplify
+    uv run scripts/geom/mesh/process_mesh.py meshes/ -o out/ --extensions .obj,.stl
 """
 
 import argparse
@@ -56,7 +56,8 @@ def process_mesh(
     stem = mesh_path.stem
 
     mesh = trimesh.load(str(mesh_path), force="mesh")
-    assert len(mesh.faces) > 0 and len(mesh.vertices) > 0
+    assert len(mesh.faces) > 0
+    assert len(mesh.vertices) > 0
 
     if "manifold" in steps:
         verts, faces = coacd.run_manifold(

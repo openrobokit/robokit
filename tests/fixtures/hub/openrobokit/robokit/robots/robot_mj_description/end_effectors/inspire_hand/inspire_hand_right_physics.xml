@@ -1,0 +1,150 @@
+<mujoco model="inspire_hand_right_physics">
+  <compiler angle="radian"/>
+
+  <option timestep="0.01" integrator="implicitfast" iterations="20"/>
+
+  <default>
+    <default class="right_main">
+      <joint armature="1"/>
+      <geom contype="0" conaffinity="0" condim="1" density="800"/>
+      <site group="3" rgba="1 0 0 1"/>
+      <general biastype="affine" gainprm="300" biasprm="0 -300 1"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <body name="right_mount">
+      <joint name="right_pos_x" type="slide" armature="1" axis="1 0 0"/>
+      <joint name="right_pos_y" type="slide" armature="1" axis="0 1 0"/>
+      <joint name="right_pos_z" type="slide" armature="1"/>
+      <joint name="right_rot_x" armature="1" axis="1 0 0"/>
+      <joint name="right_rot_y" armature="1" axis="0 1 0"/>
+      <joint name="right_rot_z" armature="1"/>
+      <camera name="right_front" quat="0.0150738 0.00673439 0.407848 0.912901" pos="0.031 0.941 0.844" mode="trackcom"/>
+      <light pos="0 0 3" type="directional"/>
+      <body name="right_right_hand_base" gravcomp="1">
+        <geom name="right_collision_hand_right_palm_0" size="0.01 0.04 0.04" pos="0 -0.1 0" type="box" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+        <geom size="0.0275025 0.0408973 0.0711122" pos="0.00138042 -0.0703118 0.00118672" quat="0.712874 0.700714 -0.00948524 0.0268387" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+        <geom size="0.0275025 0.0408973 0.0711122" pos="0.00138042 -0.0703118 0.00118672" quat="0.712874 0.700714 -0.00948524 0.0268387" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+        <site name="right_palm" size="0.01 0.02 0.03" pos="0 -0.06 0" quat="0 0 -0.707107 0.707107" type="box" group="3" rgba="1 0 0 1"/>
+        <camera name="right_right_track" quat="0.506363 0.51196 0.493349 0.487956" pos="0.868 -0.348 -0.175"/>
+        <body name="right_right_thumb_proximal_base" pos="-0.01696 -0.0691 -0.02045" quat="0.499998 0.5 -0.5 0.500002">
+          <inertial pos="-0.0048064 0.0009382 -0.00757" quat="0.515015 0.680854 0.408023 0.323596" mass="0.0018869" diaginertia="8.66026e-08 6.8732e-08 4.94194e-08"/>
+          <joint name="right_right_thumb_proximal_yaw_joint" range="-0.1 1.3" armature="1" axis="0 0 -1"/>
+          <geom size="0.00627095 0.00877361 0.0120613" pos="-0.00315281 -7.87679e-06 -0.00785395" quat="0.507123 0.694953 0.401435 0.314193" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+          <geom size="0.00627095 0.00877361 0.0120613" pos="-0.00315281 -7.87679e-06 -0.00785395" quat="0.507123 0.694953 0.401435 0.314193" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+          <body name="right_right_thumb_proximal" pos="-0.0088099 0.010892 -0.00925" quat="0.0996843 0.0996847 0.700046 0.700044">
+            <inertial pos="0.021932 0.012785 -0.0080386" quat="-0.254474 0.660716 0.251893 0.659733" mass="0.0066075" diaginertia="2.78601e-06 2.43933e-06 8.64566e-07"/>
+            <joint name="right_right_thumb_proximal_pitch_joint" range="0 0.5" armature="1"/>
+            <geom size="0.009698 0.0171838 0.0333203" pos="0.0243106 0.0156498 -0.00800341" quat="-0.228203 0.669035 0.228674 0.669346" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+            <geom size="0.009698 0.0171838 0.0333203" pos="0.0243106 0.0156498 -0.00800341" quat="-0.228203 0.669035 0.228674 0.669346" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+            <geom name="right_collision_hand_right_thumb_1" size="0.01 0.0317451" pos="0.022392 0.0163635 -0.005" quat="0.707107 0.420197 -0.568713 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+            <body name="right_right_thumb_intermediate" pos="0.04407 0.034553 -0.0008">
+              <inertial pos="0.0095544 -0.0016282 -0.0071997" quat="0.636718 0.307389 -0.636802 0.307548" mass="0.0037847" diaginertia="4.6531e-07 4.48089e-07 2.45661e-07"/>
+              <joint name="right_right_thumb_intermediate_joint" range="0 0.8" armature="1"/>
+              <geom size="0.00810071 0.0112684 0.020914" pos="0.00747702 -0.00140408 -0.00720027" quat="-0.268157 0.654314 0.268093 0.654287" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+              <geom size="0.00810071 0.0112684 0.020914" pos="0.00747702 -0.00140408 -0.00720027" quat="-0.268157 0.654314 0.268093 0.654287" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+              <body name="right_right_thumb_distal" pos="0.020248 0.010156 -0.0012">
+                <inertial pos="0.0092888 0.0049529 -0.0060033" quat="-0.266294 0.655967 0.262806 0.655537" mass="0.0033441" diaginertia="2.0026e-07 1.95247e-07 8.1593e-08"/>
+                <joint name="right_right_thumb_distal_joint" range="0 1.2" armature="1"/>
+                <geom size="0.00735499 0.00759055 0.0151425" pos="0.00835494 0.00452262 -0.00600066" quat="-0.263153 0.655963 0.264648 0.656068" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+                <geom size="0.00735499 0.00759055 0.0151425" pos="0.00835494 0.00452262 -0.00600066" quat="-0.263153 0.655963 0.264648 0.656068" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+                <geom name="right_collision_hand_right_thumb_0" size="0.005 0.0184593" pos="0.0029552 0.0028038 -0.00299511" quat="0.762317 0.454944 -0.460324 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+                <site name="right_thumb_tip" pos="0.0159104 0.0156076 -0.00599021" group="3" rgba="1 0 0 1"/>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="right_right_index_proximal" pos="0.00028533 -0.13653 -0.032268" quat="0.0174454 -0.999848 0 0">
+          <inertial pos="0.0012259 0.011942 -0.0060001" quat="0.50867 0.49121 -0.508643 0.491172" mass="0.0042403" diaginertia="6.9398e-07 6.62871e-07 2.10909e-07"/>
+          <joint name="right_right_index_proximal_joint" range="0 1.7" armature="1"/>
+          <geom size="0.00714713 0.0106 0.0226222" pos="0.000298791 0.0130684 -0.0059997" quat="0.494243 0.50572 -0.494205 0.5057" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+          <geom size="0.00714713 0.0106 0.0226222" pos="0.000298791 0.0130684 -0.0059997" quat="0.494243 0.50572 -0.494205 0.5057" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+          <geom name="right_collision_hand_right_index_1" size="0.005 0.0208339" pos="0.000851 0.011381 -0.005" quat="0.707107 0.705754 -0.0437151 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+          <body name="right_right_index_intermediate" pos="-0.0026138 0.032026 -0.001">
+            <inertial pos="0.0019697 0.019589 -0.005" quat="0.466773 0.531152 -0.466773 0.531153" mass="0.0045683" diaginertia="7.8179e-07 7.72465e-07 8.47212e-08"/>
+            <joint name="right_right_index_intermediate_joint" range="0 1.7" armature="1"/>
+            <geom size="0.00630484 0.00745562 0.0267211" pos="0.00164768 0.0186747 -0.00500032" quat="0.46973 0.528648 -0.469596 0.528549" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+            <geom size="0.00630484 0.00745562 0.0267211" pos="0.00164768 0.0186747 -0.00500032" quat="0.46973 0.528648 -0.469596 0.528549" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+            <geom name="right_collision_hand_right_index_0" size="0.005 0.0221315" pos="0.000439735 0.0216566 -0.00500524" quat="0.70719 0.691851 0.145684 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+            <site name="right_index_tip" pos="-0.00412053 0.0433132 -0.00501047" group="3" rgba="1 0 0 1"/>
+          </body>
+        </body>
+        <body name="right_right_middle_proximal" pos="0.00028533 -0.1371 -0.01295" quat="-3.67321e-06 -1 0 0">
+          <inertial pos="0.001297 0.011934 -0.0060001" quat="0.510131 0.489693 -0.510105 0.489653" mass="0.0042403" diaginertia="6.9397e-07 6.62865e-07 2.10915e-07"/>
+          <joint name="right_right_middle_proximal_joint" range="0 1.7" armature="1"/>
+          <geom size="0.00714713 0.0106 0.0226222" pos="0.00037667 0.0130664 -0.0059997" quat="0.495748 0.504246 -0.495709 0.504225" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+          <geom size="0.00714713 0.0106 0.0226222" pos="0.00037667 0.0130664 -0.0059997" quat="0.495748 0.504246 -0.495709 0.504225" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+          <geom name="right_collision_hand_right_middle_1" size="0.005 0.0208339" pos="0.000851 0.011381 -0.005" quat="0.707107 0.705754 -0.0437151 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+          <body name="right_right_middle_intermediate" pos="-0.0024229 0.032041 -0.001">
+            <inertial pos="0.001921 0.020796 -0.005" quat="0.466148 0.531627 -0.466229 0.531705" mass="0.0050396" diaginertia="9.8384e-07 9.73279e-07 9.14014e-08"/>
+            <joint name="right_right_middle_intermediate_joint" range="0 1.7" armature="1"/>
+            <geom size="0.0062896 0.0074794 0.0284024" pos="0.00135949 0.0203864 -0.00500049" quat="0.469472 0.528418 -0.469863 0.528771" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+            <geom size="0.0062896 0.0074794 0.0284024" pos="0.00135949 0.0203864 -0.00500049" quat="0.469472 0.528418 -0.469863 0.528771" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+            <geom name="right_collision_hand_right_middle_0" size="0.005 0.0237585" pos="0.000365605 0.0233022 -0.00499339" quat="0.707008 0.69362 0.137949 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+            <site name="right_middle_tip" pos="-0.00426879 0.0466043 -0.00498678" group="3" rgba="1 0 0 1"/>
+          </body>
+        </body>
+        <body name="right_right_ring_proximal" pos="0.00028533 -0.13691 0.0062872" quat="0.0261933 0.999657 0 0">
+          <inertial pos="0.001297 0.011934 -0.0060002" quat="0.510129 0.489691 -0.510107 0.489654" mass="0.0042403" diaginertia="6.9397e-07 6.62865e-07 2.10915e-07"/>
+          <joint name="right_right_ring_proximal_joint" range="0 1.7" armature="1"/>
+          <geom size="0.00714713 0.0106 0.0226222" pos="0.00037667 0.0130664 -0.0059997" quat="0.495748 0.504246 -0.495709 0.504225" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+          <geom size="0.00714713 0.0106 0.0226222" pos="0.00037667 0.0130664 -0.0059997" quat="0.495748 0.504246 -0.495709 0.504225" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+          <geom name="right_collision_hand_right_ring_1" size="0.005 0.0208339" pos="0.000851 0.011381 -0.005" quat="0.707107 0.705754 -0.0437151 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+          <body name="right_right_ring_intermediate" pos="-0.0024229 0.032041 -0.001">
+            <inertial pos="0.0021753 0.019567 -0.005" quat="0.469554 0.528695 -0.469554 0.528695" mass="0.0045683" diaginertia="7.8177e-07 7.72448e-07 8.4722e-08"/>
+            <joint name="right_right_ring_intermediate_joint" range="0 1.7" armature="1"/>
+            <geom size="0.00630484 0.00745562 0.0267211" pos="0.00184359 0.0186564 -0.0050004" quat="0.472478 0.526158 -0.472383 0.526096" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+            <geom size="0.00630484 0.00745562 0.0267211" pos="0.00184359 0.0186564 -0.0050004" quat="0.472478 0.526158 -0.472383 0.526096" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+            <geom name="right_collision_hand_right_ring_0" size="0.005 0.0221058" pos="0.00066723 0.021677 -0.00500524" quat="0.707191 0.693309 0.138577 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+            <site name="right_ring_tip" pos="-0.00366554 0.0433541 -0.00501047" group="3" rgba="1 0 0 1"/>
+          </body>
+        </body>
+        <body name="right_right_pinky_proximal" pos="0.00028533 -0.13571 0.025488" quat="0.0523224 0.99863 0 0">
+          <inertial pos="0.001297 0.011934 -0.0060001" quat="0.51013 0.489693 -0.510106 0.489653" mass="0.0042403" diaginertia="6.9397e-07 6.62865e-07 2.10915e-07"/>
+          <joint name="right_right_pinky_proximal_joint" range="0 1.7" armature="1"/>
+          <geom size="0.00714713 0.0106 0.0226222" pos="0.00037667 0.0130664 -0.0059997" quat="0.495748 0.504246 -0.495709 0.504225" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+          <geom size="0.00714713 0.0106 0.0226222" pos="0.00037667 0.0130664 -0.0059997" quat="0.495748 0.504246 -0.495709 0.504225" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+          <geom name="right_collision_hand_right_pinky_1" size="0.005 0.0208339" pos="0.000851 0.011381 -0.005" quat="0.707107 0.705754 -0.0437151 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+          <body name="right_right_pinky_intermediate" pos="-0.0024229 0.032041 -0.001">
+            <inertial pos="0.0024748 0.016203 -0.0050031" quat="0.47398 0.528862 -0.469291 0.524799" mass="0.0035996" diaginertia="4.4867e-07 4.43723e-07 6.56538e-08"/>
+            <joint name="right_right_pinky_intermediate_joint" range="0 1.7" armature="1"/>
+            <geom size="0.00633482 0.00726603 0.0227538" pos="0.00238389 0.0148827 -0.00500006" quat="0.474851 0.524093 -0.47468 0.523948" type="box" contype="0" conaffinity="0" condim="1" group="1" rgba="0.1 0.1 0.1 1" density="0"/>
+            <geom size="0.00633482 0.00726603 0.0227538" pos="0.00238389 0.0148827 -0.00500006" quat="0.474851 0.524093 -0.47468 0.523948" type="box" contype="0" conaffinity="0" condim="1" rgba="0.1 0.1 0.1 1" density="800"/>
+            <geom name="right_collision_hand_right_pinky_0" size="0.005 0.0184372" pos="0.00069633 0.0181388 -0.00500524" quat="0.707207 0.695564 0.126685 0" type="capsule" conaffinity="0" group="3" rgba="0 1 0 1" density="0"/>
+            <site name="right_pinky_tip" pos="-0.00260734 0.0362776 -0.00501047" group="3" rgba="1 0 0 1"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude body1="right_right_hand_base" body2="right_right_index_proximal"/>
+    <exclude body1="right_right_hand_base" body2="right_right_middle_proximal"/>
+    <exclude body1="right_right_hand_base" body2="right_right_ring_proximal"/>
+    <exclude body1="right_right_hand_base" body2="right_right_pinky_proximal"/>
+    <exclude body1="right_right_thumb_proximal" body2="right_right_thumb_distal"/>
+  </contact>
+
+  <actuator>
+    <general name="right_pos_x" joint="right_pos_x" biastype="affine" gainprm="1000" biasprm="0 -1000 -76.9968"/>
+    <general name="right_pos_y" joint="right_pos_y" biastype="affine" gainprm="1000" biasprm="0 -1000 -76.9968"/>
+    <general name="right_pos_z" joint="right_pos_z" biastype="affine" gainprm="1000" biasprm="0 -1000 -76.9968"/>
+    <general name="right_rot_x" joint="right_rot_x" biastype="affine" gainprm="1000" biasprm="0 -1000 -63.3586"/>
+    <general name="right_rot_y" joint="right_rot_y" biastype="affine" gainprm="1000" biasprm="0 -1000 -63.2546"/>
+    <general name="right_rot_z" joint="right_rot_z" biastype="affine" gainprm="1000" biasprm="0 -1000 -63.3532"/>
+    <general name="right_right_thumb_proximal_yaw_position" joint="right_right_thumb_proximal_yaw_joint" ctrlrange="-0.1 1.3" biastype="affine" gainprm="300" biasprm="0 -300 -34.6419"/>
+    <general name="right_right_thumb_proximal_pitch_position" joint="right_right_thumb_proximal_pitch_joint" ctrlrange="0 0.5" biastype="affine" gainprm="300" biasprm="0 -300 -34.6419"/>
+    <general name="right_right_thumb_intermediate_position" joint="right_right_thumb_intermediate_joint" ctrlrange="0 0.8" biastype="affine" gainprm="300" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_thumb_distal_position" joint="right_right_thumb_distal_joint" ctrlrange="0 1.2" biastype="affine" gainprm="300" biasprm="0 -300 -34.641"/>
+    <general name="right_right_index_proximal_position" joint="right_right_index_proximal_joint" ctrlrange="0 1.7" biastype="affine" gainprm="300" biasprm="0 -300 -34.6413"/>
+    <general name="right_right_index_intermediate_position" joint="right_right_index_intermediate_joint" ctrlrange="0 1.7" biastype="affine" gainprm="300" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_middle_proximal_position" joint="right_right_middle_proximal_joint" ctrlrange="0 1.7" biastype="affine" gainprm="300" biasprm="0 -300 -34.6413"/>
+    <general name="right_right_middle_intermediate_position" joint="right_right_middle_intermediate_joint" ctrlrange="0 1.7" biastype="affine" gainprm="300" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_ring_proximal_position" joint="right_right_ring_proximal_joint" ctrlrange="0 1.7" biastype="affine" gainprm="300" biasprm="0 -300 -34.6413"/>
+    <general name="right_right_ring_intermediate_position" joint="right_right_ring_intermediate_joint" ctrlrange="0 1.7" biastype="affine" gainprm="300" biasprm="0 -300 -34.6411"/>
+    <general name="right_right_pinky_proximal_position" joint="right_right_pinky_proximal_joint" ctrlrange="0 1.7" biastype="affine" gainprm="300" biasprm="0 -300 -34.6412"/>
+    <general name="right_right_pinky_intermediate_position" joint="right_right_pinky_intermediate_joint" ctrlrange="0 1.7" biastype="affine" gainprm="300" biasprm="0 -300 -34.641"/>
+  </actuator>
+</mujoco>

@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="output">
+  
+  <link name="base">
+    <inertial>
+      <origin xyz="-5.80059e-09 3.62593e-09 0.0295286" rpy="0 0 0" />
+      <mass value="0.455645" />
+      <inertia ixx="0.000236578" ixy="-5.2921e-06" ixz="7.02366e-11" iyy="0.000293432" iyz="-4.41685e-11" izz="0.000264694" />
+    </inertial>
+    
+    </link>
+  
+  <link name="linear_module">
+    <inertial>
+      <origin xyz="0.0206066 0.0299426 -0.0504181" rpy="0 0 0" />
+      <mass value="0.120713" />
+      <inertia ixx="8.15537e-05" ixy="-1.49917e-05" ixz="1.35255e-05" iyy="6.63359e-05" iyz="2.21256e-05" izz="8.06405e-05" />
+    </inertial>
+    
+    </link>
+  
+  <joint name="tip1" type="prismatic">
+    <origin xyz="0.04395 -0.02615 0.0547" rpy="1.5708 -1.58555e-76 1.5708" />
+    <parent link="base" />
+    <child link="linear_module" />
+    <axis xyz="0 0 1" />
+    <limit effort="10" velocity="10" lower="-0.048" upper="3.46945e-18" />
+  </joint>
+  
+  <link name="linear_module_2">
+    <inertial>
+      <origin xyz="0.0206066 0.0299426 -0.0504181" rpy="0 0 0" />
+      <mass value="0.120713" />
+      <inertia ixx="8.15537e-05" ixy="-1.49917e-05" ixz="1.35255e-05" iyy="6.63359e-05" iyz="2.21256e-05" izz="8.06405e-05" />
+    </inertial>
+    
+    </link>
+  
+  <joint name="tip2" type="prismatic">
+    <origin xyz="-0.04395 0.02615 0.0547" rpy="1.5708 3.82473e-48 -1.5708" />
+    <parent link="base" />
+    <child link="linear_module_2" />
+    <axis xyz="0 0 1" />
+    <limit effort="10" velocity="10" lower="-0.048" upper="2.42861e-17" />
+      <mimic joint="tip1" multiplier="1" offset="0" />
+  </joint>
+</robot>

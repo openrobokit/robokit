@@ -6,7 +6,7 @@ import warp as wp
 
 @wp.func
 def hat_func(v: wp.vec3) -> wp.mat33:
-    """Warp implementation of hat operator (skew-symmetric matrix)"""
+    """Warp implementation of hat operator (skew-symmetric matrix)."""
     return wp.mat33(0.0, -v[2], v[1], v[2], 0.0, -v[0], -v[1], v[0], 0.0)
 
 

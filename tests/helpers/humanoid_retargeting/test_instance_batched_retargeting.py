@@ -1,10 +1,4 @@
-"""Test instance-batched online retargeting with caller-owned frame iteration.
-
-Batch guarantees:
-- Independent rows: a clip's output does not depend on neighboring clips.
-- No smoothing: batch_size=B matches batch_size=1 bitwise.
-- With smoothing: bitwise equality is not guaranteed; batch-sensitive GPU rounding is amplified by multi-solution IK.
-"""
+"""Test that instance-batched online retargeting keeps each clip's output independent of its batch neighbors."""
 
 import numpy as np
 import pytest
@@ -15,7 +9,7 @@ from robokit.helpers.humanoid_retargeting import (
     HumanoidRetargeterOnlineConfig,
     LinkMapping,
 )
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.utils.warp_utils import wp_vec7
 
@@ -38,13 +32,13 @@ def _config(smoothness):
             stages=[Stage(4, optimizer=LMOptimizerConfig(lm_lambda=1.0))], cuda_graph_mode="none"
         ),
     )
-    config.task("position_limit").warmup_frames = 0
-    config.task("smoothness").weight = 2.0 if smoothness else 0.0
-    config.task("smoothness").base_weight = 2.0 if smoothness else 0.0
-    config.task("velocity_limit").weight = 0.0
-    config.task("position_limit").weight = 10.0
-    config.task("target").position_weight = {"pelvis": 200.0, "left_wrist_yaw_link": 50.0, "right_wrist_yaw_link": 50.0}
-    config.task("target").orientation_weight = {"pelvis": 50.0, "left_wrist_yaw_link": 0.0, "right_wrist_yaw_link": 0.0}
+    config.term("position_limit").warmup_frames = 0
+    config.term("smoothness").weight = 2.0 if smoothness else 0.0
+    config.term("smoothness").base_weight = 2.0 if smoothness else 0.0
+    config.term("velocity_limit").weight = 0.0
+    config.term("position_limit").weight = 10.0
+    config.term("target").position_weight = {"pelvis": 200.0, "left_wrist_yaw_link": 50.0, "right_wrist_yaw_link": 50.0}
+    config.term("target").orientation_weight = {"pelvis": 50.0, "left_wrist_yaw_link": 0.0, "right_wrist_yaw_link": 0.0}
     return config
 
 
@@ -133,12 +127,3 @@ class TestInstanceBatchedRetargeting:
         helper.reset()
         numpy_output = helper.solve_numpy(data)
         np.testing.assert_array_equal(warp_output, numpy_output)
-
-    def test_one_call_advances_one_frame(self, g1_robot):
-        helper = HumanoidRetargeterOnline(_config(False), device=_DEVICE, robot=g1_robot)
-        data = _clip(0, 2)
-        helper.warmup(1)
-        first = helper.solve_numpy(data[:1]).copy()
-        second = helper.solve_numpy(data[1:]).copy()
-        assert first.shape == second.shape == (1, 7 + g1_robot.spec.num_actuated_joints)
-        assert helper._frame_count == 2

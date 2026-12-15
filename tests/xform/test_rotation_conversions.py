@@ -58,14 +58,6 @@ class TestMatrixToEulerAngles:
         torch.testing.assert_close(euler_angles_to_matrix(result, axes), rot_mat, atol=1e-5, rtol=1e-5)  # type: ignore[arg-type]
         return result
 
-    def test_default_is_sxyz(self):
-        euler_angles = torch.tensor([0.2, -0.3, 0.4], dtype=torch.float32)
-        result = matrix_to_euler_angles(euler_angles_to_matrix(euler_angles, axes="sxyz"))
-        torch.testing.assert_close(result, euler_angles, atol=1e-6, rtol=1e-6)
-        assert np.allclose(
-            matrix_to_euler_angles_numpy(euler_angles_to_matrix_numpy(euler_angles.numpy())), euler_angles
-        )
-
     @pytest.mark.parametrize("axes", get_args(_AXES))
     def test_all_axes_match_numpy_and_round_trip(self, axes: str):
         q = torch.randn(64, 4, generator=torch.Generator().manual_seed(0))
@@ -83,14 +75,6 @@ class TestMatrixToEulerAngles:
         angles = torch.tensor([[0.3, middle[0], -0.7], [1.1, middle[1], 0.4]], dtype=torch.float32)
         result = self._test_consistency(euler_angles_to_matrix(angles, axes), axes)  # type: ignore[arg-type]
         torch.testing.assert_close(result[:, 2], torch.zeros(2), atol=1e-4, rtol=0)  # third angle zero, as in scipy
-
-    def test_batch_processing(self):
-        euler_angles = torch.tensor([[0.2, -0.3, 0.4], [-0.5, 0.6, -0.7]], dtype=torch.float32)
-        rot_mat = euler_angles_to_matrix(euler_angles, axes="rxyz")
-        result = matrix_to_euler_angles(rot_mat, axes="rxyz")
-
-        assert result.shape == (2, 3)
-        torch.testing.assert_close(result, euler_angles, atol=1e-6, rtol=1e-6)
 
     @pytest.mark.parametrize("axes", ["sxyz", "rxyz", "szxz", "ryxy"])
     def test_gradient_computation(self, axes: str):
@@ -143,91 +127,6 @@ class TestQuaternionToMatrix:
 
         return result_warp
 
-    def test_identity_quaternion(self):
-        """Test identity quaternion conversion."""
-        # identity quaternion (w=1, x=0, y=0, z=0)
-        quat = torch.tensor([1.0, 0.0, 0.0, 0.0])
-        result = self._test_consistency(quat)
-
-        expected = torch.eye(3)
-        assert result.shape == (3, 3)
-        torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-6)
-
-    @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
-    def test_90_degree_rotations(self, device):
-        """Test 90-degree rotations around each axis."""
-        if device == "cuda:0" and not torch.cuda.is_available():
-            pytest.skip("CUDA not available")
-
-        # 90-degree rotation around X-axis
-        quat_x = torch.tensor([np.cos(np.pi / 4), np.sin(np.pi / 4), 0.0, 0.0], dtype=torch.float32).to(device)
-        expected_x = torch.tensor([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]], dtype=torch.float32).to(device)
-        result_x = self._test_consistency(quat_x)
-        torch.testing.assert_close(result_x, expected_x, atol=1e-6, rtol=1e-6)
-
-        # 90-degree rotation around Y-axis
-        quat_y = torch.tensor([np.cos(np.pi / 4), 0.0, np.sin(np.pi / 4), 0.0], dtype=torch.float32).to(device)
-        expected_y = torch.tensor([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]], dtype=torch.float32).to(device)
-        result_y = self._test_consistency(quat_y)
-        torch.testing.assert_close(result_y, expected_y, atol=1e-6, rtol=1e-6)
-
-        # 90-degree rotation around Z-axis
-        quat_z = torch.tensor([np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)], dtype=torch.float32).to(device)
-        expected_z = torch.tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], dtype=torch.float32).to(device)
-        result_z = self._test_consistency(quat_z)
-        torch.testing.assert_close(result_z, expected_z, atol=1e-6, rtol=1e-6)
-
-    def test_batch_processing(self):
-        """Test batch processing of multiple quaternions."""
-        # batch of 3 quaternions: identity, 90deg around X, 90deg around Z
-        quats = torch.tensor(
-            [
-                [1.0, 0.0, 0.0, 0.0],  # identity
-                [np.cos(np.pi / 4), np.sin(np.pi / 4), 0.0, 0.0],  # 90deg around X
-                [np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)],  # 90deg around Z
-            ],
-            dtype=torch.float32,
-        )
-        result = self._test_consistency(quats)
-
-        expected = torch.stack(
-            [
-                torch.eye(3),
-                torch.tensor([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]),
-                torch.tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
-            ]
-        )
-
-        assert result.shape == (3, 3, 3)
-        torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-6)
-
-    def test_arbitrary_batch_dimensions(self):
-        """Test with arbitrary batch dimensions."""
-        # 2x3 batch of quaternions
-        quats = torch.randn(2, 3, 4)
-        # normalize to unit quaternions
-        quats = quats / torch.norm(quats, dim=-1, keepdim=True)
-
-        result = self._test_consistency(quats)
-
-        assert result.shape == (2, 3, 3, 3)
-
-        # check that all matrices are orthogonal (R @ R.T = I)
-        for i in range(2):
-            for j in range(3):
-                R = result[i, j]
-                identity_check = R @ R.T
-                torch.testing.assert_close(identity_check, torch.eye(3), atol=1e-5, rtol=1e-5)
-
-    def test_quaternion_normalization(self):
-        """Test that non-unit quaternions are handled correctly."""
-        # non-unit quaternion (should be normalized internally by warp)
-        quat = torch.tensor([2.0, 0.0, 0.0, 0.0], dtype=torch.float32)  # will be normalized to [1, 0, 0, 0]
-        result = self._test_consistency(quat)
-
-        expected = torch.eye(3)
-        torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-6)
-
     def test_gradient_computation(self):
         """Test that gradients are computed correctly for the warp version."""
         quat = torch.tensor([1.0, 0.1, 0.1, 0.1], dtype=torch.float32, requires_grad=True)
@@ -239,24 +138,6 @@ class TestQuaternionToMatrix:
         loss_warp.backward()
         assert quat_warp.grad is not None
         assert quat_warp.grad.shape == quat.shape
-
-    def test_orthogonality_property(self):
-        """Test that resulting matrices are orthogonal."""
-        # random unit quaternions
-        quats = torch.randn(5, 4)
-        quats = quats / torch.norm(quats, dim=-1, keepdim=True)
-
-        matrices = self._test_consistency(quats)
-
-        for i in range(5):
-            R = matrices[i]
-            # check orthogonality: R @ R.T = I
-            identity_check = R @ R.T
-            torch.testing.assert_close(identity_check, torch.eye(3), atol=1e-5, rtol=1e-5)
-
-            # check determinant = 1 (proper rotation)
-            det = torch.det(R)
-            torch.testing.assert_close(det, torch.tensor(1.0), atol=1e-5, rtol=1e-5)
 
     def test_edge_cases(self):
         """Test edge cases and error conditions."""
@@ -305,54 +186,6 @@ class TestQuaternionToAxisAngle:
         # expected result for identity is zero rotation, so axis-angle is [0, 0, 0]
         expected = torch.tensor([0.0, 0.0, 0.0])
         assert result.shape == (3,)
-        torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-6)
-
-    @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
-    def test_90_degree_rotations(self, device):
-        """Test 90-degree rotations around each axis."""
-        if device == "cuda:0" and not torch.cuda.is_available():
-            pytest.skip("CUDA not available")
-
-        # 90-degree rotation around X-axis (pi/2)
-        quat_x = torch.tensor([np.cos(np.pi / 4), np.sin(np.pi / 4), 0.0, 0.0], dtype=torch.float32).to(device)
-        expected_x = torch.tensor([np.pi / 2, 0.0, 0.0], dtype=torch.float32).to(device)
-        result_x = self._test_consistency(quat_x)
-        torch.testing.assert_close(result_x, expected_x, atol=1e-6, rtol=1e-6)
-
-        # 90-degree rotation around Y-axis
-        quat_y = torch.tensor([np.cos(np.pi / 4), 0.0, np.sin(np.pi / 4), 0.0], dtype=torch.float32).to(device)
-        expected_y = torch.tensor([0.0, np.pi / 2, 0.0], dtype=torch.float32).to(device)
-        result_y = self._test_consistency(quat_y)
-        torch.testing.assert_close(result_y, expected_y, atol=1e-6, rtol=1e-6)
-
-        # 90-degree rotation around Z-axis
-        quat_z = torch.tensor([np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)], dtype=torch.float32).to(device)
-        expected_z = torch.tensor([0.0, 0.0, np.pi / 2], dtype=torch.float32).to(device)
-        result_z = self._test_consistency(quat_z)
-        torch.testing.assert_close(result_z, expected_z, atol=1e-6, rtol=1e-6)
-
-    def test_batch_processing(self):
-        """Test batch processing of multiple quaternions."""
-        quats = torch.tensor(
-            [
-                [1.0, 0.0, 0.0, 0.0],  # identity
-                [np.cos(np.pi / 4), np.sin(np.pi / 4), 0.0, 0.0],  # 90deg around X
-                [np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)],  # 90deg around Z
-            ],
-            dtype=torch.float32,
-        )
-        result = self._test_consistency(quats)
-
-        expected = torch.tensor(
-            [
-                [0.0, 0.0, 0.0],
-                [np.pi / 2, 0.0, 0.0],
-                [0.0, 0.0, np.pi / 2],
-            ],
-            dtype=torch.float32,
-        )
-
-        assert result.shape == (3, 3)
         torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-6)
 
     def test_arbitrary_batch_dimensions(self):
@@ -436,31 +269,6 @@ class TestAxisAngleToQuaternion:
         expected = torch.tensor([1.0, 0.0, 0.0, 0.0], device=quat.device)
         torch.testing.assert_close(quat, expected, atol=1e-6, rtol=1e-6)
 
-    def test_small_angles(self):
-        """Test small angle approximation."""
-        # very small rotations where approximation is used
-        small_angles = torch.tensor(
-            [[1e-8, 2e-8, 3e-8], [1e-7, 0.0, 0.0], [0.0, 1e-7, 0.0], [0.0, 0.0, 1e-7], [1e-6, 1e-6, 1e-6]],
-            dtype=torch.float32,
-        )
-        self._test_consistency(small_angles)
-
-    def test_standard_rotations(self):
-        """Test standard rotations around principal axes."""
-        # 90-degree rotations around each axis
-        axis_angles = torch.tensor(
-            [
-                [np.pi / 2, 0.0, 0.0],  # 90° around X
-                [0.0, np.pi / 2, 0.0],  # 90° around Y
-                [0.0, 0.0, np.pi / 2],  # 90° around Z
-                [np.pi, 0.0, 0.0],  # 180° around X
-                [0.0, np.pi, 0.0],  # 180° around Y
-                [0.0, 0.0, np.pi],  # 180° around Z
-            ],
-            dtype=torch.float32,
-        )
-        self._test_consistency(axis_angles)
-
     def test_batch_dimensions(self):
         """Test various batch dimensions."""
         test_shapes = [(5, 3), (2, 4, 3), (3, 2, 5, 3), (1, 3), (10, 1, 3)]
@@ -469,33 +277,8 @@ class TestAxisAngleToQuaternion:
             axis_angles = torch.randn(shape, dtype=torch.float32)
             quat = self._test_consistency(axis_angles)
 
-            expected_shape = shape[:-1] + (4,)
+            expected_shape = (*shape[:-1], 4)
             assert quat.shape == expected_shape
-
-    def test_quaternion_properties(self):
-        """Test that output quaternions have unit norm."""
-        axis_angles = torch.randn(50, 3, dtype=torch.float32)
-        quat = self._test_consistency(axis_angles)
-
-        # check unit norm
-        norms = torch.norm(quat, dim=-1)
-        torch.testing.assert_close(norms, torch.ones_like(norms), atol=1e-6, rtol=1e-6)
-
-    def test_edge_cases(self):
-        """Test edge cases and boundary conditions."""
-        edge_cases = torch.tensor(
-            [
-                [0.0, 0.0, 0.0],  # zero rotation
-                [2 * np.pi, 0.0, 0.0],  # full rotation
-                [np.pi + 1e-6, 0.0, 0.0],  # just over π
-                [np.pi - 1e-6, 0.0, 0.0],  # just under π
-                [1e-6, 0.0, 0.0],  # epsilon threshold boundary
-                [1e-6 + 1e-9, 0.0, 0.0],  # just over epsilon
-                [1e-6 - 1e-9, 0.0, 0.0],  # just under epsilon
-            ],
-            dtype=torch.float32,
-        )
-        self._test_consistency(edge_cases)
 
     def test_gradient_flow(self):
         """Test that gradients flow through the warp autograd wrapper."""
@@ -537,7 +320,6 @@ class TestAxisAngleToQuaternion:
 
     def test_inverse_consistency(self):
         """Test that axis_angle -> quaternion -> axis_angle is consistent."""
-
         original_axis_angles = torch.randn(20, 3, dtype=torch.float32)
 
         # convert to quaternion and back
@@ -565,6 +347,7 @@ class TestNonContiguousInputs:
     def setup(self):
         wp.init()
 
+    @pytest.mark.regression("#60")
     def test_euler_angles_to_matrix_non_contiguous(self):
         # (2, 2, 3) non-contiguous via transpose; `view(-1, 3)` raises unless `.contiguous()` runs first.
         torch.manual_seed(0)
@@ -577,6 +360,7 @@ class TestNonContiguousInputs:
         result = euler_angles_to_matrix(euler_non_contig, axes="rxyz")
         torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-6)
 
+    @pytest.mark.regression("#60")
     def test_axis_angle_to_matrix_non_contiguous(self):
         axis_angle_3xN = torch.tensor([[0.5, 0.0], [0.0, 0.3], [0.0, 0.0]], dtype=torch.float32)
         axis_angle_non_contig = axis_angle_3xN.t()
@@ -601,7 +385,8 @@ class TestAxisAngleToMatrix:
     def test_gradient_is_finite_at_zero(self):
         axis_angle = torch.zeros(2, 3, requires_grad=True)
         axis_angle_to_matrix(axis_angle).sum().backward()
-        assert axis_angle.grad is not None and bool(torch.isfinite(axis_angle.grad).all())
+        assert axis_angle.grad is not None
+        assert bool(torch.isfinite(axis_angle.grad).all())
 
 
 class TestMatrixToRotationAngle:

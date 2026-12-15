@@ -1,0 +1,170 @@
+<mujoco model="wujihand-left">
+  <compiler angle="radian"/>
+
+  <option tolerance="1e-10" integrator="RK4" jacobian="sparse" iterations="50"/>
+
+  <default>
+    <joint armature="0.0002"/>
+  </default>
+
+  <worldbody>
+    <body name="left_palm_link">
+      <inertial pos="-0.00297947 -0.000455718 0.0366541" quat="-0.0177281 0.0427472 0.093083 -0.994582" mass="0.16914" diaginertia="0.000140677 9.58896e-05 5.81329e-05"/>
+      <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+      <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+      <body name="left_finger1_link1" pos="0.0084399 -0.020587 0.028893" quat="0.682219 0.617669 0.0805047 0.382859">
+        <inertial pos="-0.00246636 0.00124336 0.00779645" quat="0.904243 0.21652 0.0443878 -0.365368" mass="0.0075" diaginertia="3.37599e-07 3.01198e-07 2.11203e-07"/>
+        <joint name="left_finger1_joint1" range="0.0475 1.6033" actuatorfrcrange="-0.4452 0.4452" armature="0.0005" axis="0 1 0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" rgba="0.7 0.7 0.7 1"/>
+        <body name="left_finger1_link2" pos="-0.0047549 0.0058191 0.014132" quat="0.616955 0.0855901 -0.290851 -0.726255">
+          <inertial pos="0.00116592 1.46603e-05 0.015656" quat="0.815906 0.0024483 -0.00462559 0.57816" mass="0.0248" diaginertia="2.81725e-06 2.75299e-06 6.79766e-07"/>
+          <joint name="left_finger1_joint2" range="-0.1387 0.9324" actuatorfrcrange="-0.4259 0.4259" armature="0.0005" axis="0 -1 0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="2" conaffinity="2" rgba="0.9 0.8 0.6 1"/>
+          <body name="left_finger1_link3" pos="0.00026671 0.0009915 0.034666" quat="0.577852 -0.0212383 -0.0150031 0.815727">
+            <inertial pos="-0.0011232 1.57299e-05 0.0130566" quat="0.999951 0 0.00989566 0" mass="0.0165" diaginertia="1.4604e-06 1.42e-06 4.49604e-07"/>
+            <joint name="left_finger1_joint3" range="-0.4642 1.5623" actuatorfrcrange="-0.1888 0.1888" axis="0 1 0"/>
+            <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+            <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+            <body name="left_finger1_link4" pos="0 -0.0002 0.0295">
+              <inertial pos="-0.00163886 0.000214814 0.0113475" quat="0.705316 -0.0503617 -0.0502939 0.705311" mass="0.0206" diaginertia="2.60196e-06 2.58216e-06 7.598e-07"/>
+              <joint name="left_finger1_joint4" range="-0.4699 1.5568" actuatorfrcrange="-0.1468 0.1468" axis="0 1 0"/>
+              <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+              <geom size="0.01 0.01 0.01" pos="-0.00105 0.0002 0.0313" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" pos="-0.00105 0.0002 0.0313" type="box" rgba="0.6 0.8 0.9 1"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="left_finger2_link1" pos="-0.0058701 -0.029434 0.091917" quat="0.991689 0.0588295 -0.0292755 0.110614">
+        <inertial pos="-0.0013291 -5.6587e-09 0.00031994" quat="0.92388 0 0.382683 0" mass="0.0032" diaginertia="1.1e-07 7e-08 5e-08"/>
+        <joint name="left_finger2_joint1" range="-0.1585 1.5604" actuatorfrcrange="-0.6188 0.6188" armature="0.0005" axis="0 1 0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" rgba="0.7 0.7 0.7 1"/>
+        <body name="left_finger2_link2" pos="0.0022 0 0.00400001" quat="0.707107 0 0 0.707107">
+          <inertial pos="4.37869e-07 0.00615752 0.020911" quat="0.70703 0.0104245 0.0104245 0.70703" mass="0.033" diaginertia="6.34e-06 6.31472e-06 8.85281e-07"/>
+          <joint name="left_finger2_joint2" range="-0.37 0.37" actuatorfrcrange="-0.1822 0.1822" axis="0 1 0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="2" conaffinity="2" rgba="0.9 0.8 0.6 1"/>
+          <body name="left_finger2_link3" pos="0 0.00475 0.0436177" quat="0.707202 0 0 -0.707012">
+            <inertial pos="-0.00112187 3.27619e-05 0.0157188" quat="0.999892 0 -0.0146884 0" mass="0.0165" diaginertia="1.47088e-06 1.44e-06 4.49118e-07"/>
+            <joint name="left_finger2_joint3" range="-0.4777 1.5485" actuatorfrcrange="-0.2251 0.2251" axis="0 1 0"/>
+            <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+            <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+            <body name="left_finger2_link4" pos="0 -0.0002 0.0295">
+              <inertial pos="-0.000802981 -1.72016e-05 0.00761201" quat="0.998028 0.01288 -0.055568 0.0261826" mass="0.01718" diaginertia="1.55462e-06 1.45763e-06 4.20116e-07"/>
+              <joint name="left_finger2_joint4" range="-0.4683 1.5753" actuatorfrcrange="-0.217 0.217" axis="0 1 0"/>
+              <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+              <geom size="0.01 0.01 0.01" pos="-0.0010521 0.000210869 0.0267" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" pos="-0.0010521 0.000210869 0.0267" type="box" rgba="0.6 0.8 0.9 1"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="left_finger3_link1" pos="-0.01046 -0.0074615 0.089544" quat="0.999048 1.26888e-05 -0.0436192 -0.000290547">
+        <inertial pos="-0.0013291 -1.4994e-08 0.0003199" quat="0.92388 0 0.382683 0" mass="0.0032" diaginertia="1.1e-07 7e-08 5e-08"/>
+        <joint name="left_finger3_joint1" range="-0.1644 1.5516" actuatorfrcrange="-0.6494 0.6494" armature="0.0005" axis="0 1 0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" rgba="0.7 0.7 0.7 1"/>
+        <body name="left_finger3_link2" pos="0.0022 0 0.00400001" quat="0.707107 0 0 0.707107">
+          <inertial pos="4.38062e-07 0.00615753 0.020911" quat="0.70703 0.0104245 0.0104245 0.70703" mass="0.033" diaginertia="6.34e-06 6.31472e-06 8.85281e-07"/>
+          <joint name="left_finger3_joint2" range="-0.37 0.37" actuatorfrcrange="-0.1827 0.1827" axis="0 1 0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="2" conaffinity="2" rgba="0.9 0.8 0.6 1"/>
+          <body name="left_finger3_link3" pos="0 0.00475 0.0436177" quat="0.707202 0 0 -0.707012">
+            <inertial pos="-0.00112187 3.27807e-05 0.0157188" quat="0.999892 0 -0.0146884 0" mass="0.0165" diaginertia="1.47088e-06 1.44e-06 4.49118e-07"/>
+            <joint name="left_finger3_joint3" range="-0.4739 1.5512" actuatorfrcrange="-0.2078 0.2078" axis="0 1 0"/>
+            <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+            <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+            <body name="left_finger3_link4" pos="0 -0.0002 0.0295">
+              <inertial pos="-0.000801449 -1.76824e-05 0.00761202" quat="0.998029 0.0129107 -0.0554603 0.026365" mass="0.01718" diaginertia="1.55458e-06 1.45766e-06 4.20206e-07"/>
+              <joint name="left_finger3_joint4" range="-0.4684 1.5745" actuatorfrcrange="-0.2018 0.2018" axis="0 1 0"/>
+              <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+              <geom size="0.01 0.01 0.01" pos="-0.0010504 0.000202672 0.0267" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" pos="-0.0010504 0.000202672 0.0267" type="box" rgba="0.6 0.8 0.9 1"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="left_finger4_link1" pos="-0.0076649 0.013712 0.084429" quat="0.997789 -0.0461019 -0.0405884 -0.0254002">
+        <inertial pos="-0.0013291 -9.6993e-09 0.00031986" quat="0.92388 0 0.382683 0" mass="0.0032" diaginertia="1.1e-07 7e-08 5e-08"/>
+        <joint name="left_finger4_joint1" range="-0.1554 1.5585" actuatorfrcrange="-0.6389 0.6389" armature="0.0005" axis="0 1 0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" rgba="0.7 0.7 0.7 1"/>
+        <body name="left_finger4_link2" pos="0.0022 0 0.00400001" quat="0.707107 0 0 0.707107">
+          <inertial pos="4.36896e-07 0.00615754 0.020911" quat="0.70703 0.0104245 0.0104245 0.70703" mass="0.033" diaginertia="6.34e-06 6.31472e-06 8.85281e-07"/>
+          <joint name="left_finger4_joint2" range="-0.37 0.37" actuatorfrcrange="-0.1832 0.1832" axis="0 1 0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="2" conaffinity="2" rgba="0.9 0.8 0.6 1"/>
+          <body name="left_finger4_link3" pos="0 0.00475 0.0436177" quat="0.707202 0 0 -0.707012">
+            <inertial pos="-0.00112188 3.27942e-05 0.0157188" quat="0.999892 0 -0.0146884 0" mass="0.0165" diaginertia="1.47088e-06 1.44e-06 4.49118e-07"/>
+            <joint name="left_finger4_joint3" range="-0.4765 1.5487" actuatorfrcrange="-0.2249 0.2249" axis="0 1 0"/>
+            <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+            <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+            <body name="left_finger4_link4" pos="0 -0.0002 0.0295">
+              <inertial pos="-0.000801408 -1.86048e-05 0.00761203" quat="0.998025 0.012979 -0.0554598 0.0264871" mass="0.01718" diaginertia="1.55462e-06 1.45766e-06 4.20231e-07"/>
+              <joint name="left_finger4_joint4" range="-0.4777 1.5634" actuatorfrcrange="-0.2044 0.2044" axis="0 1 0"/>
+              <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+              <geom size="0.01 0.01 0.01" pos="-0.00104998 0.000202557 0.0267" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" pos="-0.00104998 0.000202557 0.0267" type="box" rgba="0.6 0.8 0.9 1"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="left_finger5_link1" pos="-0.00226865 0.0340011 0.0742813" quat="0.990869 -0.0993173 -0.0383255 -0.0827362">
+        <inertial pos="-0.00132909 -2.35275e-08 0.000319845" quat="0.92388 0 0.382683 0" mass="0.0032" diaginertia="1.1e-07 7e-08 5e-08"/>
+        <joint name="left_finger5_joint1" range="-0.1626 1.5585" actuatorfrcrange="-0.6441 0.6441" armature="0.0005" axis="0 1 0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0"/>
+        <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" rgba="0.7 0.7 0.7 1"/>
+        <body name="left_finger5_link2" pos="0.0022 0 0.00400001" quat="0.707107 0 0 0.707107">
+          <inertial pos="4.36753e-07 0.00615753 0.020911" quat="0.70703 0.0104245 0.0104245 0.70703" mass="0.033" diaginertia="6.34e-06 6.31472e-06 8.85281e-07"/>
+          <joint name="left_finger5_joint2" range="-0.37 0.37" actuatorfrcrange="-0.1798 0.1798" axis="0 1 0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0"/>
+          <geom size="0.01 0.01 0.01" type="box" contype="2" conaffinity="2" rgba="0.9 0.8 0.6 1"/>
+          <body name="left_finger5_link3" pos="0 0.00475 0.0436177" quat="0.707202 0 0 -0.707012">
+            <inertial pos="-0.00112188 3.28067e-05 0.0157188" quat="0.999892 0 -0.0146884 0" mass="0.0165" diaginertia="1.47088e-06 1.44e-06 4.49118e-07"/>
+            <joint name="left_finger5_joint3" range="-0.4768 1.549" actuatorfrcrange="-0.2384 0.2384" axis="0 1 0"/>
+            <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+            <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+            <body name="left_finger5_link4" pos="0 -0.0002 0.0295">
+              <inertial pos="-0.000801156 -1.7469e-05 0.00761203" quat="0.998031 0.0128934 -0.0554374 0.0263611" mass="0.01718" diaginertia="1.55457e-06 1.45766e-06 4.20216e-07"/>
+              <joint name="left_finger5_joint4" range="-0.4683 1.5735" actuatorfrcrange="-0.1866 0.1866" axis="0 1 0"/>
+              <geom size="0.01 0.01 0.01" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" type="box" rgba="0.6 0.8 0.9 1"/>
+              <geom size="0.01 0.01 0.01" pos="-0.00105041 0.000201047 0.0267" type="box" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0"/>
+              <geom size="0.01 0.01 0.01" pos="-0.00105041 0.000201047 0.0267" type="box" rgba="0.6 0.8 0.9 1"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <general name="left_finger1_joint1_actuator" joint="left_finger1_joint1" ctrlrange="0.0475 1.603" forcerange="-0.4452 0.4452" input="pos" biastype="affine" gainprm="0.408447" biasprm="0 -0.408447 -0.020882"/>
+    <general name="left_finger1_joint2_actuator" joint="left_finger1_joint2" ctrlrange="-0.1387 0.9324" forcerange="-0.4259 0.4259" input="pos" biastype="affine" gainprm="0.68586" biasprm="0 -0.68586 -0.0306109"/>
+    <general name="left_finger1_joint3_actuator" joint="left_finger1_joint3" ctrlrange="-0.4642 1.562" forcerange="-0.1888 0.1888" input="pos" biastype="affine" gainprm="0.239111" biasprm="0 -0.239111 -0.0101815"/>
+    <general name="left_finger1_joint4_actuator" joint="left_finger1_joint4" ctrlrange="-0.4699 1.5568" forcerange="-0.1468 0.1468" input="pos" biastype="affine" gainprm="0.207361" biasprm="0 -0.207361 -0.00909699"/>
+    <general name="left_finger2_joint1_actuator" joint="left_finger2_joint1" ctrlrange="-0.1585 1.56" forcerange="-0.6188 0.6188" input="pos" biastype="affine" gainprm="0.373522" biasprm="0 -0.373522 -0.0188227"/>
+    <general name="left_finger2_joint2_actuator" joint="left_finger2_joint2" ctrlrange="-0.37 0.37" forcerange="-0.1822 0.1822" input="pos" biastype="affine" gainprm="0.455924" biasprm="0 -0.455924 -0.0197982"/>
+    <general name="left_finger2_joint3_actuator" joint="left_finger2_joint3" ctrlrange="-0.4777 1.548" forcerange="-0.2251 0.2251" input="pos" biastype="affine" gainprm="0.243684" biasprm="0 -0.243684 -0.010477"/>
+    <general name="left_finger2_joint4_actuator" joint="left_finger2_joint4" ctrlrange="-0.4683 1.575" forcerange="-0.217 0.217" input="pos" biastype="affine" gainprm="0.18027" biasprm="0 -0.18027 -0.00824021"/>
+    <general name="left_finger3_joint1_actuator" joint="left_finger3_joint1" ctrlrange="-0.1644 1.5516" forcerange="-0.6494 0.6494" input="pos" biastype="affine" gainprm="0.368709" biasprm="0 -0.368709 -0.0184862"/>
+    <general name="left_finger3_joint2_actuator" joint="left_finger3_joint2" ctrlrange="-0.37 0.37" forcerange="-0.1827 0.1827" input="pos" biastype="affine" gainprm="0.416425" biasprm="0 -0.416425 -0.0180329"/>
+    <general name="left_finger3_joint3_actuator" joint="left_finger3_joint3" ctrlrange="-0.4739 1.551" forcerange="-0.2078 0.2078" input="pos" biastype="affine" gainprm="0.222186" biasprm="0 -0.222186 -0.0095922"/>
+    <general name="left_finger3_joint4_actuator" joint="left_finger3_joint4" ctrlrange="-0.4684 1.5745" forcerange="-0.2018 0.2018" input="pos" biastype="affine" gainprm="0.194276" biasprm="0 -0.194276 -0.00915299"/>
+    <general name="left_finger4_joint1_actuator" joint="left_finger4_joint1" ctrlrange="-0.1554 1.558" forcerange="-0.6389 0.6389" input="pos" biastype="affine" gainprm="0.357182" biasprm="0 -0.357182 -0.0183766"/>
+    <general name="left_finger4_joint2_actuator" joint="left_finger4_joint2" ctrlrange="-0.37 0.37" forcerange="-0.1832 0.1832" input="pos" biastype="affine" gainprm="0.429773" biasprm="0 -0.429773 -0.018677"/>
+    <general name="left_finger4_joint3_actuator" joint="left_finger4_joint3" ctrlrange="-0.4765 1.5487" forcerange="-0.2249 0.2249" input="pos" biastype="affine" gainprm="0.249302" biasprm="0 -0.249302 -0.0105951"/>
+    <general name="left_finger4_joint4_actuator" joint="left_finger4_joint4" ctrlrange="-0.4777 1.563" forcerange="-0.2044 0.2044" input="pos" biastype="affine" gainprm="0.228503" biasprm="0 -0.228503 -0.0099176"/>
+    <general name="left_finger5_joint1_actuator" joint="left_finger5_joint1" ctrlrange="-0.1626 1.558" forcerange="-0.6441 0.6441" input="pos" biastype="affine" gainprm="0.365533" biasprm="0 -0.365533 -0.018617"/>
+    <general name="left_finger5_joint2_actuator" joint="left_finger5_joint2" ctrlrange="-0.37 0.37" forcerange="-0.1798 0.1798" input="pos" biastype="affine" gainprm="0.413931" biasprm="0 -0.413931 -0.0187322"/>
+    <general name="left_finger5_joint3_actuator" joint="left_finger5_joint3" ctrlrange="-0.4768 1.549" forcerange="-0.2384 0.2384" input="pos" biastype="affine" gainprm="0.227294" biasprm="0 -0.227294 -0.00951005"/>
+    <general name="left_finger5_joint4_actuator" joint="left_finger5_joint4" ctrlrange="-0.4683 1.573" forcerange="-0.1866 0.1866" input="pos" biastype="affine" gainprm="0.196472" biasprm="0 -0.196472 -0.0090173"/>
+  </actuator>
+</mujoco>

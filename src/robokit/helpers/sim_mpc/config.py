@@ -1,114 +1,79 @@
-"""SimMPC settings; build a planner with `SimMPC(config.add(cost), MjWarpSim(model, 1), ctrl_ref)`.
+"""Settings for the SimMPC planner, built with `SimMPC(config, env)`."""
 
-Predictive sampling: https://arxiv.org/abs/2212.00541. CEM: https://doi.org/10.1023/A:1010091220143.
-"""
-
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional, Sequence, Tuple, Union
+from dataclasses import dataclass
+from typing import Any, Literal, Optional, Tuple, Union
 
 import numpy as np
-import warp as wp
-
-from robokit.terms.task import Task
-
-
-if TYPE_CHECKING:
-    from robokit.sim import Sim
-
-
-@dataclass(frozen=True)
-class SimMPCStage:
-    """A run of each plan's iterations whose rollouts step at `dt` seconds (None: the simulator's timestep), or along a schedule of `(fraction of the horizon it runs to, dt)`, e.g. `[(0.25, None), (1.0, 0.04)]`; each dt a whole multiple of the timestep, each step's costs weighted by the timesteps it spans."""
-
-    iters: int
-    dt: Union[None, float, Sequence[Tuple[float, Optional[float]]]] = None
 
 
 @dataclass(frozen=True)
 class SimMPCConfig:
-    """SimMPC's per-task settings; times are in sim steps.
+    """SimMPC's settings; times are in env steps.
 
     Example:
         >>> config = SimMPCConfig(num_samples=64, horizon_steps=30)
         >>> config.num_samples, config.node_steps
         (64, 50)
-        >>> SimMPCConfig(stages=[SimMPCStage(3, dt=0.04), SimMPCStage(1)]).max_iterations  # 3 coarse iterations, 1 fine
-        4
     """
 
-    terms: List[Tuple[Task, float, Optional[float]]] = field(default_factory=list)
-    """The cost terms with their running and terminal scales, added with `add`."""
     ctrl_std: Any = 0.1
-    """Node noise per command at the first free node, one value or one per command."""
-    ctrl_range: Optional[np.ndarray] = None
-    """`(nu, 2)` bounds of the commands; None: the actuator ranges MuJoCo clamps to."""
-    qpos_std: Any = 0.0
-    """Each replica's start noise on `qpos`, one value or one per coordinate."""
-    qvel_std: Any = 0.0
-    """Each replica's start noise on `qvel`, one value or one per dof."""
-    control_map: Optional[Callable[["Sim", wp.array], None]] = None
-    """`control_map(sim, clock)` turns the commands in `sim.data.ctrl` into actuator controls before every step."""
-    batch_size: int = 1
-    """Instances planned at once; they share the model and the config."""
+    """Node noise per action: one value, one per action, or by name (`{regex: value}`, the first that matches)."""
     num_samples: int = 512
-    """Draws per iteration, one of them reserved to score the moved plan. A sim step costs about the same up to some hundreds of worlds (about 512 on an RTX 3090) and grows past them, so fill that many before adding iterations."""
-    num_replicas: int = 1
-    """Worlds per draw, which average their costs (e.g. over `qpos_std` noise)."""
+    """Rollouts per world per iteration, the plan itself first; fill the GPU (about 512) before adding iterations."""
     horizon_steps: int = 300
     """Steps each rollout simulates and scores."""
     node_steps: int = 50
-    """Steps between nodes, the points the control offsets are interpolated through."""
+    """Steps between nodes, the points the actions are interpolated through."""
     ctrl_steps: int = 100
     """Steps executed per plan; a multiple of `node_steps` keeps shifted nodes exact."""
-    max_iterations: int = 12
-    """Sampling iterations per plan, at most; with `stages`, the sum of their iters."""
-    init_iterations: int = 0
-    """If positive, the first plan's iterations instead of `max_iterations`: the stages' last ones, the first stage run longer or cut."""
-    stages: Optional[List[SimMPCStage]] = None
-    """Coarse to fine: the stages each plan's iterations run in order; the moved plans are scored at the simulator's timestep. None: the first rollouts pick `[SimMPCStage(max_iterations, [(0.25, None), (1.0, k * timestep)])]` for the largest k of 4 and 2 whose draws end within 11% of their spread of the fine ones, else one fine stage."""
-    min_improvement: float = 0.005
-    """Stop once the best draw beats the plan by under this, `patience` times running."""
-    patience: int = 2
-    """Iterations under `min_improvement` in a row that stop the plan."""
-    std_growth: float = 4.0
-    """Node noise grows from `ctrl_std` at the first free node to this multiple at the last."""
+    max_iterations: int = 4
+    """Sampling iterations per plan."""
+    std_growth: float = 1.0
+    """Node noise grows from `ctrl_std` at the first free node to this multiple at the horizon's last."""
     noise_decay: float = 1.0
-    """Iteration `i` scales the node noise by `noise_decay**i`."""
-    interpolation: Union[Literal["linear", "cubic", "zero"], np.ndarray] = "linear"
-    """Node interpolation, or a `(steps, num_nodes)` basis of each step's node weights; "zero" also draws the first node."""
-    draw_first_node: bool = False
-    """Draw the first node for any interpolation, so a plan can change the command it executes now (predictive sampling, CEM)."""
+    """Iteration `i` draws at `noise_decay**i` times the node noise, annealing as DIAL-MPC does."""
+    clamp_draws: bool = False
+    """Clamp each draw's nodes to the action's command bounds about its reference (`mdp.ReferenceTarget`)."""
+    elite_ratio: float = 0.0
+    """If positive, plans move to the weighted mean of this cheapest share of draws at its cost spread, as in CEM."""
     wide_ratio: float = 0.0
-    """Share of each plan's first-round draws taken at `wide_scale` times the noise, as predictive sampling explores."""
+    """Share of each plan's first-iteration draws taken at `wide_scale` times the node noise, as predictive sampling."""
     wide_scale: float = 6.0
+    """The node noise multiple of `wide_ratio`'s draws."""
+    std_gamma: float = 0.0
+    """Share of the draws' weighted spread each iteration moves the node noise toward, as CEM refits it."""
     std_range: Optional[Tuple[float, float]] = None
-    """If set, a plan of one iteration starts from the last plan's refit noise, as CEM carries its spread: one scale of the configured noise (root mean square over the drawn nodes), clipped to this range."""
-    min_std: float = 1e-3
-    """Floor of the node noise."""
-    std_gamma: float = 0.5
-    """Share of the draws' weighted spread each iteration moves the node noise toward."""
-    elite_ratio: float = 0.2
-    """Share of the cheapest draws whose cost spread is the temperature and whose weighted mean is the moved plan."""
-    best_draw_margin: float = 4.0
-    """Execute the best draw instead of the moved plan when the moved plan costs this many temperatures more."""
-    settle_steps: int = 0
-    """Unscored zero-control steps before each rollout."""
+    """If set, each plan starts from the last plan's refit noise scale (`std_gamma`), clipped to this range."""
+    interpolation: Union[Literal["linear", "cubic", "zero"], np.ndarray] = "linear"
+    """Node interpolation or a `(steps, num_nodes)` basis of per-step node weights; "zero" also draws the first node."""
+    first_node_noise: Union[float, np.ndarray] = 0.0
+    """The first node's share of the node noise: 0 keeps the action executed now; 1 redraws it."""
+    temperature: float = 0.2
+    """Softmax temperature in units of each plan's draw-cost standard deviation; lower follows the cheapest draws."""
     terminal_scale: float = 10.0
-    """Cost scale at the horizon's last step, unless `add` sets a term's own."""
+    """A reward's cost scale at the horizon's last step, times its running scale, unless it sets its own `terminal`."""
     seed: int = 0
-    """Seed of the node draws and the replicas' initial-state noise."""
+    """Seed of the node draws."""
     cuda_graph_mode: Literal["none", "step"] = "step"
-    """"step" replays one captured graph per sim step; "none" launches every kernel."""
-    planner: Literal["mppi", "ilqr"] = "mppi"
-    """"ilqr": `ILQROptimizer` refines commands held for `node_steps`, `max_iterations` times a plan, instead of nodes."""
-    ilqr: Optional[Any] = None
-    """"ilqr"'s `ILQROptimizerConfig`, but `max_iter`; None: damped (robot costs seldom penalize controls) and cautious."""
+    """"step" replays one captured graph per env step; "none" launches every kernel."""
 
-    def __post_init__(self):
-        if self.stages is not None:
-            object.__setattr__(self, "max_iterations", sum(stage.iters for stage in self.stages))
+    @classmethod
+    def preset(cls, family: Literal["tracking", "locomotion", "in_hand"], **overrides: Any) -> "SimMPCConfig":
+        """A task family's starting settings, `overrides` on top; each weighs a reward's last step like the others.
 
-    def add(self, term: Task, running_scale: float = 1.0, terminal_scale: Optional[float] = None) -> "SimMPCConfig":
-        """Add a cost term, scaled by `running_scale` per step and by `terminal_scale` (default: the config's) at the horizon's last step; `running_scale=0` makes a terminal-only cost."""
-        self.terms.append((term, running_scale, terminal_scale))
-        return self
+        Args:
+            family: `tracking` (a reference motion, as SPIDER), `locomotion` (whole body) or `in_hand` (dexterous).
+            overrides: Fields set over the family's.
+
+        Example:
+            >>> config = SimMPCConfig.preset("in_hand", num_samples=256)
+            >>> config.num_samples, config.horizon_steps, config.interpolation
+            (256, 100, 'cubic')
+        """
+        draws, horizon, nodes, replan, own = {
+            "tracking": (1024, 200, 50, 25, {"max_iterations": 4}),  # 100 Hz: 2 s ahead, 0.5 s nodes, every 0.25 s
+            "locomotion": (2048, 40, 5, 5, {"ctrl_std": 0.05}),  # 50 Hz: 0.8 s ahead, 0.1 s nodes, every 0.1 s
+            "in_hand": (128, 100, 25, 8, {"interpolation": "cubic"}),  # 200 Hz: 0.5 s ahead, 0.125 s nodes, every 40 ms
+        }[family]
+        steps = {"num_samples": draws, "horizon_steps": horizon, "node_steps": nodes, "ctrl_steps": replan}
+        return cls(**{"terminal_scale": 1.0, "max_iterations": 2, **steps, **own, **overrides})

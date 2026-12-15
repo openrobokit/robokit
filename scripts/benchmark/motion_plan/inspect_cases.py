@@ -7,12 +7,9 @@
 # [tool.uv.sources]
 # robokit = { path = "../../..", editable = true }
 # ///
-"""Replay saved motion plans with the judge's verdict, failures first; no planner runs.
+"""Replay saved motion plans with the judge's verdict, failures first, without running any planner.
 
-Displays:
-- Problem: obstacles, goal frame, and a green robot at the dataset's goal IK.
-- Plan: RoboKit blue or cuRobo orange; before results exist, the robot stays at its start.
-
+Usage:
     uv run scripts/benchmark/motion_plan/inspect_cases.py
 """
 
@@ -28,14 +25,9 @@ from viser.extras import ViserUrdf
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
-from scripts.benchmark.motion_plan.benchmark import (
-    RUN_SHARD_DIR,
-    cylinder_to_trimesh,
-    load_datasets,
-    load_panda_urdf_fixed,
-    mesh_to_trimesh,
-    obb_to_trimesh,
-)
+from robokit.assets.datasets.robometrics import obstacle_trimeshes
+from robokit.assets.robots.arms import franka_panda
+from scripts.benchmark.motion_plan.benchmark import RUN_SHARD_DIR, load_datasets
 
 
 COLORS = {
@@ -66,7 +58,7 @@ def main() -> None:
     robots = {  # finger opening per split, as the benchmark locks it
         (role, split): ViserUrdf(
             server,
-            load_panda_urdf_fixed(opening),
+            franka_panda.fixed_finger_urdf(opening),
             root_node_name=f"/{split}/{role}",
             mesh_color_override=COLORS.get(role),
         )
@@ -107,12 +99,7 @@ def main() -> None:
         )
         while obstacles:
             obstacles.pop().remove()
-        shapes = [obb_to_trimesh(o["dims"], o["pose"]) for o in problem["obstacles"].get("cuboid", {}).values()]
-        shapes += [
-            cylinder_to_trimesh(o["radius"], o["height"], o["pose"])
-            for o in problem["obstacles"].get("cylinder", {}).values()
-        ]
-        shapes += [mesh_to_trimesh(o) for o in problem["obstacles"].get("mesh", {}).values()]
+        shapes = list(obstacle_trimeshes(problem["obstacles"]).values())
         obstacles.extend(server.scene.add_mesh_trimesh(f"/obstacles/{i}", s) for i, s in enumerate(shapes))
         lines = [f"`{problem['case']}` · {len(shapes)} obstacles · {len(problem.get('goal_ik') or [])} goal IK"]
         for method, r in outs.items():

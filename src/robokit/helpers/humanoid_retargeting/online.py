@@ -1,36 +1,42 @@
 """Dense-array online humanoid retargeting."""
 
 import copy
+from dataclasses import replace
 from typing import Any, Dict, List, Optional, cast
 
 import numpy as np
 import warp as wp
 
-from robokit.geom import MeshGeom, WarpScene
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.interaction_mesh_cost import InteractionMeshCost
+from robokit.geom import WarpScene
 from robokit.helpers.humanoid_retargeting._kernels import (
     compute_init_states_kernel,
     compute_targets_kernel,
+    hold_feet_kernel,
     set_solution_state_kernel,
+    target_inputs,
+    to_own_root,
 )
-from robokit.helpers.humanoid_retargeting.config import HumanoidContext, HumanoidRetargeterOnlineConfig
+from robokit.helpers.humanoid_retargeting.config import (
+    HumanoidContext,
+    HumanoidRetargeterOnlineConfig,
+    _resolve,
+    _solve_robot,
+)
+from robokit.helpers.humanoid_retargeting.interaction_mesh import build_interaction_mesh_frame
 from robokit.lie.se3 import se3_identity
+from robokit.opt.optimizer import Context, ResidualCost
 from robokit.opt.population_solver import PopulationSolver
-from robokit.opt.var_values import VarKey, VarValues
+from robokit.opt.var_values import VarValues
 from robokit.robo import Robot
 from robokit.robo.robot_state import RobotState
-from robokit.terms.dense.interaction_mesh_task import InteractionMeshTask
-from robokit.terms.task import Context, ResidualTask
 from robokit.utils.warp_utils import resolve_device, wp_device_type, wp_vec7
+from robokit.xform.numpy import quaternion_apply, quaternion_to_matrix
 
 
 class HumanoidRetargeterOnline:
-    """Online humanoid retargeting with input joints ordered by `human_joint_names`.
-
-    Lifecycle:
-        1. `__init__` stores the robot, configuration, and caller-owned scene.
-        2. `warmup(batch_size)` builds batch-shaped buffers and solvers.
-        3. `solve(T_world_human)` advances one batched frame from Warp inputs.
-    """
+    """Online retargeting of joints ordered by `human_joint_names`; call `warmup` once, then `solve` per frame."""
 
     def __init__(
         self,
@@ -40,19 +46,22 @@ class HumanoidRetargeterOnline:
         device: Optional[wp_device_type] = None,
         seed: int = 0,
     ):
-        self.config = config
         self.robot = robot if robot is not None else config.load_robot()
+        self.config = config = _resolve(config, self.robot)
+        self._robot, self._root = _solve_robot(config, self.robot)  # outputs move back to `robot`'s own root
+        self._root_state: Optional[RobotState] = None
         self.device = resolve_device(device)
         self._scene = scene
         if scene is not None and scene.device != self.device:
             raise ValueError(f"scene must be on {self.device}, got {scene.device}")
         needs = set().union(*(term.needs() for term in [*config.terms, *config.interaction_terms] if term.active))
         if HumanoidContext.SCENE in needs and scene is None:
-            raise ValueError("a weighted scene collision task requires scene")
+            raise ValueError("a weighted scene collision term requires scene")
+        self._hulls = config.hulls(self.robot) if HumanoidContext.HULLS in needs else None  # (the floor term's points)
         self._seed = seed
         self._num_candidates0 = config.solver.num_candidates[0]
-        self._num_dofs = self.robot.spec.num_actuated_joints
-        self.link_name_to_index = {name: i for i, name in enumerate(self.robot.spec.link_names)}
+        self._num_dofs = self._robot.spec.num_actuated_joints
+        self.link_name_to_index = {name: i for i, name in enumerate(self._robot.spec.link_names)}
         assert config.solver.num_candidates[-1] == 1, "the schedule must end with num_candidates=1"
         if config.interaction_terms:
             assert list(config.solver.num_candidates) == [1], (
@@ -77,38 +86,47 @@ class HumanoidRetargeterOnline:
         self._batch_size: Optional[int] = None
 
         self.link_indices = [self.link_name_to_index[name] for name in config.link_mapping]
-        self._interaction_tasks: List[ResidualTask] = []
+        self._interaction_tasks: List[ResidualCost] = []
         if config.interaction_terms:
             if scene is None:
                 raise ValueError("interaction retargeting requires scene")
-            mesh_geoms = [geom for geom in scene.geoms if isinstance(geom, MeshGeom)]
-            if len(mesh_geoms) != 1 or mesh_geoms[0].count != 1:
+            offsets = scene.data.offsets.numpy()  # each group's rows in each scene
+            if [o[-1] - o[0] for kind, o in zip(scene.kinds(), offsets) if kind == "mesh"] != [1]:
                 raise ValueError("interaction retargeting requires one scene mesh")
             # built now: the caller sets the first frame before warmup
-            state = self.robot.state(q=wp.zeros((1, self._num_dofs), dtype=wp.float32, device=self.device))
+            state = self._robot.state(q=wp.zeros((1, self._num_dofs), dtype=wp.float32, device=self.device))
             for template in config.interaction_terms:
                 task = copy.copy(template)
                 task.resolve(VarValues({VarKey.ROBOT: state}), {HumanoidContext.TARGET_LINKS: self.link_indices})
                 self._interaction_tasks.append(task)
 
     @property
-    def interaction_task(self) -> InteractionMeshTask:
-        """Return the interaction task; set its first frame before warmup and update it before each solve."""
+    def interaction_task(self) -> InteractionMeshCost:
+        """Return the interaction term; set its first frame before warmup and update it before each solve."""
         if not self._interaction_tasks:
             raise RuntimeError("interaction is not enabled")
-        return cast(InteractionMeshTask, self._interaction_tasks[0])
+        return cast(InteractionMeshCost, self._interaction_tasks[0])
 
     def _build_solver(self, batch_size: int):
         """Build one copy of every template per solver stage on the shared input buffers."""
         device = self.device
         self._targets_wp = se3_identity(shape=(batch_size, len(self.link_indices)), device=device)
+        feet = [self.config.links[p] for p in ("left_ankle", "right_ankle") if p in self.config.links]
+        cols = [list(self.config.link_mapping).index(link) for link in feet] if self.config.hold_height > 0 else []
+        self._hold = None  # (each held ankle target's column, last raw position and offset)
+        if cols:
+            self._hold = (
+                wp.array(cols, dtype=wp.int32, device=device),
+                wp.zeros((batch_size, len(cols)), dtype=wp.vec3, device=device),
+                wp.zeros((batch_size, len(cols)), dtype=wp.vec2, device=device),
+            )
         self._target_vectors_wp = wp.zeros(
             (batch_size, max(self._num_vector_targets, 1), 3), dtype=wp.float32, device=device
         )
-        limits = self.robot.spec.actuated_joint_limits
+        limits = self._robot.spec.actuated_joint_limits
         # zero_q may sit outside asymmetric joint limits; clamp so frame-0 candidates start legal
         self._zero_q_wp = wp.from_numpy(
-            np.tile(np.clip(self.robot.spec.zero_q, limits[:, 0], limits[:, 1]).astype(np.float32), (batch_size, 1)),
+            np.tile(np.clip(self._robot.spec.zero_q, limits[:, 0], limits[:, 1]).astype(np.float32), (batch_size, 1)),
             dtype=wp.float32,
             device=device,
         )
@@ -116,26 +134,28 @@ class HumanoidRetargeterOnline:
         self._reset_base_wp = wp.from_numpy(reset_base_np, dtype=wp_vec7, device=device)
         self._prev_q_wp = wp.clone(self._zero_q_wp)
         self._prev_state_base = wp.clone(self._reset_base_wp)
-        self._prev_state = self.robot.state(q=self._prev_q_wp, T_world_base=self._prev_state_base)
+        self._prev_state = self._robot.state(q=self._prev_q_wp, T_world_base=self._prev_state_base)
         self._frame_wp = wp.zeros(1, dtype=wp.int32, device=device)
         self._velocity_limits_np = (
             np.array(self.config.velocity_limit_override, dtype=np.float32)
             if self.config.velocity_limit_override is not None
-            else self.robot.spec.actuated_joint_velocity_limits.astype(np.float32, copy=False)
+            else self._robot.spec.actuated_joint_velocity_limits.astype(np.float32, copy=False)
         )
 
         first_stage_candidates = self.config.solver.num_candidates[0]
-        self._initial_state = self.robot.state(
+        self._initial_state = self._robot.state(
             q=wp.zeros((batch_size * first_stage_candidates, self._num_dofs), dtype=wp.float32, device=device),
             T_world_base=se3_identity(shape=(batch_size * first_stage_candidates,), device=device),
         )
+        # joints stay within the limits, as the output's are; not an interaction's: clamped, 06_contact's G1 sank 4 cm
+        self._initial_state.clamp_q_on_integrate = not self._interaction_tasks
         self._initial_var = VarValues({VarKey.ROBOT: self._initial_state})
         edges = self.config.correspondence_edges or []
         ctx = HumanoidContext
         context: Dict[Context, Any] = {
             ctx.TARGET_LINKS: self.link_indices,
             ctx.TARGETS: self._targets_wp,
-            ctx.VELOCITY_LIMITS: self._velocity_limits_np,
+            ctx.VELOCITY_LIMITS: self._velocity_limits_np * (self.config.velocity_clamp_scale or 1.0),
             ctx.STEP: self.config.velocity_limit_dt,
             ctx.PREVIOUS_STATE: self._prev_state,
             ctx.FRAME: self._frame_wp,
@@ -143,10 +163,11 @@ class HumanoidRetargeterOnline:
             ctx.CORRESPONDENCE_LINKS: [self.link_name_to_index[edge.task_link] for edge in edges],
             ctx.VECTORS: self._target_vectors_wp,
             ctx.SCENE: self._scene,
+            ctx.HULLS: self._hulls,
         }
-        stage_terms: List[List[ResidualTask]] = []
+        stage_terms: List[List[ResidualCost]] = []
         for _ in self.config.solver.num_candidates:
-            terms: List[ResidualTask] = []
+            terms: List[ResidualCost] = []
             for template in self.config.terms:
                 if template.active:
                     task = copy.copy(template)
@@ -154,7 +175,10 @@ class HumanoidRetargeterOnline:
                     if task.active:  # building can still empty it, e.g. correspondences without edges
                         terms.append(task)
             stage_terms.append([*terms, *self._interaction_tasks])
-        self._solver = PopulationSolver(terms=stage_terms, config=self.config.solver, device=device, score_terms=None)
+        solver = replace(
+            self.config.solver, fused=self.config.solver.fused or ("auto" if self.config.fused else False)
+        )  # (else unfused)
+        self._solver = PopulationSolver(terms=stage_terms, config=solver, device=device, score_terms=None)
         self._solver.setup(self._initial_var)
 
     def warmup(self, batch_size: int):
@@ -169,14 +193,11 @@ class HumanoidRetargeterOnline:
         if self._interaction_tasks and batch_size != 1:
             raise ValueError("interaction retargeting supports batch_size=1")
         self._build_solver(batch_size)
-        limits = self.robot.spec.actuated_joint_limits.astype(np.float32, copy=False)
-        self._target_joint_indices_wp = wp.from_numpy(self._targets.joint_indices, dtype=wp.int32, device=self.device)
-        self._base_scale_wp = wp.from_numpy(self._targets.scales, dtype=wp.float32, device=self.device)
-        self._rot_off_wp = wp.from_numpy(self._targets.rotation_offsets, dtype=wp.vec4, device=self.device)
-        self._pos_off_wp = wp.from_numpy(self._targets.position_offsets, dtype=wp.vec3, device=self.device)
+        limits = self._robot.spec.actuated_joint_limits.astype(np.float32, copy=False)
+        self._target_arrays_wp = target_inputs(self._targets, self.device)
         self._joint_limits_wp = wp.from_numpy(limits, dtype=wp.float32, device=self.device)
         self._midrange_q_wp = wp.from_numpy(
-            self.robot.spec.midrange_q.astype(np.float32, copy=False), dtype=wp.float32, device=self.device
+            self._robot.spec.midrange_q.astype(np.float32, copy=False), dtype=wp.float32, device=self.device
         )
         self._max_dq_wp = wp.from_numpy(
             self._velocity_limits_np * self.config.velocity_limit_dt * self.config.velocity_clamp_scale,
@@ -224,13 +245,7 @@ class HumanoidRetargeterOnline:
         *,
         out: Optional[wp.array] = None,
     ) -> wp.array:
-        """Retarget one batched human frame from Warp inputs.
-
-        Lifecycle:
-            1. Validate the shape fixed by `warmup(...)`.
-            2. Update temporal terms from the previous robot state.
-            3. Compute targets and candidate states.
-            4. Solve once, retain the state, and write the requested output buffer.
+        """Retarget one batched human frame from Warp inputs, at the batch size `warmup` fixed.
 
         Args:
             T_world_human: Human joint transforms with shape `(batch, joints)`.
@@ -250,7 +265,7 @@ class HumanoidRetargeterOnline:
         if heights.shape != (self._batch_size,):
             raise ValueError(f"expected human_heights shape ({self._batch_size},), got {heights.shape}")
 
-        # --- compute targets; the tasks read these buffers and the previous state ---
+        # --- compute targets; the terms read these buffers and the previous state ---
         self._frame_wp.fill_(self._frame_count)
         wp.launch(
             compute_targets_kernel,
@@ -258,10 +273,7 @@ class HumanoidRetargeterOnline:
             inputs=[
                 T_world_human,
                 heights,
-                self._target_joint_indices_wp,
-                self._base_scale_wp,
-                self._rot_off_wp,
-                self._pos_off_wp,
+                *self._target_arrays_wp,
                 self._corr_origin_indices_wp,
                 self._corr_task_indices_wp,
                 self._corr_origin_scales_wp,
@@ -276,10 +288,25 @@ class HumanoidRetargeterOnline:
                 self._targets.root_scale,
                 float(self.config.human_height_assumption),
                 1,
-                float(self.config.ground_height),
             ],
             device=self.device,
         )
+
+        if self._hold is not None:  # ankle targets held where they landed while down
+            cols, last, shift = self._hold
+            wp.launch(
+                hold_feet_kernel,
+                dim=(self._batch_size, cols.shape[0]),
+                inputs=[
+                    self._targets_wp,
+                    cols,
+                    float(self.config.hold_height),
+                    float(self.config.hold_speed * self.config.velocity_limit_dt),
+                    int(self._frame_count == 0),
+                ],
+                outputs=[last, shift],
+                device=self.device,
+            )
 
         # --- compute candidate states ---
         wp.launch(
@@ -323,6 +350,8 @@ class HumanoidRetargeterOnline:
             ],
             device=self.device,
         )
+        if self._robot is not self.robot:
+            self._root_state = to_own_root(self._robot, self._root, output, self._root_state)
         self._frame_count += 1
         return output
 
@@ -346,8 +375,44 @@ class HumanoidRetargeterOnline:
             heights_wp = wp.from_numpy(heights, dtype=wp.float32, device=self.device)
         return self.solve(wp.from_numpy(frames, dtype=wp_vec7, device=self.device), heights_wp).numpy().copy()
 
+    def solve_interaction_numpy(
+        self, T_world_human: np.ndarray, points: np.ndarray, T_world_object: np.ndarray
+    ) -> np.ndarray:
+        """Retarget a clip frame by frame in the human's interaction mesh with the scene's mesh, first facing it.
+
+        Args:
+            T_world_human: The human's joints per frame, `(frames, joints, 7)`.
+            points: Points on the scene's mesh in its own frame, `(points, 3)`.
+            T_world_object: The mesh's world pose per frame, `(frames, 7)`, or `(7,)` where it stands still.
+
+        Returns:
+            The base pose and joints per frame, `(frames, 7 + dofs)`.
+
+        >>> qpos = retargeter.solve_interaction_numpy(T_world_human, points, T_world_object)  # doctest: +SKIP
+        """
+        assert self._scene is not None, "interaction retargeting requires scene"
+        moving = np.ndim(T_world_object) == 2  # its pose updated each frame; else as the scene has it
+        T = np.broadcast_to(np.asarray(T_world_object, dtype=np.float32), (len(T_world_human), 7))
+        T_mat = np.tile(np.eye(4, dtype=np.float32), (len(T), 1, 1))
+        T_mat[:, :3, :3], T_mat[:, :3, 3] = quaternion_to_matrix(T[:, 3:]), T[:, :3]
+        mesh = self._scene.kinds().index("mesh")
+        keys = [self.human_joint_names.index(entry.human_joint) for entry in self.config.link_mapping.values()]
+        qpos = []
+        for i, frame in enumerate(np.asarray(T_world_human, dtype=np.float32)):
+            if moving:
+                self._scene.update(mesh, poses=T_mat[i : i + 1])
+            self.interaction_task.set_frame(*build_interaction_mesh_frame(frame[keys, :3], points, T[i]))
+            if i == 0:  # the base at the human's root, turned to the mesh's points
+                self.warmup(1)
+                root = frame[self.human_joint_names.index(self.config.human_root_name), :3]
+                yaw = np.arctan2(*(quaternion_apply(T[0, 3:], points.mean(0)) + T[0, :3] - root)[1::-1])
+                T_world_base = np.array([[*root, np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]], dtype=np.float32)
+                self.reset(wp.from_numpy(T_world_base, dtype=wp_vec7, device=self.device))
+            qpos.append(self.solve_numpy(frame[None])[0])
+        return np.stack(qpos)
+
     def reset(self, T_world_base: Optional[wp.array] = None):
-        """Reset temporal state, optionally from an initial floating-base transform."""
+        """Reset temporal state, optionally from a start pose of the root target's link (none: the robot's root)."""
         self._frame_count = 0
         if self._batch_size is None:
             return

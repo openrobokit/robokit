@@ -1,5 +1,11 @@
 """D'Claw online retargeting preset."""
 
+from dataclasses import replace
+from typing import cast
+
+from robokit.costs.dense.frame_vector_cost import FrameVectorCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.dense.smoothness_cost import SmoothnessCost
 from robokit.helpers.hand_retargeting.config import (
     HandContext,
     HandRetargeterOnlineConfig,
@@ -13,11 +19,12 @@ from robokit.helpers.hand_retargeting.presets._common import (
     THREE_PINCH_PAIRS,
     THREE_ROOT_TIP_PAIRS,
     correspondences,
-    wrist_config,
+    kinematics_config,
+    object_collision_config,
+    offline_config,
 )
-from robokit.terms.dense.frame_vector_task import FrameVectorTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.smoothness_task import SmoothnessTask
+from robokit.opt.lm.optimizer import LMOptimizerConfig
+from robokit.opt.population_solver import Stage
 
 
 ctx = HandContext  # the values the retargeters give their templates
@@ -56,7 +63,7 @@ spec = HandSpec(
 )
 online = HandRetargeterOnlineConfig(
     terms=[
-        FrameVectorTask(
+        FrameVectorCost(
             targets=ctx.VECTORS,
             target_names=ctx.TARGET_NAMES,
             soft_gate_targets=ctx.CONTACT_TARGETS,
@@ -71,7 +78,7 @@ online = HandRetargeterOnlineConfig(
             soft_gate_full_distance=0.014,
             name="vectors",
         ),
-        FrameVectorTask(
+        FrameVectorCost(
             targets=ctx.DIRECTIONS,
             target_names=ctx.TARGET_NAMES,
             weight=correspondences(_LINKS, _DIRECTION_PAIRS),
@@ -79,16 +86,20 @@ online = HandRetargeterOnlineConfig(
             direction_only=True,
             name="directions",
         ),
-        SmoothnessTask(prev_var=ctx.PREVIOUS_STATE, warmup_frames=1, frame=ctx.FRAME, weight=0.05, name="smoothness"),
+        SmoothnessCost(prev_var=ctx.PREVIOUS_STATE, warmup_frames=1, frame=ctx.FRAME, weight=0.05, name="smoothness"),
         PositionLimit(weight=1.0, name="position_limit"),
     ],
     pinch_correspondences=tuple(correspondences(_LINKS, THREE_PINCH_PAIRS)),
     target_scale=1.4,
 )
 
-online_wrist = wrist_config(
-    spec, online=online, fingertip_weight=24.0, direction_weight=5.0, wrist_direction_weight=0.5
-)
+
+# one LM step a frame, always taken (each window's first frame converges over ten first), as shadow.py's
+_step = replace(cast(LMOptimizerConfig, online.solver.stages[0].optimizer), lm_lambda=0.03, rho_min=-float("inf"))
+_offline_solver = replace(online.solver, stages=[Stage(1, optimizer=_step)])
+offline = offline_config(spec, online, sigma=2.0, solver=_offline_solver, start_iters=10)
+offline_kinematics = kinematics_config(offline)
+offline_object_collision = object_collision_config(offline)
 
 
-__all__ = ["online", "online_wrist", "spec"]
+__all__ = ["offline", "offline_kinematics", "offline_object_collision", "online", "spec"]

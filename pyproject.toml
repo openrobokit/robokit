@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "robokit"
-version = "1.0.1"
+version = "1.1.0"
 authors = [{ name = "RoboKit Organization", email = "jianglong.yeh@gmail.com" }]
 description = "RoboKit is a high-performance, general-purpose toolkit for versatile robotic tasks."
 readme = "README.md"
@@ -24,6 +24,7 @@ classifiers = [
 ]
 dependencies = [
     "typing-extensions>=4.0",
+    "msgspec>=0.18",
     "jaxtyping>=0.2.19",
     "matplotlib>=3.7",
     "rich>=13",
@@ -38,6 +39,7 @@ dependencies = [
     "filelock>=3.12",
     "huggingface-hub>=0.36",
     "trimesh>=4.7",
+    "gymnasium>=1.1",  # 1.1 adds VectorEnv's AutoresetMode.DISABLED, which `core.Env` follows
 ]
 
 
@@ -48,6 +50,20 @@ pt-cu126 = ["torch>=2.4"]
 pt-cu128 = ["torch>=2.4", "nvidia-nccl-cu12"]
 mj = ["mujoco>=3.2"]
 mjwarp = ["mujoco-warp>=3.17; python_version >= '3.10'"]
+ovrtx = [  # the "ovrtx" renderer: RTX path tracing of the scene's USD (mjcf_scene.to_usd runs its converter by uvx)
+    "ovrtx==0.7.0.1794596436; python_version >= '3.10' and python_version < '3.13'",
+    "usd-core>=25.5,<26.9; python_version >= '3.10' and python_version < '3.13'",
+]
+newton = [  # Newton (NewtonSim, physics="newton") and its USD importer (robokit.sim.usd_scene)
+    "newton[sim]==1.8.0; python_version >= '3.10'",
+    "usd-core>=25.5,<26.9; python_version >= '3.10' and python_version < '3.15'",
+    "newton-usd-schemas>=0.6; python_version >= '3.10'",
+]
+physx = [  # PhysXSim (physics="physx"): ovphysx's GPU PhysX on the scene's USD (mjcf_scene.to_usd)
+    "ovphysx==0.8.0.43443703471; python_version >= '3.10' and python_version < '3.13'",
+    "physx-usd-schemas>=25.11; python_version >= '3.10' and python_version < '3.13'",
+    "usd-core>=25.5,<26.9; python_version >= '3.10' and python_version < '3.13'",
+]
 
 [dependency-groups]
 dev = [
@@ -86,21 +102,44 @@ robokit = [
     "**/*.jsx",
     "**/*.html",
     "**/*.jpg",
+    "assets/robots/arms/openarm_model/*.xml",
+    "assets/robots/arms/openarm_model/meshes/*.stl",
+    "assets/robots/arms/openarm_model/LICENSE",
+    "assets/robots/arms/openarm_model/UPSTREAM.md",
+    "tasks/classic_control/LICENSE",
+    "tasks/classic_control/UPSTREAM.md",
+    "tasks/locomotion/g1_lafan1_scene/*.xml",
 ]
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["ref", "media_*"]  # untracked reference checkouts and the bpy render code (own env)
+force-exclude = true  # also for the files pre-commit passes
+extend-exclude = ["ref", "scripts_*/media", "scripts_*/website/scripts", "scripts_*/benchmark/rl/supermimic"]  # reference checkouts, bpy render code, the website renderer copy, vendored XMimic (own env)
 
 [tool.ruff.lint]
 select = [
-    "E",   # pycodestyle errors.
-    "I",   # isort
-    "F",   # Pyflakes rules.
-    "PLC", # Pylint convention warnings.
-    "PLE", # Pylint errors.
-    "PLR", # Pylint refactor recommendations.
-    "PLW", # Pylint warnings.
+    "E",    # pycodestyle errors.
+    "W",    # pycodestyle warnings.
+    "I",    # isort
+    "F",    # Pyflakes rules.
+    "B",    # flake8-bugbear
+    "C4",   # flake8-comprehensions
+    "NPY",  # NumPy-specific rules.
+    "PLC",  # Pylint convention warnings.
+    "PLE",  # Pylint errors.
+    "PLR",  # Pylint refactor recommendations.
+    "PLW",  # Pylint warnings.
+    "UP",   # pyupgrade
+    "RUF",  # Ruff-specific rules.
+    "T201", # print; library code logs instead.
+    "D",    # pydocstyle: the form of existing docstrings.
+    "PIE",  # flake8-pie: unnecessary code.
+    "PERF", # Perflint: slow loops and copies.
+    "SIM",  # flake8-simplify
+    "PT",   # flake8-pytest-style
+    "ISC",  # flake8-implicit-str-concat
+    "PGH",  # pygrep-hooks: blanket ignores.
+    "TID251", # banned APIs.
 ]
 ignore = [
     "E731",    # Do not assign a lambda expression, use a def.
@@ -121,7 +160,48 @@ ignore = [
     "PLR0912", # Too many branches.
     "PLW0603", # Globa statement updates are discouraged.
     "PLW2901", # For loop variable overwritten.
+    "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107",  # Missing docstrings.
+    "D403",    # Names like cuRobo and robokit stay lowercase.
+    "B023",    # Our loops call their closures within the iteration.
+    "UP018",   # Warp kernels use float(val) and int(val).
+    "RUF046",  # Warp kernels use int(val).
+    "SIM102",  # Nested ifs often read better, as in PyTorch and Polars.
+    "SIM108",  # Ternaries often read worse, as in PyTorch and Polars.
+    "SIM300",  # Uppercase math names like `Z` look like constants to it, as PyTorch also finds.
 ]
+
+[tool.ruff.lint.flake8-bugbear]
+# Frozen dataclasses, so a shared default is safe.
+extend-immutable-calls = ["robokit.sim.MjWarpSimConfig", "robokit.sim.mjwarp.MjWarpSimConfig"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"scipy".msg = "robokit doesn't depend on SciPy; use NumPy, Warp or robokit.opt."
+"numpy.linalg.lstsq".msg = "use robokit.opt.lstsq.lstsq_numpy, not np.linalg.lstsq."
+"numpy.linalg.solve".msg = "use robokit.opt.lstsq.lstsq_numpy, or IKSolver for IK, not np.linalg.solve."
+"torch.linalg.lstsq".msg = "use robokit.opt.lstsq.lstsq_torch, not torch.linalg.lstsq."
+"numpy.linalg.pinv".msg = "use robokit.opt.lstsq.lstsq_numpy, not np.linalg.pinv."
+"torch.linalg.pinv".msg = "use robokit.opt.lstsq.lstsq_torch, not torch.linalg.pinv."
+"functools.partial".msg = "use a def, not functools.partial."
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 120
+
+[tool.ruff.lint.per-file-ignores]
+# T201 (print) only applies to library code.
+"!src/robokit/**" = ["T201", "TID251"]
+"src/robokit/{examples,gallery}/**" = ["T201"]
+# Command-line entry points.
+"src/robokit/{assets/body_models/_convert,assets/datasets/amass,assets/datasets/lafan1,helpers/hand_eye_calibration/sam2_web/server,helpers/hand_retargeting/dexycb_utils}.py" = ["T201"]
+# Native Warp functions end in `...` so pyright sees a stub.
+"src/robokit/utils/warp_utils.py" = ["PIE790"]
+# MuJoCo Warp's ported narrowphase, kept verbatim; Warp kernels have no `in`.
+"src/robokit/geom/{gjk,collision_primitive}.py" = ["SIM109"]
+
+[tool.ruff.format]
+docstring-code-format = true
 
 [tool.ruff.lint.isort]
 known-first-party = ["robokit"]
@@ -131,8 +211,12 @@ lines-after-imports = 2
 [tool.pytest.ini_options]
 addopts = "--durations=10"
 pythonpath = ["."]
-norecursedirs = ["scripts", ".worktrees", "ref", "runs", "media_*"]
-markers = ["torch: requires PyTorch", "slow: long-running; skipped on PRs and by make ci, run on main/weekly"]
+norecursedirs = ["scripts*", ".worktrees", "ref", "runs"]
+markers = [
+    "torch: requires PyTorch",
+    "slow: long-running; skipped on PRs and by make ci, run on main and weekly",
+    "regression(pr): guards the bug that issue or PR fixed; delete it only with its code path",
+]
 
 [[tool.uv.index]]
 name = "pytorch-cu126"
@@ -159,6 +243,8 @@ explicit = true
 constraint-dependencies = ["torch!=2.5.*", "mujoco!=3.4.*,!=3.5.*", "embreex!=4.4.0.post1"]
 required-environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
 conflicts = [[{ extra = "pt-cpu" }, { extra = "pt-cu118" }, { extra = "pt-cu126" }, { extra = "pt-cu128" }]]
+# ovrtx's RTX plugins need CUPTI 12.8: torch cu126's 12.6, loaded first, crashes Warp's graphs once ovrtx starts
+override-dependencies = ["nvidia-cuda-cupti-cu12==12.8.90"]
 
 [tool.uv.sources]
 torch = [
@@ -180,3 +266,51 @@ reportIncompatibleMethodOverride = false
 reportOverlappingOverload = false
 reportPossiblyUnboundVariable = false
 reportOptionalMemberAccess = false
+
+[tool.coverage.run]
+omit = [
+    "*/robokit/examples/*",  # scripts, run by hand
+    "*/robokit/gallery/*",
+    "*/robokit/helpers/hand_eye_calibration/sam2_web/*",  # a GPU SAM2 server and its browser client
+    "*/robokit/helpers/hand_eye_calibration/qpos_trajectory_calibrator.py",  # renders with nvdiffrast, on CUDA
+    "*/robokit/opt/fused/*",  # fused optimizers build only on CUDA
+    "*/robokit/opt/*/fused.py",
+]
+
+[tool.coverage.report]
+# Warp kernels, which coverage can't trace, and the host code that builds fused ones, which runs only on CUDA
+exclude_also = [
+    "@wp\\.",
+    "@fused_func\\(",
+    "def (compute_weighted_residual_and_jacobian|precompute|load|store|integrate)_func\\(",
+    "def \\w*fused\\w*\\(",
+    "def _get_\\w+_(func|args)\\(",
+    "def (get_item_count|get_shared_memory)\\(",
+    "def _capture\\(",
+    "if __name__ == .__main__.:",
+]
+
+[tool.typos]
+files.extend-exclude = ["*.urdf", "*.xml", "*.mjcf", "*.csv", "scripts_*/website/scripts", "scripts_*/website/assets", "scripts_*/benchmark/rl/supermimic"]  # upstream robots, data, the website renderer copy, vendored XMimic
+
+[tool.typos.default]
+extend-ignore-re = ["BY-NC-ND", "\\b[0-9a-f]{8}\\b", "seq__[0-9a-f]{20}", "\\.ist\\.berkeley\\.edu"]  # a Creative Commons license, commit hashes, OakInk2 sequences, Berkeley hosts
+
+[tool.typos.default.extend-identifiers]
+HAA = "HAA"  # ANYmal hip abduction/adduction joints
+PNDbotics = "PNDbotics"
+PNGs = "PNGs"
+SimBa = "SimBa"
+smoothness_2nd = "smoothness_2nd"  # a results column
+
+[tool.typos.default.extend-words]
+abd = "abd"  # abduction joints, as hand models name them
+arange = "arange"
+gae = "gae"  # generalized advantage estimation
+informations = "informations"  # pyright's output
+lcoal = "lcoal"  # the `-lcoal` linker flag
+lik = "lik"  # the block L_ik
+lod = "lod"  # level of detail
+pn = "pn"  # a plane normal, as MuJoCo Warp's ported GJK names it
+reacher = "reacher"  # cuRobo's `reacher` module
+shepperd = "shepperd"  # Shepperd's method

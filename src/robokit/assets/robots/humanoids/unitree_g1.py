@@ -24,6 +24,7 @@ URDF_SPHEREHAND_PATH: Path = _MODEL / "g1_29dof_spherehand.urdf"
 
 COLLISION_SPHERE_PATH: Path = _SPHERES / "collision_spheres.yaml"
 COLLISION_SPHERE_FULL_BODY_SPHEREHAND_PATH: Path = _SPHERES / "full_body_spherehand.yaml"
+HEIGHT: float = 1.32  # standing height (m): human motions scale to it
 MOUNT_LINK_NAME_RIGHT: str = "right_wrist_yaw_link"
 MOUNT_LINK_NAME_LEFT: str = "left_wrist_yaw_link"
 MOUNT_COORD_SPEC_RIGHT = MountCoordinateSpec(outward_axis="x", right_axis="-z", mount_point_xyz=(0.0365, 0.0, 0.0))

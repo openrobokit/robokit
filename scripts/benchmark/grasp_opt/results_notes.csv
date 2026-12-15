@@ -1,0 +1,31 @@
+# source=transcribed from README.md (the BODex paper's own BODex numbers, ICRA 2025 Tables II-III; the results.csv runs' shared GPUs; BODex's earlier host; the README's eval time per full run)
+claim,hand,method,statistic,value,gpu,cpu,commit,date
+paper,allegro,BODex,success_percent,79.9,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+paper,allegro,BODex,grasps_per_s,61.5,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+paper,allegro,BODex,pen_mm,0.51,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+paper,allegro,BODex,cdc_mm,2.98,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+paper,allegro,BODex,self_pen_mm,0.01,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+paper,allegro,BODex,fvr_percent,33.2,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+paper,shadow,BODex,success_percent,75.8,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+paper,shadow,BODex,grasps_per_s,49.8,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+paper,shadow,BODex,pen_mm,0.66,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+paper,shadow,BODex,cdc_mm,2.83,NVIDIA GeForce RTX 3090,unknown,unknown,unknown
+shared_gpu,shadow,BODex,batches_shared_percent,25,NVIDIA GeForce RTX 3090,Intel(R) Xeon(R) Gold 5220R CPU @ 2.20GHz,BODex 06b9a3c,2026-12-01
+shared_gpu,allegro,BODex,batches_shared_percent,1.25,NVIDIA GeForce RTX 3090,Intel(R) Xeon(R) Gold 5220R CPU @ 2.20GHz,BODex 06b9a3c,2026-12-01
+earlier_host,allegro,BODex,grasps_per_s,40.16,NVIDIA GeForce RTX 3090,unknown,BODex 06b9a3c,2026-11-20
+earlier_host,shadow,BODex,grasps_per_s,31.16,NVIDIA GeForce RTX 3090,unknown,BODex 06b9a3c,2026-11-20
+eval_time,,,eval_minutes_per_full_run_about,45,unknown,24 cores,unknown,unknown
+"robokit paper (CoRL 2026, Table: grasp synthesis vs Dex1B)",mano,Dex1B,time_ms,178.45,unknown,unknown,unknown,2026-08-26
+"robokit paper (CoRL 2026, Table: grasp synthesis vs Dex1B)",mano,Dex1B,success_percent,23.63,unknown,unknown,unknown,2026-08-26
+"robokit paper (CoRL 2026, Table: grasp synthesis vs Dex1B)",mano,Dex1B,pen_mm,1.06,unknown,unknown,unknown,2026-08-26
+"robokit paper (CoRL 2026, Table: grasp synthesis vs Dex1B)",mano,RoboKit (opt),time_ms,14.87,unknown,unknown,unknown,2026-08-26
+"robokit paper (CoRL 2026, Table: grasp synthesis vs Dex1B)",mano,RoboKit (opt),success_percent,31.25,unknown,unknown,unknown,2026-08-26
+"robokit paper (CoRL 2026, Table: grasp synthesis vs Dex1B)",mano,RoboKit (opt),pen_mm,0.99,unknown,unknown,unknown,2026-08-26
+"robokit paper (arXiv, 7a3d41d 2026-11-05, Table: grasp synthesis)",mano,Dex1B,time_s,178.45,unknown,unknown,unknown,2026-11-05
+"robokit paper (arXiv, 7a3d41d 2026-11-05, Table: grasp synthesis)",mano,Dex1B,success_percent,23.63,unknown,unknown,unknown,2026-11-05
+"robokit paper (arXiv, 7a3d41d 2026-11-05, Table: grasp synthesis)",mano,Dex1B,q1,0.109,unknown,unknown,unknown,2026-11-05
+"robokit paper (arXiv, 7a3d41d 2026-11-05, Table: grasp synthesis)",mano,Dex1B,pen_mm,1.06,unknown,unknown,unknown,2026-11-05
+"robokit paper (arXiv, 7a3d41d 2026-11-05, Table: grasp synthesis)",mano,"RoboKit (opt, voxel SDF, 4096 grasps)",time_s,2.97,unknown,unknown,unknown,2026-11-05
+"robokit paper (arXiv, 7a3d41d 2026-11-05, Table: grasp synthesis)",mano,"RoboKit (opt, voxel SDF, 4096 grasps)",success_percent,46.83,unknown,unknown,unknown,2026-11-05
+"robokit paper (arXiv, 7a3d41d 2026-11-05, Table: grasp synthesis)",mano,"RoboKit (opt, voxel SDF, 4096 grasps)",q1,0.077,unknown,unknown,unknown,2026-11-05
+"robokit paper (arXiv, 7a3d41d 2026-11-05, Table: grasp synthesis)",mano,"RoboKit (opt, voxel SDF, 4096 grasps)",pen_mm,0.7,unknown,unknown,unknown,2026-11-05

@@ -1,0 +1,111 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  right_index_ip:
+  - right_pinky_mp  # Never
+  - right_pinky_pp  # Never
+  right_index_mp:
+  - right_index_pp  # Adjacent
+  - right_middle_ip  # Never
+  - right_middle_mp  # Default
+  - right_pinky_ip  # Never
+  - right_pinky_mp  # Never
+  - right_pinky_pp  # Never
+  - right_ring_ip  # Never
+  - right_ring_mp  # Never
+  - right_ring_pp  # Never
+  right_index_pp:
+  - right_index_ip  # Adjacent
+  - right_pinky_ip  # Never
+  - right_pinky_mp  # Never
+  - right_pinky_pp  # Never
+  - right_ring_ip  # Never
+  - right_ring_mp  # Never
+  - right_ring_pp  # Never
+  right_middle_ip:
+  - right_pinky_mp  # Never
+  - right_pinky_pp  # Never
+  - right_ring_mp  # Never
+  right_middle_mp:
+  - right_middle_ip  # Never
+  - right_middle_pp  # Adjacent
+  - right_pinky_ip  # Never
+  - right_pinky_mp  # Never
+  - right_pinky_pp  # Never
+  - right_ring_ip  # Never
+  - right_ring_mp  # Default
+  - right_ring_pp  # Default
+  right_middle_pp:
+  - right_middle_ip  # Adjacent
+  - right_pinky_ip  # Never
+  - right_pinky_mp  # Never
+  - right_pinky_pp  # Never
+  - right_ring_mp  # Default
+  right_palm:
+  - right_index_mp  # Adjacent
+  - right_index_pp  # Always
+  - right_middle_mp  # Adjacent
+  - right_middle_pp  # Always
+  - right_pinky_mp  # Adjacent
+  - right_pinky_pp  # Always
+  - right_ring_mp  # Adjacent
+  - right_ring_pp  # Always
+  - right_thumb_ip  # Always
+  - right_thumb_mp  # Adjacent
+  - right_thumb_pp  # Always
+  right_pinky_mp:
+  - right_pinky_pp  # Adjacent
+  right_pinky_pp:
+  - right_pinky_ip  # Adjacent
+  right_ring_ip:
+  - right_pinky_mp  # Never
+  right_ring_mp:
+  - right_pinky_mp  # Default
+  - right_ring_ip  # Never
+  - right_ring_pp  # Adjacent
+  right_ring_pp:
+  - right_ring_ip  # Adjacent
+  right_thumb_dp:
+  - right_index_mp  # Never
+  - right_index_pp  # Never
+  right_thumb_ip:
+  - right_index_mp  # Never
+  - right_index_pp  # Never
+  - right_pinky_mp  # Never
+  - right_pinky_pp  # Never
+  - right_thumb_dp  # Adjacent
+  right_thumb_mp:
+  - right_index_pp  # Never
+  - right_middle_mp  # Never
+  - right_middle_pp  # Never
+  - right_pinky_ip  # Never
+  - right_pinky_mp  # Never
+  - right_pinky_pp  # Never
+  - right_ring_mp  # Never
+  - right_ring_pp  # Never
+  - right_thumb_dp  # Never
+  - right_thumb_ip  # Always
+  - right_thumb_pp  # Adjacent
+  right_thumb_pp:
+  - right_index_mp  # Never
+  - right_index_pp  # Never
+  - right_middle_mp  # Never
+  - right_middle_pp  # Never
+  - right_pinky_mp  # Never
+  - right_pinky_pp  # Never
+  - right_ring_mp  # Never
+  - right_ring_pp  # Never
+  - right_thumb_dp  # Default
+  - right_thumb_ip  # Adjacent
+  right_tower:
+  - right_index_mp  # Always
+  - right_middle_mp  # Always
+  - right_middle_pp  # Default
+  - right_palm  # Adjacent
+  - right_pinky_mp  # Always
+  - right_pinky_pp  # Default
+  - right_ring_mp  # Always
+  - right_ring_pp  # Default
+  - right_thumb_ip  # Default
+  - right_thumb_mp  # Always
+  - right_thumb_pp  # Default

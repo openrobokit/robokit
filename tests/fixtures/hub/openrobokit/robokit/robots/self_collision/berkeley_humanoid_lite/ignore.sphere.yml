@@ -1,0 +1,45 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  arm_left_elbow_roll:
+  - arm_right_elbow_roll  # Never
+  - arm_right_shoulder_yaw  # Never
+  - leg_right_ankle_roll  # Never
+  - leg_right_hip_pitch  # Never
+  - leg_right_knee_pitch  # Never
+  arm_left_shoulder_yaw:
+  - arm_left_elbow_roll  # Never
+  - arm_right_elbow_roll  # Never
+  - arm_right_shoulder_yaw  # Never
+  - leg_right_ankle_roll  # Never
+  - leg_right_hip_pitch  # Never
+  - leg_right_knee_pitch  # Never
+  arm_right_elbow_roll:
+  - leg_left_ankle_roll  # Never
+  - leg_left_hip_pitch  # Never
+  - leg_left_knee_pitch  # Never
+  arm_right_shoulder_yaw:
+  - arm_right_elbow_roll  # Never
+  - leg_left_ankle_roll  # Never
+  - leg_left_hip_pitch  # Never
+  - leg_left_knee_pitch  # Never
+  - leg_right_hip_pitch  # Never
+  base:
+  - arm_left_elbow_roll  # Never
+  - arm_left_shoulder_yaw  # Never
+  - arm_right_elbow_roll  # Never
+  - arm_right_shoulder_yaw  # Never
+  - leg_left_hip_pitch  # Never
+  - leg_left_knee_pitch  # Never
+  - leg_right_hip_pitch  # Never
+  - leg_right_knee_pitch  # Never
+  leg_left_hip_pitch:
+  - leg_left_ankle_roll  # Never
+  - leg_left_knee_pitch  # Adjacent
+  leg_left_knee_pitch:
+  - leg_left_ankle_roll  # Never
+  leg_right_hip_pitch:
+  - leg_right_ankle_roll  # Never
+  - leg_right_knee_pitch  # Adjacent
+  leg_right_knee_pitch:
+  - leg_right_ankle_roll  # Never

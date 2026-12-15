@@ -13,6 +13,10 @@ from robokit.smplx.constants import (
     MANO_NUM_PCA_COMPONENTS,
     MANO_NUM_POSE_DIRS,
     MANO_NUM_VERTICES,
+    SMPLH_JOINT_NAMES,
+    SMPLH_NUM_JOINTS,
+    SMPLH_NUM_POSE_DIRS,
+    SMPLH_NUM_VERTICES,
     SMPLX_JOINT_NAMES,
     SMPLX_NUM_JOINTS,
     SMPLX_NUM_POSE_DIRS,
@@ -27,14 +31,15 @@ from robokit.smplx.spec import BodyModelSpec, BodyModelState
 
 
 def _parse_lbs_npz(data: Any, num_vertices: int, num_joints: int, num_pose_dirs: int, num_betas: int) -> Dict[str, Any]:
-    """Parse the LBS fields shared by SMPL-X and MANO `.npz` files into `BodyModelSpec` kwargs."""
+    """Parse the LBS fields shared by SMPL-X, SMPL+H and MANO `.npz` files into `BodyModelSpec` kwargs."""
     v_template = data["v_template"].astype(np.float32)
     assert v_template.shape == (num_vertices, 3), (
         f"v_template {v_template.shape} != ({num_vertices}, 3); wrong model file?"
     )
 
     shapedirs_all = data["shapedirs"].astype(np.float32)
-    assert shapedirs_all.shape[0] == num_vertices and shapedirs_all.shape[1] == 3
+    assert shapedirs_all.shape[0] == num_vertices
+    assert shapedirs_all.shape[1] == 3
     assert num_betas <= shapedirs_all.shape[2], f"num_betas={num_betas} > shapedirs components={shapedirs_all.shape[2]}"
     shapedirs = np.ascontiguousarray(shapedirs_all[:, :, :num_betas])
 
@@ -54,7 +59,8 @@ def _parse_lbs_npz(data: Any, num_vertices: int, num_joints: int, num_pose_dirs:
     assert lbs_weights.shape == (num_vertices, num_joints)
 
     faces = data["f"].astype(np.int32)
-    assert faces.ndim == 2 and faces.shape[1] == 3
+    assert faces.ndim == 2
+    assert faces.shape[1] == 3
 
     return {
         "v_template": v_template,
@@ -75,10 +81,13 @@ def load_smplx(
 ) -> BodyModelSpec:
     """Load local SMPL-X data with gender/hands_meanl/hands_meanr metadata; never download missing models.
 
-    Path resolution:
-    1. Use `npz_path` (NPZ or official PKL converted once beside the source).
-    2. Otherwise use ROBOKIT_BODY_MODELS or ~/.robokit/body_models.
-    3. If absent, raise FileNotFoundError with setup instructions.
+    Args:
+        npz_path: An NPZ or official PKL, else the model under ROBOKIT_BODY_MODELS or ~/.robokit/body_models.
+        gender: The model's gender.
+        num_betas: Shape coefficients to keep.
+
+    Raises:
+        FileNotFoundError: If the model is absent, with setup instructions.
 
     Examples:
         >>> # xdoctest: +REQUIRES(env:ROBOKIT_BODY_MODELS)
@@ -99,7 +108,8 @@ def load_smplx(
 
     hands_meanl = data["hands_meanl"].astype(np.float32)
     hands_meanr = data["hands_meanr"].astype(np.float32)
-    assert hands_meanl.shape == (45,) and hands_meanr.shape == (45,)
+    assert hands_meanl.shape == (45,)
+    assert hands_meanr.shape == (45,)
 
     return BodyModelSpec(
         name=f"smplx_{gender}",
@@ -115,6 +125,36 @@ def load_smplx(
     )
 
 
+def load_smplh(
+    npz_path: Optional[Union[str, Path]] = None,
+    gender: Gender = "neutral",
+    num_betas: int = 16,
+) -> BodyModelSpec:
+    """Load a local extended SMPL+H model (the MANO site's `smplh.tar.xz`, AMASS's); never download missing models.
+
+    Args:
+        npz_path: Its NPZ, else `smplh/SMPLH_<GENDER>.npz` under ROBOKIT_BODY_MODELS or ~/.robokit/body_models.
+        gender: The model's gender.
+        num_betas: Shape coefficients to keep.
+
+    Raises:
+        FileNotFoundError: If the model is absent, with setup instructions.
+
+    Examples:
+        >>> # xdoctest: +SKIP  (needs the SMPL+H models)
+        >>> spec = load_smplh(gender="male")
+        >>> spec.v_template.shape, spec.J_regressor.shape, spec.num_betas
+        ((6890, 3), (52, 6890), 16)
+        >>> spec.joint_names[22]
+        'left_index1'
+    """
+    data = np.load(get_model_path("smplh", gender, npz_path), allow_pickle=False)
+    common = _parse_lbs_npz(data, SMPLH_NUM_VERTICES, SMPLH_NUM_JOINTS, SMPLH_NUM_POSE_DIRS, num_betas)
+    return BodyModelSpec(
+        name=f"smplh_{gender}", joint_names=list(SMPLH_JOINT_NAMES), metadata={"gender": gender}, **common
+    )
+
+
 def load_mano(
     npz_path: Optional[Union[str, Path]] = None,
     side: Side = "right",
@@ -122,10 +162,13 @@ def load_mano(
 ) -> BodyModelSpec:
     """Load local MANO data with side/hands_components/hands_mean metadata; never download missing models.
 
-    Path resolution:
-    1. Use `npz_path` (NPZ or official PKL converted once beside the source).
-    2. Otherwise use ROBOKIT_BODY_MODELS or ~/.robokit/body_models.
-    3. If absent, raise FileNotFoundError with setup instructions.
+    Args:
+        npz_path: An NPZ or official PKL, else the model under ROBOKIT_BODY_MODELS or ~/.robokit/body_models.
+        side: The hand's side.
+        num_betas: Shape coefficients to keep.
+
+    Raises:
+        FileNotFoundError: If the model is absent, with setup instructions.
 
     Examples:
         >>> # xdoctest: +REQUIRES(env:ROBOKIT_BODY_MODELS)
@@ -172,7 +215,7 @@ def from_amass_dict(
     smplx_data: Dict[str, Any],
     spec: BodyModelSpec,
 ) -> BodyModelState:
-    """Convert an AMASS-style dict (`poses` or `root_orient`+`pose_body`) into a state; face/hand DoFs zeroed.
+    """Convert an AMASS-style dict (`poses` or `root_orient`+`pose_body`) into a SMPL-X/SMPL+H state; hands zeroed.
 
     Examples:
         >>> # xdoctest: +REQUIRES(env:ROBOKIT_BODY_MODELS)
@@ -200,13 +243,12 @@ def from_amass_dict(
         poses = np.asarray(smplx_data["poses"], dtype=np.float32)
         root_orient = poses[:, :3]
         pose_body = poses[:, 3:66]
-    assert root_orient.shape[1] == 3 and pose_body.shape[1] == 63, (
-        f"Unexpected shapes: root_orient={root_orient.shape}, pose_body={pose_body.shape}"
-    )
+    assert root_orient.shape[1] == 3, f"Unexpected root_orient shape {root_orient.shape}"
+    assert pose_body.shape[1] == 63, f"Unexpected pose_body shape {pose_body.shape}"
     num_frames = root_orient.shape[0]
     assert pose_body.shape[0] == num_frames
 
-    betas_raw = np.asarray(smplx_data["betas"], dtype=np.float32).reshape(-1)
+    betas_raw = np.asarray(smplx_data.get("betas", []), dtype=np.float32).reshape(-1)  # none: the mean shape
     nb = spec.num_betas
     if betas_raw.size >= nb:
         betas_trim = betas_raw[:nb]
@@ -217,7 +259,7 @@ def from_amass_dict(
     transl = np.ascontiguousarray(np.asarray(smplx_data["trans"], dtype=np.float32))
     assert transl.shape == (num_frames, 3)
 
-    full_pose_aa = np.zeros((num_frames, SMPLX_NUM_JOINTS, 3), dtype=np.float32)
+    full_pose_aa = np.zeros((num_frames, len(spec.joint_names), 3), dtype=np.float32)
     full_pose_aa[:, 0] = root_orient
     full_pose_aa[:, 1:22] = pose_body.reshape(num_frames, 21, 3)
 
@@ -253,7 +295,8 @@ def from_dexycb_pose(
     if pose_m.ndim == 3:
         assert pose_m.shape[1] == 1, f"unexpected pose_m shape {pose_m.shape}"
         pose_m = pose_m[:, 0, :]
-    assert pose_m.ndim == 2 and pose_m.shape[1] == 51, f"pose_m must be [B, 51] (or [B, 1, 51]); got {pose_m.shape}"
+    assert pose_m.ndim == 2, f"pose_m must be [B, 51] (or [B, 1, 51]); got {pose_m.shape}"
+    assert pose_m.shape[1] == 51, f"pose_m must be [B, 51] (or [B, 1, 51]); got {pose_m.shape}"
     B = pose_m.shape[0]
 
     global_orient = pose_m[:, :3]

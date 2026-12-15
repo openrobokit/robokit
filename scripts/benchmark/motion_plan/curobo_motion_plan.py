@@ -1,7 +1,6 @@
 # pyright: reportMissingImports=false
 """cuRobo trajectory optimization benchmark helpers — settings aligned with curobo_benchmark.py."""
 
-import time
 from copy import deepcopy
 from typing import List, Optional, Tuple
 
@@ -21,12 +20,13 @@ from curobo.util_file import (
 )
 from curobo.wrap.reacher.motion_gen import MotionGen, MotionGenConfig, MotionGenPlanConfig
 
+from robokit.assets.datasets.robometrics import obstacles_to_warp_meshes
 from robokit.robo import Robot
+from robokit.utils.benchmark_utils import time_ms
 from scripts.benchmark.motion_plan.benchmark import (
     MotionPlanMetrics,
     load_collision_robot,
     motion_plan_metrics_from_robot_q_traj,
-    obstacles_to_warp_meshes,
 )
 
 
@@ -134,7 +134,7 @@ def _metrics_from_result(
         ee_link_index=ee_link_index,
         goal_position=goal_position,
         goal_wxyz=goal_wxyz,
-        dt=dt,
+        time=dt,
         solve_time=solve_time,
         scene_meshes=scene_meshes,
         device=device,
@@ -158,11 +158,8 @@ def plan_one(
     start_state = JointState.from_position(mg.tensor_args.to_device([problem["start"]]))
     goal_pose = Pose.from_list(goal_position.tolist() + goal_wxyz.tolist())
 
-    torch.cuda.synchronize()
-    start_time = time.perf_counter()
-    result = mg.plan_single(start_state, goal_pose, plan_config.clone())
-    torch.cuda.synchronize()
-    solve_time = time.perf_counter() - start_time
+    ms, result = time_ms(lambda: mg.plan_single(start_state, goal_pose, plan_config.clone()), iters=1, warmup=0)
+    solve_time = float(ms[0]) / 1e3
 
     q_start = np.asarray(problem["start"], dtype=np.float32)[None]
     if result.success.item():
@@ -192,7 +189,7 @@ def benchmark_scene(
     # Mirror curobo_benchmark.py: cubby_task_oriented scenes get 8 trajopt candidates.
     if "cubby_task_oriented" in scene_name and "merged" not in scene_name:
         trajopt_candidates = max(trajopt_candidates, 8)
-    mg, robot_cfg = load_curobo(
+    mg, _robot_cfg = load_curobo(
         n_cubes,
         tsteps,
         trajopt_candidates,

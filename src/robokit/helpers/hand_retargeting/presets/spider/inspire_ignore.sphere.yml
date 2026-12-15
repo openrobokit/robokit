@@ -1,0 +1,79 @@
+# inspire's URDF ignored pairs (inspire_hand) on SPIDER's MJCF bodies
+self_collision_ignore:
+  right_hand_base:
+  - right_index_proximal
+  - right_middle_proximal
+  - right_pinky_proximal
+  - right_ring_proximal
+  - right_thumb_distal
+  - right_thumb_intermediate
+  - right_thumb_proximal
+  - right_thumb_proximal_base
+  right_index_intermediate:
+  - right_index_proximal
+  - right_middle_intermediate
+  - right_middle_proximal
+  - right_pinky_intermediate
+  - right_pinky_proximal
+  - right_ring_intermediate
+  - right_ring_proximal
+  - right_thumb_proximal_base
+  right_index_proximal:
+  - right_middle_intermediate
+  - right_middle_proximal
+  - right_pinky_intermediate
+  - right_pinky_proximal
+  - right_ring_intermediate
+  - right_ring_proximal
+  - right_thumb_proximal
+  - right_thumb_proximal_base
+  right_middle_intermediate:
+  - right_middle_proximal
+  - right_pinky_intermediate
+  - right_pinky_proximal
+  - right_ring_intermediate
+  - right_ring_proximal
+  - right_thumb_proximal_base
+  right_middle_proximal:
+  - right_pinky_intermediate
+  - right_pinky_proximal
+  - right_ring_intermediate
+  - right_ring_proximal
+  - right_thumb_intermediate
+  - right_thumb_proximal
+  - right_thumb_proximal_base
+  right_pinky_intermediate:
+  - right_pinky_proximal
+  - right_ring_intermediate
+  - right_ring_proximal
+  - right_thumb_distal
+  - right_thumb_intermediate
+  - right_thumb_proximal
+  - right_thumb_proximal_base
+  right_pinky_proximal:
+  - right_ring_intermediate
+  - right_ring_proximal
+  - right_thumb_distal
+  - right_thumb_intermediate
+  - right_thumb_proximal
+  - right_thumb_proximal_base
+  right_ring_intermediate:
+  - right_ring_proximal
+  - right_thumb_distal
+  - right_thumb_intermediate
+  - right_thumb_proximal
+  - right_thumb_proximal_base
+  right_ring_proximal:
+  - right_thumb_distal
+  - right_thumb_intermediate
+  - right_thumb_proximal
+  - right_thumb_proximal_base
+  right_thumb_distal:
+  - right_thumb_intermediate
+  - right_thumb_proximal
+  - right_thumb_proximal_base
+  right_thumb_intermediate:
+  - right_thumb_proximal
+  - right_thumb_proximal_base
+  right_thumb_proximal:
+  - right_thumb_proximal_base

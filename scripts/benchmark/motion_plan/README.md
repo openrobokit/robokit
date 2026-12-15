@@ -8,11 +8,17 @@ Franka Panda pose-goal trajectory optimization among obstacles: RoboKit vs cuRob
 
 ## Protocol
 
-- Ours: shipped offline pose-goal preset. cuRobo 0.7.8 with its own benchmark settings.
-- Both plan with the same collision spheres; fingers fixed at each dataset's opening.
-- Only the solve is timed, after 3 warmup solves; cuRobo uses an external CUDA-synchronized timer.
-- One judge for both methods: reach, world/self collision, joint limits and dynamics, on cuRobo's 25 ms interpolation.
-- Mean ± std over 5 runs.
+- Settings: both plan with the same collision spheres; fingers fixed at each dataset's opening.
+- Timing: only the solve is timed, after 3 warmup solves; cuRobo uses an external CUDA-synchronized timer.
+- Scoring: one judge for both methods: reach, world/self collision, joint limits and dynamics, on cuRobo's 25 ms interpolation.
+  - Mean ± std over 5 runs.
+
+## Methods
+
+- RoboKit: `SegmentMotionPlanner` with the shipped `pose_lbfgs` preset: 128 IK samples, then 4 L-BFGS trajectories of
+  30 waypoints (100 iterations, up to 20 attempts).
+- cuRobo 0.7.8: `MotionGen` with its own benchmark settings: 32 IK seeds, 4 trajectory seeds of 32 timesteps, 200
+  fine-tune iterations, up to 20 attempts, CUDA graphs. Joint limits widened by 0.2 rad, as in its benchmark.
 
 ## Metrics
 
@@ -30,16 +36,6 @@ Franka Panda pose-goal trajectory optimization among obstacles: RoboKit vs cuRob
 - Each distribution has mean, across-problem std (`*_case_std*`), median, P75, P95 and P98. Each statistic is computed per run, then averaged over runs.
 - `*_std`: population std across run statistics; `*_ci95`: Student-t 95% confidence-interval half-width for their mean (NaN for one run). Empty success sets report NaN quality statistics.
 
-## Saved results
-
-`results.csv`: cuRobo rows come from the paired comparison of 2026-10-11, five runs on one RTX 4090 and Xeon Gold 5120. RoboKit rows were rerun on 2026-10-19 at 53ce1cbc: five runs, one per RTX 4090, on two machines with the same CPU model. Additional trajectory statistics and confidence intervals are recovered from those saved plans. The paper uses `time_success_*_s` for planning-time comparisons.
-
-`results_curobo_rerun.csv` contains the instrumented cuRobo rerun from 2026-10-12, including its internal timer. It uses the same 2,590 cases, seeds 2–6, three warmup solves, four trajectory candidates, 32 timesteps, and package versions (cuRobo 0.7.8, Torch 2.9.1+cu126, Warp 1.10.1, robometrics 0.1.0). Runs use three RTX 4090 cards with the same CPU model, two OMP/MKL/OpenBLAS threads per process, and up to three concurrent GPU workers. These execution conditions differ from the original paired runs, so rerun timings are reported separately.
-
-Original source SHA-256: `12dc66b3e97eba106a04c49d108547e9acb6e166cdc191b6cb9b0937a0d055b9`.
-Instrumented source SHA-256: `6a30259e16bb3a98dad2d5e9afed98485a39deaa97e8c5c8797ef52b6ea02541`.
-Both full datasets: `cbdfaada6d2c21a94f8856421821731f96e40b05cc9cdf6c8ab39a330014b07d`.
-
 ## Run
 
 ```shell
@@ -48,10 +44,10 @@ uv run scripts/benchmark/motion_plan/benchmark.py
 
 ~1 h on one GPU. `--sample-per-split 100` is a quick 200-case check. `inspect_cases.py` shows saved plans.
 
-Recompute all metrics from existing `outputs/*.run*.json` and matching metadata on CPU, using the existing benchmark environment:
+Recompute all metrics from existing `~/.robokit/runs/benchmark/motion_plan/*.run*.json` and matching metadata on CPU, using the existing benchmark environment:
 
 ```shell
 uv run --no-sync -m scripts.benchmark.motion_plan.benchmark --aggregate-only --output-dir /path/to/saved/experiment
 ```
 
-Use the saved run count, seed and `sample_per_split`. This preserves the CSV's hardware header (or takes it from saved metadata), checks source/dataset hashes and case identities, and reconstructs missing velocity/acceleration and pose-error fields from saved plans and judge results. It does not load datasets, initialize CUDA or run planners.
+Use the saved run count, seed and `sample_per_split`. The rows take their settings, GPU, CPU, commit and date from the first saved run's metadata. It checks source/dataset hashes and case identities, and reconstructs missing velocity/acceleration and pose-error fields from saved plans and judge results. It does not load datasets, initialize CUDA or run planners.

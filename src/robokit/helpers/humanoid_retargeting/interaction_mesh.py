@@ -9,7 +9,7 @@ from robokit.xform.numpy import quaternion_to_matrix
 
 def _build_delaunay_graph(points: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Build a uniformly weighted CSR graph from a 3D Delaunay tetrahedralization."""
-    from scipy.spatial import Delaunay
+    from scipy.spatial import Delaunay  # noqa: TID251  (no simple replacement)
 
     tetrahedra = Delaunay(np.asarray(points, dtype=np.float64))
     neighbors = [set() for _ in points]
@@ -47,7 +47,7 @@ def build_interaction_mesh_frame(
     object_points_local: np.ndarray,
     T_world_object: np.ndarray,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Build the graph and target Laplacian consumed by `InteractionMeshTask.set_frame()`.
+    """Build the graph and target Laplacian consumed by `InteractionMeshCost.set_frame()`.
 
     Example:
         >>> human = np.array([[0, 0, 0]], dtype=np.float32)

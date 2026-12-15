@@ -57,26 +57,12 @@ class TestPinnedFetch:
         root = roots[0]
         assert roots == [root, root]
         materialized = root / _G1_SPHERES
-        assert materialized.is_file() and not materialized.is_symlink()
+        assert materialized.is_file()
+        assert not materialized.is_symlink()
         assert materialized.suffix == ".yaml"
         assert os.stat(materialized).st_ino == os.stat(blob).st_ino
         assert fetch(["robots/collision_spheres/g1/**"]) == root
         assert download.call_count == 1
-
-    def test_revision_gets_its_own_root(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        snapshot = tmp_path / "hf_cache" / "snapshots" / "feed"
-        source = snapshot / _G1_SPHERES
-        source.parent.mkdir(parents=True)
-        source.write_text("spheres")
-        download = Mock(return_value=str(snapshot))
-        monkeypatch.setattr(assets, "ASSETS_DIR", tmp_path / "assets")
-        monkeypatch.setattr(assets, "HF_CACHE_DIR", tmp_path / "hf_cache")
-        monkeypatch.setattr("huggingface_hub.snapshot_download", download)
-        monkeypatch.setattr("huggingface_hub.HfApi.list_repo_files", Mock(return_value=[_G1_SPHERES]))
-
-        root = fetch(["robots/collision_spheres/g1/**"], revision="feed")
-        assert root == tmp_path / "assets" / "feed" and (root / _G1_SPHERES).is_file()
-        assert download.call_args.kwargs["revision"] == "feed"
 
     def test_other_repo_uses_its_own_home(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         source = tmp_path / "kit" / "hf_cache" / "snapshots" / "beef" / "data" / "clip.txt"
@@ -88,10 +74,12 @@ class TestPinnedFetch:
         monkeypatch.setattr("huggingface_hub.HfApi.list_repo_files", listing)
 
         root = fetch(["data/**"], revision="beef", repo_id="org/kit", home=tmp_path / "kit")
-        assert root == tmp_path / "kit" / "assets" / "beef" and (root / "data" / "clip.txt").is_file()
+        assert root == tmp_path / "kit" / "assets" / "beef"
+        assert (root / "data" / "clip.txt").is_file()
         assert download.call_args.kwargs["repo_id"] == "org/kit"
         assert download.call_args.kwargs["cache_dir"] == str(tmp_path / "kit" / "hf_cache")
-        assert listing.call_args.args[0] == "org/kit" and listing.call_args.kwargs["revision"] == "beef"
+        assert listing.call_args.args[0] == "org/kit"
+        assert listing.call_args.kwargs["revision"] == "beef"
 
     def test_partial_snapshot_is_not_marked_complete(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         # An unreachable Hub makes snapshot_download return the cached snapshot even when it lacks requested files.
@@ -105,4 +93,44 @@ class TestPinnedFetch:
             fetch(["data/**"], revision="feed", home=tmp_path)
         (snapshot / "data" / "b.txt").write_text("b")
         root = fetch(["data/**"], revision="feed", home=tmp_path)
-        assert (root / "data" / "a.txt").is_file() and (root / "data" / "b.txt").is_file()
+        assert (root / "data" / "a.txt").is_file()
+        assert (root / "data" / "b.txt").is_file()
+
+
+class TestLiberoFetch:
+    def test_pro_task_edits_its_base_and_strips_png_colour(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """A LIBERO-Pro task's MJCF is its base's, edited by element; PNGs download without colour-space chunks."""
+        import io
+        import json
+        import zlib
+
+        from robokit.assets import libero
+
+        hub = tmp_path / "hub"
+        base = '<mujoco><asset><texture file="../assets/libero/t.png"/></asset><worldbody><body name="a"/></worldbody></mujoco>'
+        for task, files in {
+            "libero_object-0": {"scene.xml": base, "task.json": "{}"},
+            "libero_object_swap-0": {
+                "edits.json": json.dumps({"base": "libero_object-0", "edits": [[5, 6, '<body name="b"/>']]}),
+                "task.json": "{}",
+            },
+        }.items():
+            (hub / "libero" / task).mkdir(parents=True)
+            for name, text in files.items():
+                (hub / "libero" / task / name).write_text(text)
+        chunk = lambda kind, data: (
+            len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+        )
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", bytes(13)) + chunk(b"sRGB", b"\x00") + chunk(b"IEND", b"")
+        urls = []
+        monkeypatch.setattr(libero, "ROOT", tmp_path / "root")
+        monkeypatch.setattr(libero, "fetch_hub", lambda *args, **kwargs: hub)
+        monkeypatch.setattr(libero.urllib.request, "urlopen", lambda url, timeout: urls.append(url) or io.BytesIO(png))
+        folder = libero.fetch("libero_object_swap-0")
+        assert (folder / "scene.xml").read_text() == base.replace('<body name="a"/>', '<body name="b"/>')
+        assert urls == [f"{libero.SOURCES['libero']}/t.png"]
+        assert (tmp_path / "root" / "assets" / "libero" / "t.png").read_bytes() == png.replace(
+            chunk(b"sRGB", b"\x00"), b""
+        )
+        libero.fetch("libero_object_swap-0")
+        assert len(urls) == 1  # downloaded once

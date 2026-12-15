@@ -1,11 +1,12 @@
 """HEC benchmark helpers: EasyHEC and RoboKit implementations."""
 
-import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 import numpy as np
 import torch
+
+from robokit.utils.benchmark_utils import time_ms
 
 
 @dataclass
@@ -53,22 +54,25 @@ class EasyHandEyeCalibrator(HECBenchmarkHelper):
     def optimize(self, initial_extrinsic, iterations, lr, early_stopping_steps) -> HECBenchmarkOutput:
         from easyhec.optim.optimize import optimize
 
-        t0 = time.perf_counter()
-        predicted = optimize(
-            initial_extrinsic_guess=initial_extrinsic,
-            camera_intrinsic=self.intrinsic,
-            masks=self.masks,
-            link_poses_dataset=self.link_poses,
-            meshes=self.mesh_paths,
-            camera_width=self.W,
-            camera_height=self.H,
-            camera_mount_poses=self.camera_mount_poses,
-            iterations=iterations,
-            learning_rate=lr,
-            early_stopping_steps=early_stopping_steps,
-            verbose=False,  # no progress bar or per-iteration ground-truth metrics inside the timer
+        ms, predicted = time_ms(
+            lambda: optimize(
+                initial_extrinsic_guess=initial_extrinsic,
+                camera_intrinsic=self.intrinsic,
+                masks=self.masks,
+                link_poses_dataset=self.link_poses,
+                meshes=self.mesh_paths,
+                camera_width=self.W,
+                camera_height=self.H,
+                camera_mount_poses=self.camera_mount_poses,
+                iterations=iterations,
+                learning_rate=lr,
+                early_stopping_steps=early_stopping_steps,
+                verbose=False,  # no progress bar or per-iteration ground-truth metrics inside the timer
+            ),
+            iters=1,
+            warmup=0,
         )
-        elapsed = time.perf_counter() - t0
+        elapsed = ms[0] / 1e3
         t_err, r_err = compute_pose_error(predicted, self.gt_extrinsic)
         return HECBenchmarkOutput(elapsed, t_err, r_err, predicted.detach().cpu().numpy())
 
@@ -119,9 +123,8 @@ class RoboKitHelper(HECBenchmarkHelper):
         )
 
     def optimize(self, initial_extrinsic, iterations, lr, early_stopping_steps) -> HECBenchmarkOutput:
-        t0 = time.perf_counter()
-        predicted = self._hec.solve(initial_extrinsic)
-        elapsed = time.perf_counter() - t0
+        ms, predicted = time_ms(lambda: self._hec.solve(initial_extrinsic), iters=1, warmup=0)
+        elapsed = ms[0] / 1e3
         t_err, r_err = compute_pose_error(predicted, self.gt_extrinsic)
         return HECBenchmarkOutput(elapsed, t_err, r_err, predicted.detach().cpu().numpy())
 

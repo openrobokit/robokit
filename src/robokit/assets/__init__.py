@@ -1,16 +1,11 @@
-"""RoboKit asset access: import per-asset static paths for checked names; MANO/SMPL-X models remain local. The pinned `openrobokit/robokit` dataset has `robots/` and `datasets/` under three local roles:
-
-- `assets/`: extension-preserving runtime paths created by `fetch`.
-- `hf_cache/`: Hugging Face-managed blobs and snapshots.
-- `hf_repo/`: writable git clone prepared by `checkout` for authoring.
-"""
+"""Fetch robokit's assets from the pinned `openrobokit/robokit` Hugging Face dataset, or check it out for authoring."""
 
 import fnmatch
 import hashlib
 import logging
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 
 logger = logging.getLogger("robokit")
@@ -20,7 +15,8 @@ ROBOKIT_HOME = Path.home() / ".robokit"
 ASSETS_DIR = ROBOKIT_HOME / "assets"
 HF_CACHE_DIR = ROBOKIT_HOME / "hf_cache"
 HF_REPO_DIR = ROBOKIT_HOME / "hf_repo"
-REVISION = "045838f22292b6931f7bc7490959925b1495a77c"
+RUNS_DIR = ROBOKIT_HOME / "runs"  # every run's outputs, shared by all checkouts and worktrees
+REVISION = "268ceee64ba3dfa4764bf737e585eacb45abf4b4"
 
 
 def fetch(
@@ -29,17 +25,17 @@ def fetch(
     repo_id: str = HF_REPO_ID,
     home: Optional[Path] = None,
 ) -> Path:
-    """Fetch `patterns` at the pinned or supplied `revision` and return the asset root. Other HF dataset repos pass `repo_id`, a pinned `revision`, and their own `home` (default: `ROBOKIT_HOME`).
+    """Download `patterns` at the pinned or supplied `revision`, unless complete locally, and return the asset root.
 
-    Fetch sequence:
-    1. Reuse completed local pattern sets without network access.
-    2. List the revision's matching files and download missing content-addressed blobs to `<home>/hf_cache`.
-    3. Hardlink every listed file under `<home>/assets/<revision>`, preserving loader-required extensions.
-    4. Mark the pattern set complete; a file missing from the snapshot raises instead.
+    Args:
+        patterns: File patterns in the dataset, all files by default.
+        revision: The dataset revision, `REVISION` by default.
+        repo_id: Another HF dataset repo, which also passes a pinned `revision` and its own `home`.
+        home: Root of the `hf_cache/` blobs and the hardlinked `assets/<revision>` files, `ROBOKIT_HOME` by default.
 
     Example:
-        >>> d = fetch(["robots/collision_spheres/g1/**"])                          # doctest: +SKIP
-        >>> spheres = d / "robots/collision_spheres/g1/collision_spheres.yaml"     # doctest: +SKIP
+        >>> d = fetch(["robots/collision_spheres/g1/**"])  # doctest: +SKIP
+        >>> spheres = d / "robots/collision_spheres/g1/collision_spheres.yaml"  # doctest: +SKIP
     """
     if patterns and any(p == "body_models" or p.startswith("body_models/") for p in patterns):
         raise ValueError(
@@ -94,7 +90,7 @@ def checkout(target: Optional[Path] = None) -> Path:
     """Idempotently expose a writable asset checkout at `target`, cloning Git and materializing LFS on first use.
 
     Example:
-        >>> checkout()                    # doctest: +SKIP
+        >>> checkout()  # doctest: +SKIP
     """
     target = target if target is not None else Path.cwd() / "robokit_assets"
     if not HF_REPO_DIR.is_dir():
@@ -115,4 +111,25 @@ def checkout(target: Optional[Path] = None) -> Path:
         target.unlink()  # repoint a stale symlink (e.g. the pre-refactor ~/.robokit/assets)
     target.symlink_to(HF_REPO_DIR)
     logger.info(f"Created symlink {target} -> {HF_REPO_DIR}")
+    return target
+
+
+def with_links(urdf_path: Path, links: Dict[str, Tuple[str, Tuple[float, float, float]]]) -> Path:
+    """A copy of a URDF beside it (its meshes resolve) with fixed links added: name -> (parent link, xyz in it).
+
+    Example:
+        >>> from robokit.assets.robots.humanoids import unitree_h1
+        >>> unitree_h1.URDF_HANDS_PATH.name
+        'unitree_h1.hands.urdf'
+    """
+    added = "".join(
+        f'  <link name="{name}"/>\n  <joint name="{name}_joint" type="fixed"><parent link="{parent}"/>'
+        f'<child link="{name}"/><origin xyz="{" ".join(map(str, xyz))}" rpy="0 0 0"/></joint>\n'
+        for name, (parent, xyz) in links.items()
+    )
+    text = urdf_path.read_text()
+    text = text[: text.rindex("</robot>")] + added + "</robot>\n"
+    target = urdf_path.with_name(f"{urdf_path.stem}.hands.urdf")
+    if not target.exists() or target.read_text() != text:
+        target.write_text(text)
     return target

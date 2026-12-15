@@ -20,17 +20,16 @@ AXIS_TO_VEC: Dict[AXIS, Tuple[int, int, int]] = {
     "z": (0, 0, 1),
     "-z": (0, 0, -1),
 }
-VEC_TO_AXIS: Dict[Tuple[int, int, int], AXIS] = {v: k for k, v in AXIS_TO_VEC.items()}
 
 
 @dataclass(frozen=True)
 class MountCoordinateSpec:
     """Define a right-handed attachment frame; the third axis follows from the first two.
 
-    Frame fields:
-    - ``outward_axis``: wrist/mount toward the end effector.
-    - ``right_axis``: rotation around the outward axis.
-    - ``mount_point_xyz``: attachment point in link coordinates; None leaves it unspecified.
+    Attributes:
+        outward_axis: The axis from the wrist or mount toward the end effector.
+        right_axis: The axis that fixes the rotation around the outward axis.
+        mount_point_xyz: The attachment point in link coordinates, or None if unspecified.
     """
 
     outward_axis: AXIS
@@ -50,10 +49,10 @@ class MountCoordinateSpec:
 class GripperCoordinateSpec:
     """Map gripper directions to mounting-link axes.
 
-    Frame fields:
-    - ``outward_axis``: mount toward fingertips.
-    - ``opening_axis``: left jaw toward right jaw; symmetric claws designate a reference finger as the right side.
-    - ``mount_point_xyz``: attachment point in mounting-link coordinates, independent of its origin.
+    Attributes:
+        outward_axis: The axis from the mount toward the fingertips.
+        opening_axis: The axis from the left jaw toward the right; symmetric claws pick a reference finger as the right.
+        mount_point_xyz: The attachment point in mounting-link coordinates, independent of its origin.
     """
 
     outward_axis: AXIS
@@ -72,20 +71,22 @@ class GripperCoordinateSpec:
 class HandCoordinateSpec:
     """Express hand axes in the actual base-link frame, which may differ from the wrist (e.g., Shadow Hand).
 
-    If wrist and base differ:
-    - Define the spec in the actual base-link frame.
-    - Or truncate the URDF so the wrist becomes the base.
+    Attributes:
+        palm_forward_axis: The outward palm normal, orthogonal to `four_fingers_up_axis`.
+        four_fingers_up_axis: The axis from the palm toward the fingertips.
+        mount_point_xyz: An optional attachment point in this link's frame.
 
-    Frame fields:
-    - palm_forward_axis: outward palm normal.
-    - four_fingers_up_axis: palm toward fingertips.
-    - palm_right_axis: right when looking along palm_forward_axis.
-    - mount_point_xyz: optional attachment point in this link's frame.
-
-    Constraints:
-    - All axes are distinct.
-    - palm_forward_axis and four_fingers_up_axis are orthogonal.
-    - cross(palm_forward_axis, four_fingers_up_axis) == palm_right_axis.
+    Example:
+        >>> HandCoordinateSpec("z", "y", mount_point_xyz=(0.03, -0.02, 0.05)).mount_spec
+        MountCoordinateSpec(outward_axis='y', right_axis='-x', mount_point_xyz=(0.03, -0.02, 0.05))
+        >>> HandCoordinateSpec("z", "y", mount_point_xyz=(0.0, float("nan"), 0.0))
+        Traceback (most recent call last):
+        ...
+        ValueError: mount_point_xyz must contain three finite coordinates
+        >>> HandCoordinateSpec("-y", "y")
+        Traceback (most recent call last):
+        ...
+        ValueError: palm_forward_axis must be orthogonal to four_fingers_up_axis
     """
 
     palm_forward_axis: AXIS
@@ -101,7 +102,8 @@ class HandCoordinateSpec:
     def palm_right_axis(self) -> AXIS:
         up = AXIS_TO_VEC[self.four_fingers_up_axis]
         fwd = AXIS_TO_VEC[self.palm_forward_axis]
-        return VEC_TO_AXIS[tuple(np.cross(fwd, up))]
+        axes: Dict[Tuple[int, int, int], AXIS] = {v: k for k, v in AXIS_TO_VEC.items()}
+        return axes[tuple(np.cross(fwd, up))]
 
     @property
     def palm_forward_vec(self) -> np.ndarray:
@@ -156,4 +158,6 @@ def ee_coord_conversion(
     return R_dst_src
 
 
-MANOPTH_HAND_COORD_SPEC = HandCoordinateSpec(palm_forward_axis="-y", four_fingers_up_axis="-x")
+MANO_RIGHT_HAND_COORD_SPEC = HandCoordinateSpec(palm_forward_axis="-y", four_fingers_up_axis="-x")
+MANO_LEFT_HAND_COORD_SPEC = HandCoordinateSpec(palm_forward_axis="-y", four_fingers_up_axis="x")
+OPENGL_HAND_COORD_SPEC = HandCoordinateSpec(palm_forward_axis="-z", four_fingers_up_axis="y")  # `look_at_rotation`'s

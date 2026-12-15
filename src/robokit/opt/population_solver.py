@@ -7,27 +7,39 @@
 """One population solver. A round is sample -> optimize -> score -> select; the config says which happen when."""
 
 from dataclasses import dataclass, field, replace
-from typing import Dict, List, Literal, Optional, Sequence, Tuple, Union, cast
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, Union, cast
 
 import numpy as np
 import warp as wp
 
-from robokit.opt.lm_optimizer import LMOptimizerConfig
-from robokit.opt.optimizer import IterationCallback, Optimizer, OptimizerConfig, aggregate_residuals_to_costs_kernel
+from robokit.opt.fused.cost import FusedCost, FusionError
+from robokit.opt.gd.optimizer import GDOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
+from robokit.opt.optimizer import (
+    IterationCallback,
+    Optimizer,
+    OptimizerConfig,
+    ResidualCost,
+    aggregate_residuals_to_costs,
+    stale,
+    term_versions,
+    warming,
+)
 from robokit.opt.sampler import SamplerConfig, _prefix
 from robokit.opt.var_values import VarValues
-from robokit.terms.task import ResidualTask
 from robokit.utils.warp_utils import gather, wp_device_type
 
 
 @wp.kernel(enable_backward=False)
-def _select_best_k_kernel(costs: wp.array1d(dtype=wp.float32), width: int, best_indices: wp.array2d(dtype=wp.int32)):
-    """Select each instance's `best_indices.shape[1]` lowest-cost flat indices among `width` candidates.
+def _clip_satisfied_kernel(residual: wp.array2d(dtype=wp.float32), first: int):
+    """A hard term's rows: those it meets (`<= 0`) cost nothing."""
+    b, j = wp.tid()  # pyright: ignore[reportAssignmentType]
+    residual[b, first + j] = wp.max(residual[b, first + j], 0.0)
 
-    Sort keys, in order:
-    1. Cost, ascending, with NaN last.
-    2. Candidate index, ascending, to break ties.
-    """
+
+@wp.kernel(enable_backward=False)
+def _select_best_k_kernel(costs: wp.array1d(dtype=wp.float32), width: int, best_indices: wp.array2d(dtype=wp.int32)):
+    """Select each instance's lowest-cost flat indices among `width` candidates, NaN last and ties by lower index."""
     b = wp.tid()
     prev_cost = float(-wp.inf)
     prev_j = int(-1)
@@ -46,6 +58,12 @@ def _select_best_k_kernel(costs: wp.array1d(dtype=wp.float32), width: int, best_
         prev_j = best_j
 
 
+@wp.func
+def _sort_key(cost: float) -> float:
+    """A tile-sort key below the sort's FLT_MAX padding: NaN, infinite and huge costs tie last, as in the plain loop."""
+    return wp.where(wp.isnan(cost), 3.0e38, wp.min(cost, 3.0e38))
+
+
 # Warp 1.15+ also records CPU launches and replays them in a native loop, saving each launch's Python cost.
 _CPU_CAPTURE = tuple(int(x) for x in wp.__version__.split(".")[:2]) >= (1, 15)
 
@@ -55,16 +73,21 @@ _TILE_SELECT = not wp.__version__.startswith("1.8.")
 
 @dataclass
 class Stage:
-    """A run of `iters` iterations at one population width. Entering a stage keeps each instance's best `num_candidates` (the first stage's is the input width); unset fields keep the previous stage's."""
+    """A run of `iters` iterations at one population width, entered by keeping each instance's best candidates."""
 
     iters: int = 0
     """Iterations of this stage."""
     num_candidates: Optional[int] = None
     """Population width per instance; None: the previous stage's, or 1."""
     optimizer: Optional[OptimizerConfig] = None
-    """Gradient update; None: the previous stage's. With none in any stage: drawing samplers (MPPI/ES) update by sampling, other solvers by dense LM."""
+    """Gradient update; None: the previous stage's, or sampling (MPPI/ES) or dense LM when no stage sets one."""
     sample_every: int = 0
-    """Draw with the samplers every this many iterations from the stage's start; 0 in every stage: a drawing sampler draws before every score and once after the last, others at each select."""
+    """Sampling period in iterations; 0 everywhere: drawing samplers draw before each score, others at each select."""
+
+
+def _fusion(*fused: Union[bool, str]) -> Union[bool, Literal["auto"]]:
+    """Settings combined: True (fuse or raise) over "auto" (fuse or run unfused) over False."""
+    return True if any(f is True for f in fused) else "auto" if "auto" in fused else False
 
 
 @dataclass
@@ -72,15 +95,9 @@ class PopulationSolverConfig:
     """What a round does, and when: `stages` run in order, iterations counted across them."""
 
     stages: List[Stage] = field(default_factory=lambda: [Stage(iters=10)])
-    """The schedule, e.g. `[Stage(6, 64, LMOptimizerConfig(lm_lambda=10.0)), Stage(10, 4), Stage(0, 1)]`: 64 candidates for 6 iterations, the best 4 for 10 more, then the best one."""
+    """The stages in order, e.g. `[Stage(6, 64), Stage(10, 4), Stage(0, 1)]` narrows 64 candidates to 4, then 1."""
     samplers: Sequence[SamplerConfig] = field(default_factory=tuple)
-    """Built during setup, then applied in order where the stages sample.
-
-    At each sampling iteration:
-    1. Sample the population before optimizing.
-    2. Restart the optimizer on that population.
-    3. At the last iteration, sample after the final score and end on the moved candidates.
-    """
+    """Built during setup, then applied in order where the stages sample, each sample restarting the optimizer."""
     cuda_graph_mode: Literal["none", "full", "iter"] = "iter"
     """"iter" replays one optimizer step per width; "full" the whole solve (no callbacks or early stopping)."""
     use_early_stopping: bool = True
@@ -88,8 +105,10 @@ class PopulationSolverConfig:
     rank_final: bool = False
     """Score only the final population and return it best first; earlier selects keep the optimization cost."""
     min_improvement: float = 0.0
-    """If positive, a drawing sampler's solve ends once each instance's cheapest draw beats its first one (the center) by less than this, `patience` scores in a row; the last sample still moves the candidates. Reads scores on the host."""
+    """If positive, stop sampling once the best draw beats the center by less than this `patience` times in a row."""
     patience: int = 2
+    fused: Union[bool, Literal["auto"]] = False
+    """Fuse every optimizer and scorer it builds (`OptimizerConfig.fused`); False leaves each stage's own."""
 
     @property
     def num_draws(self) -> int:
@@ -146,30 +165,27 @@ class PopulationSolverConfig:
 
 
 class PopulationSolver:
-    """Refine `batch * num_candidates[0]` VarValues, reusing one var, allocation, and graph per population width.
+    """Refine `batch * num_candidates[0]` VarValues by rounds of sample, optimize, score and select."""
 
-    Each scheduled round:
-    1. `sample`: move candidates using prior scores, then draw around them.
-    2. `optimize`: move each candidate toward lower cost.
-    3. `score`: evaluate the terms or score term.
-    4. `select`: keep each problem's best `num_candidates[k + 1]` candidates.
-    """
+    _cost_streams: Sequence[Tuple[wp.Stream, wp.Event]] = ()  # `_accumulate_cost`'s stream and event a term
 
     def __init__(
         self,
-        terms: Union[List[ResidualTask], List[List[ResidualTask]]],
+        terms: Union[List[ResidualCost], List[List[ResidualCost]]],
         config: PopulationSolverConfig,
         device: wp_device_type,
-        score_terms: Optional[Union[ResidualTask, List[Optional[ResidualTask]]]] = None,
+        score_terms: Optional[Union[ResidualCost, List[Optional[ResidualCost]]]] = None,
         *,
         active_dof_mask: Optional[wp.array] = None,
+        gradient_projection: Optional[Callable[..., None]] = None,
     ):
         self.config = config
         self.device: wp_device_type = wp.get_device(device) if isinstance(device, str) else device
         self._active_dof_mask = active_dof_mask
+        self._gradient_projection = gradient_projection  # handed to every optimizer (`Optimizer.gradient_projection`)
         num_segments = len(config.select_at) + 1
         per_segment = bool(terms) and isinstance(terms[0], list) and len(terms) > 1
-        self.terms: List[List[ResidualTask]] = (
+        self.terms: List[List[ResidualCost]] = (
             list(terms)
             if per_segment
             else [list(terms[0] if terms and isinstance(terms[0], list) else terms)] * num_segments
@@ -177,7 +193,7 @@ class PopulationSolver:
         if len(self.terms) != num_segments:
             raise ValueError(f"terms has {len(self.terms)} segments, schedule has {num_segments}")
         if isinstance(score_terms, list) and len(score_terms) == num_segments:
-            self.score_terms: List[Optional[ResidualTask]] = score_terms
+            self.score_terms: List[Optional[ResidualCost]] = score_terms
         elif isinstance(score_terms, list):
             self.score_terms = [score_terms[0] if score_terms else None] * num_segments
         else:
@@ -192,7 +208,7 @@ class PopulationSolver:
         self._initialized = False
         self._iteration_callback: Optional[IterationCallback] = None
 
-    # ------------------------------------------------------------------ setup
+    # --- setup ---
     def setup(self, var: VarValues):
         cfg = self.config
         num_segments = len(cfg.select_at) + 1
@@ -245,6 +261,20 @@ class PopulationSolver:
                 if key not in by_key:  # a drawing sampler hands the optimizer its draws, so build at their width
                     by_key[key] = self._build_optimizer(self._draws(self._vars[self._widths[k]]), k)
                 self._optimizers[k] = by_key[key]
+        # fused GDs that never step score the terms when sampling alone, and the score terms, at the draws' width
+        configs = [self._optimizer_config(k) for k in range(len(self.terms))]
+        fuse = _fusion(cfg.fused, *(c.fused for c in configs if c is not None))
+        gd = GDOptimizerConfig(fused=fuse)  # (fused as its stages are)
+        self._scorers = [None if any(self._optimizers) else gd.build(t, self.device) for t in self.terms]
+        self._score_scorers = [st and gd.build([st], self.device) for st in self.score_terms]
+        for s in filter(None, self._scorers + self._score_scorers):
+            if s._fused is not None:  # (its evaluator alone: a scorer never steps)
+                try:
+                    s._fused.build(self._draws(var))
+                    s._fused.fused = True
+                except FusionError:
+                    if fuse != "auto":
+                        raise
         # score buffers at the widest width; prefix at narrower ones
         self.score_residuals: List[Optional[wp.array]] = []
         self._score_costs: List[Optional[wp.array]] = []
@@ -259,15 +289,51 @@ class PopulationSolver:
                 self._score_costs.append(wp.empty((max_width,), dtype=wp.float32, device=self.device))
         self._costs = wp.zeros((max_width,), dtype=wp.float32, device=self.device)
         # one per segment, as the cost kernel sums every column; one zero column if every term is cost-only
-        widths = [max(sum(t.residual_dim for t in ts if isinstance(t, ResidualTask)), 1) for ts in self.terms]
+        widths = [max(sum(t.residual_dim for t in ts if isinstance(t, ResidualCost)), 1) for ts in self.terms]
         self._residuals = [wp.zeros((max_width, w), dtype=wp.float32, device=self.device) for w in widths]
         self.candidate_scores: Optional[wp.array] = None  # live scores of the current population
         # terms size their buffers to the first population they see: make it the widest
         self._score(self._draws(var), 0, None, rank=False)
+        # each optimizer (else scorer) once: what its full graph records
+        self._recorded = [o for o in dict.fromkeys([*self._optimizers, *self._scorers]) if o is not None]
         self._full_graph = None
         if mode == "full" and self._can_capture:
             self._warmup_and_capture()
+        fused = any(o.fused for o in [*self._optimizers, *self._scorers, *self._score_scorers] if o is not None)
+        watched = [t for ts in self.terms for t in ts] + [t for t in self.score_terms if t is not None]
+        # graphs and fused args hold their terms' arrays and fields; unfused kernels launched anew read them
+        watched = list({id(t): t for t in watched}.values()) if fused or mode != "none" else []  # (each once)
+        self._watched, self._versions = watched, term_versions(watched)  # (its fused kernels lack the dormant ones)
         self._initialized = True
+
+    def outdated(self, settings: bool = True) -> Optional[str]:
+        """What changed since `setup`: its terms, else (`settings`) its full graph's settings: None, "args", "build"."""
+        changed = stale(self._watched, self._versions)
+        if changed or not settings or self._full_graph is None:
+            return changed
+        # what its optimizers' graphs bake in (`Optimizer._baked`: its population's settings, an epilogue)
+        return None if [o._baked(self._pop) for o in self._recorded] == self._full_baked else "args"
+
+    def prepare(self, var: Optional[VarValues] = None) -> None:
+        """Set up (on `var`, else its population) or refreshed as `solve` would if its terms changed; it syncs."""
+        if var is None and not self._initialized:  # (no population yet: its first solve sets it up)
+            return
+        changed = self._initialized and self.outdated()
+        if not self._initialized or changed == "build":  # (afresh: its optimizers, scorers and graphs)
+            self.setup(self._pop if var is None else var)
+        elif changed:
+            self.refresh()
+
+    def refresh(self) -> None:
+        """Its terms' runtime fields taken anew: its fused evaluators' args and launches, its graphs recaptured."""
+        for o in [*self._optimizers, *self._scorers, *self._score_scorers]:
+            if o is not None and o.fused:
+                o.refresh()
+            elif o is not None:  # (its graphs, unfused, hold its terms' arrays and fields too)
+                o._graph_vars.clear()
+        self._versions = term_versions(self._watched)
+        if self._full_graph is not None:
+            self._warmup_and_capture()
 
     def _draws(self, var: VarValues) -> VarValues:
         """The population the drawing samplers return for `var`, before any score: the widest it gets."""
@@ -287,16 +353,18 @@ class PopulationSolver:
             max_iter=self.config.num_iters,
             early_stopping_interval=c.early_stopping_interval if self._use_early_stopping else 0,
             cuda_graph_mode="iter" if self._use_sub_graph else "none",
+            fused=_fusion(c.fused, self.config.fused),
         )
-        return c.build(self.terms[segment], self.device, self._active_dof_mask)
+        optimizer = c.build(self.terms[segment], self.device, self._active_dof_mask)
+        optimizer.gradient_projection = self._gradient_projection
+        return optimizer
 
-    # ------------------------------------------------------------------ the round
+    # --- the round ---
     def _run_solve_body(self, sync_each_stage: bool = False):
         """Run sample -> optimize -> score -> select, `num_iters` times.
 
-        Execution modes:
-        - Normal: follow the configured iteration counts.
-        - `sync_each_stage`: eager warmup for "full" capture; drain each select and cap segments at two iterations.
+        Args:
+            sync_each_stage: Eager warmup for "full" capture, draining each select and capping segments at 2 iterations.
         """
         cfg = self.config
         capturing = self.device.is_capturing
@@ -315,7 +383,7 @@ class PopulationSolver:
         segment = it = 0
         ends = sorted({*selects, *samples, num_iters})
         # an optimizer runs until the next select, sample or the end; L-BFGS finishes its last step there
-        steps = lambda: min([e for e in ends if e > it], default=it) - it  # noqa: E731
+        steps = lambda: min([e for e in ends if e > it], default=it) - it
         optimizer = self._optimizers[0]
         reset_on = None  # the population the optimizer was last reset on; a sampler may hand back a wider one
         scores: Optional[wp.array] = None
@@ -330,6 +398,7 @@ class PopulationSolver:
             segment += 1
             optimizer = self._optimizers[segment]
             if optimizer is not None:
+                cur.repeats = cur.batch_size // self.batch_size  # each problem's candidates in a row
                 optimizer.reset(cur, steps())
                 reset_on = cur
             scores = self._score(cur, segment, optimizer, rank=False)
@@ -337,12 +406,17 @@ class PopulationSolver:
         while it < num_iters:
             if it in samples:  # a sampled population is a fresh start for the optimizer (damping, history)
                 cur, reset_on = self._sample(cur, scores), None
+            run = 1  # nothing read until the next event: the iterations back to back (`Optimizer.step_many`)
+            plateau = cfg.min_improvement > 0 and cfg.num_draws > 1
+            if self._iteration_callback is None and not plateau and not (self._use_early_stopping and not capturing):
+                run = max(1, steps())
             if optimizer is not None:
                 if cur is not reset_on:
+                    cur.repeats = cur.batch_size // self.batch_size  # each problem's candidates in a row
                     optimizer.reset(cur, steps())
                     reset_on = cur
-                optimizer.step(cur)
-            it += 1
+                optimizer.step_many(cur, run)
+            it += run
             selecting = segment < len(selects) and it == selects[segment]
             ranked = selecting or it == num_iters
             scores = self._score(cur, segment, optimizer, rank=ranked)
@@ -366,6 +440,7 @@ class PopulationSolver:
                 # Next optimizer scores selected candidates on reset; streaming HEC lacks fallback residuals.
                 optimizer = self._optimizers[segment]
                 if optimizer is not None:
+                    cur.repeats = cur.batch_size // self.batch_size  # each problem's candidates in a row
                     optimizer.reset(cur, steps())
                     reset_on = cur
                 ranked = it == num_iters
@@ -415,6 +490,7 @@ class PopulationSolver:
     def _score(self, cur: VarValues, segment: int, optimizer: Optional[Optimizer], rank: bool = True) -> wp.array:
         """Publish `candidate_scores` from the score term if ranking, else optimizer cost, else terms' cost."""
         b = cur.batch_size
+        cur.repeats = b // self.batch_size  # each problem's candidates in a row
         score_term = self.score_terms[min(segment, len(self.score_terms) - 1)] if rank else None
         if score_term is not None:
             if optimizer is not None:  # a score term may read the plain costs it ranks with (the candidate score does)
@@ -422,14 +498,20 @@ class PopulationSolver:
             residual = _prefix(cast(wp.array, self.score_residuals[segment]), b)
             scores = _prefix(cast(wp.array, self._score_costs[segment]), b)
             score_term.precompute(cur, need_gradient=False)
-            score_term.compute_weighted_residual(cur, out_residual=residual, row_offset=0)
-            wp.launch(aggregate_residuals_to_costs_kernel, dim=b, inputs=[residual, scores], device=self.device)
+            if (s := self._score_scorers[min(segment, len(self.score_terms) - 1)]) is not None and s.fused:
+                s._fused.evaluate(cur, scores, None, zero=True)
+            else:
+                score_term.compute_weighted_residual(cur, out_residual=residual, row_offset=0)
+                aggregate_residuals_to_costs(residual, scores, b, self.device)
         elif optimizer is not None and optimizer._iter > 0:  # stepped, so its costs are the population's
             scores = optimizer.costs
         else:
             terms = self.terms[min(segment, len(self.terms) - 1)]
             residual, scores = _prefix(self._residuals[segment], b), _prefix(self._costs, b)
-            self._accumulate_cost(cur, terms, residual, scores)
+            if (s := optimizer or self._scorers[segment]) is not None and s.fused:
+                s._fused.evaluate(cur, scores, None, zero=True)  # one kernel
+            else:
+                self._accumulate_cost(cur, terms, residual, scores)
         self.candidate_scores = scores
         return scores
 
@@ -454,72 +536,94 @@ class PopulationSolver:
             return
         key = (width_in, width_out, stable)
         if key not in self._select_kernels:
-            threads = 32 * ((width_in + 31) // 32)  # whole warps: CUDA tile sorts mis-rank partial ones
+            threads = 32 * ((width_in + 31) // 32)  # whole warps: CUDA tile sorts rank partial ones wrongly
             self._select_kernels[key] = (self._build_select_best_k_kernel(width_in, width_out, stable), threads)
         kernel, threads = self._select_kernels[key]
         wp.launch_tiled(kernel, dim=[self.batch_size], inputs=[scores, out], block_dim=threads, device=self.device)
 
-    def _accumulate_cost(self, var: VarValues, terms: List[ResidualTask], residual: wp.array, cost: wp.array):
+    def _accumulate_cost(self, var: VarValues, terms: List[ResidualCost], residual: wp.array, cost: wp.array):
         """Sum the residual terms' costs, then add each other term's `compute_weighted_cost`, e.g. a rollout's."""
         for term in terms:
             term.precompute(var, need_gradient=False)
+        residual_terms = [t for t in terms if isinstance(t, ResidualCost) and t.residual_dim]  # (streamed: no rows)
+        # on CUDA, independent terms fill their own columns at once, on a stream each (the optimizers do the same)
+        streams = len(residual_terms) > 1 and self.device.is_cuda and all(t.parallel_safe for t in residual_terms)
+        if streams and len(self._cost_streams) < len(residual_terms):
+            self._cost_streams = [(wp.Stream(self.device), wp.Event(self.device)) for _ in residual_terms]
+        main = wp.get_stream(self.device) if streams else None
+        start = main.record_event() if main is not None else None
         offset = 0
-        for term in terms:
-            if isinstance(term, ResidualTask):
+        for k, term in enumerate(residual_terms):
+            if main is not None:
+                stream, done = self._cost_streams[k]
+                stream.wait_event(start)
+                with wp.ScopedStream(stream):
+                    term.compute_weighted_residual(var, out_residual=residual, row_offset=offset)
+                stream.record_event(done)
+            else:
                 term.compute_weighted_residual(var, out_residual=residual, row_offset=offset)
-                offset += term.residual_dim
-        wp.launch(aggregate_residuals_to_costs_kernel, dim=cost.shape[0], inputs=[residual, cost], device=self.device)
+            offset += term.residual_dim
+        if main is not None:
+            for _, done in self._cost_streams[: len(residual_terms)]:
+                main.wait_event(done)
+        offset = 0
+        for term in residual_terms:  # a hard term (`QPOptimizer`'s): only its violation costs
+            if term.hard:
+                dim = (cost.shape[0], term.residual_dim)
+                wp.launch(_clip_satisfied_kernel, dim, inputs=[residual, offset], device=self.device)
+            offset += term.residual_dim
+        if residual_terms:
+            aggregate_residuals_to_costs(residual, cost, cost.shape[0], self.device)
+        else:  # cost-only terms add to zero
+            cost.zero_()
         for term in terms:
-            if not isinstance(term, ResidualTask):
+            if not isinstance(term, ResidualCost):
                 term.compute_weighted_cost(var, out_cost=cost)
 
     def _warmup_and_capture(self):
         initial_var = self._pop.clone()
         self._restore_mask = wp.ones(self._pop.batch_size, dtype=wp.int32, device=self.device)
-        self._run_solve_body(sync_each_stage=True)
+        with warming(self._recorded):  # (so the first solve's effects are the graph's alone: no epilogue run)
+            self._run_solve_body(sync_each_stage=True)
         wp.synchronize_device(self.device)
         self._pop.accept(self._restore_mask, initial_var)
         wp.synchronize_device(self.device)
         self._pop.invalidate()
         with wp.ScopedCapture(device=self.device) as capture:
             self._run_solve_body(sync_each_stage=False)
-        self._full_graph = capture.graph
+        self._full_graph, self._full_baked = capture.graph, [o._baked(self._pop) for o in self._recorded]
         self._pop.invalidate()
+        # each score's count as recorded: a replay lends it again (a solver sharing the score may have lent its own)
+        terms = [t for ts in [*self.terms, self.score_terms] for t in ts if isinstance(t, FusedCost)]
+        self._counts: List[Tuple[Any, Any]] = [(s, cast(Any, s).valid_count) for t in terms for s in t.get_scores()]
 
     @staticmethod
     def _build_select_best_k_kernel(num_candidates: int, beam_width: int, stable: bool = False):
         NUM_CANDIDATES = int(num_candidates)
         BEAM_WIDTH = int(beam_width)
 
-        def _template(
+        def _template(  # pragma: no cover (a Warp kernel body)
             costs: wp.array1d(dtype=wp.float32),
             best_indices: wp.array2d(dtype=wp.int32),
         ):
-            batch_idx = wp.tid()
+            batch_idx, lane = wp.tid()  # pyright: ignore[reportAssignmentType]
             start = batch_idx * NUM_CANDIDATES
+            if wp.static(stable):  # each candidate's place by cost (infinities and NaNs last), then index: no sort
+                for i in range(lane, NUM_CANDIDATES, wp.block_dim()):
+                    key, rank = wp.min(costs[start + i], 3.402823e38), int(0)
+                    for j in range(NUM_CANDIDATES):
+                        other = wp.min(costs[start + j], 3.402823e38)
+                        rank += wp.where(other < key or (other == key and j < i), 1, 0)
+                    if rank < BEAM_WIDTH:
+                        best_indices[batch_idx, rank] = start + i
+                return
 
-            cost_tile = wp.tile_load(costs, shape=(NUM_CANDIDATES,), offset=(start,), storage="shared")
+            # tile_sort pads with FLT_MAX keys and unset values: NaN or inf costs sorted among them gave garbage rows
+            cost_tile = wp.tile_map(
+                _sort_key, wp.tile_load(costs, shape=(NUM_CANDIDATES,), offset=(start,), storage="shared")
+            )
             index_tile = wp.tile_arange(0, NUM_CANDIDATES, dtype=wp.int32, storage="shared")
-
-            if wp.static(stable):
-                # Real infinities must sort before the tile sort's infinity padding; `tile_full` needs warp >= 1.9.
-                cost_tile = wp.tile_map(
-                    wp.min, cost_tile, wp.tile_ones(shape=(NUM_CANDIDATES,), dtype=wp.float32) * 3.402823e38
-                )
             wp.tile_sort(cost_tile, index_tile)
-            if wp.static(stable):
-                # Preserve input order within equal-cost groups after the tile sort.
-                for i in range(1, NUM_CANDIDATES):
-                    score = wp.tile_extract(cost_tile, i)
-                    index = wp.tile_extract(index_tile, i)
-                    j = i - 1
-                    while j >= 0:
-                        if wp.tile_extract(cost_tile, j) != score or wp.tile_extract(index_tile, j) < index:
-                            break
-                        index_tile[j + 1] = wp.tile_extract(index_tile, j)
-                        j -= 1
-                    index_tile[j + 1] = index
-
             for i in range(BEAM_WIDTH):
                 best_indices[batch_idx, i] = start + wp.tile_extract(index_tile, i)
 
@@ -528,13 +632,13 @@ class PopulationSolver:
         return wp.kernel(enable_backward=False, module="unique")(_template)
 
     def solve(
-        self, var: VarValues, iteration_callback: Optional[IterationCallback] = None
+        self, var: VarValues, iteration_callback: Optional[IterationCallback] = None, prepared: bool = False
     ) -> Tuple[VarValues, wp.array]:
-        """Run the schedule on widest `var`; return each instance's best candidate and cost."""
+        """Run the schedule on widest `var` (`prepared`: its caller ran `prepare`'s check); return its best and cost."""
         if iteration_callback is not None and self.config.cuda_graph_mode == "full" and self._can_capture:
             raise ValueError("iteration_callback is incompatible with full-solve CUDA graph capture")
-        if not self._initialized:
-            self.setup(var)
+        if not prepared:
+            self.prepare(var)
         self._iteration_callback = iteration_callback
         if self._full_graph is not None:  # replay reads the population it was recorded on
             if var.batch_size != self._pop.batch_size:
@@ -545,6 +649,8 @@ class PopulationSolver:
                 self._run_solve_body()  # CUDA cannot launch a graph while capturing; record its kernels instead
             else:
                 wp.capture_launch(self._full_graph)
+                for score, count in self._counts:  # (a replay evaluates nothing on the host)
+                    score.valid_count = count
             if var is not self._pop:
                 var.accept(self._restore_mask, self._pop)
         else:
@@ -553,7 +659,7 @@ class PopulationSolver:
         return self._best_var, self.best_costs
 
     def compute_costs(self, var: VarValues) -> Dict[str, wp.array]:
-        """Sum final-segment term costs by `cost_name`, including duplicate names such as ConfigurationTask."""
+        """Sum final-segment term costs by `cost_name`, including duplicate names."""
         terms = self.terms[-1]
         b = var.batch_size
         for term in terms:
@@ -570,5 +676,5 @@ class PopulationSolver:
             offsets[term.cost_name] += term.residual_dim
         costs = {n: wp.zeros((b,), dtype=wp.float32, device=self.device) for n in dims}
         for name, residual in residuals.items():
-            wp.launch(aggregate_residuals_to_costs_kernel, dim=b, inputs=[residual, costs[name]], device=self.device)
+            aggregate_residuals_to_costs(residual, costs[name], b, self.device)
         return costs

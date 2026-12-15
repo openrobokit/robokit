@@ -1,0 +1,93 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  gripper_l_base:
+  - gripper_l_finger_l  # Adjacent
+  - gripper_l_finger_r  # Adjacent
+  gripper_l_finger_r:
+  - gripper_l_finger_l  # Default
+  gripper_r_base:
+  - gripper_l_base  # Default
+  - gripper_r_finger_l  # Adjacent
+  - gripper_r_finger_r  # Adjacent
+  gripper_r_finger_l:
+  - gripper_l_finger_r  # Never
+  gripper_r_finger_r:
+  - gripper_r_finger_l  # Default
+  yumi_body:
+  - yumi_link_1_l  # Adjacent
+  - yumi_link_1_r  # Adjacent
+  - yumi_link_2_l  # Default
+  - yumi_link_2_r  # Default
+  yumi_link_1_l:
+  - yumi_link_2_l  # Adjacent
+  yumi_link_1_r:
+  - yumi_link_1_l  # Default
+  - yumi_link_2_r  # Adjacent
+  yumi_link_2_l:
+  - yumi_link_3_l  # Adjacent
+  - yumi_link_4_l  # Always
+  yumi_link_2_r:
+  - yumi_link_3_r  # Adjacent
+  - yumi_link_4_r  # Always
+  yumi_link_3_l:
+  - yumi_link_4_l  # Adjacent
+  - yumi_link_5_l  # Never
+  - yumi_link_6_l  # Never
+  - yumi_link_7_l  # Never
+  yumi_link_3_r:
+  - gripper_r_base  # Never
+  - yumi_link_4_r  # Adjacent
+  - yumi_link_5_r  # Never
+  - yumi_link_6_r  # Never
+  - yumi_link_7_r  # Never
+  yumi_link_4_l:
+  - yumi_link_5_l  # Adjacent
+  - yumi_link_6_l  # Default
+  yumi_link_4_r:
+  - yumi_link_5_r  # Adjacent
+  - yumi_link_6_l  # Default
+  - yumi_link_6_r  # Default
+  yumi_link_5_l:
+  - gripper_l_base  # Always
+  - gripper_r_base  # Default
+  - yumi_link_6_l  # Adjacent
+  - yumi_link_7_l  # Always
+  yumi_link_5_r:
+  - gripper_l_base  # Default
+  - gripper_r_base  # Always
+  - yumi_link_4_l  # Default
+  - yumi_link_5_l  # Default
+  - yumi_link_6_l  # Default
+  - yumi_link_6_r  # Adjacent
+  - yumi_link_7_l  # Default
+  - yumi_link_7_r  # Always
+  yumi_link_6_l:
+  - gripper_l_base  # Adjacent
+  - gripper_l_finger_l  # Never
+  - gripper_l_finger_r  # Never
+  - gripper_r_base  # Default
+  - yumi_link_7_l  # Adjacent
+  yumi_link_6_r:
+  - gripper_l_base  # Default
+  - gripper_r_base  # Adjacent
+  - gripper_r_finger_l  # Never
+  - gripper_r_finger_r  # Never
+  - yumi_link_4_l  # Default
+  - yumi_link_5_l  # Default
+  - yumi_link_6_l  # Default
+  - yumi_link_7_l  # Default
+  - yumi_link_7_r  # Adjacent
+  yumi_link_7_l:
+  - gripper_l_base  # Adjacent
+  - gripper_l_finger_l  # Adjacent
+  - gripper_l_finger_r  # Adjacent
+  - gripper_r_base  # Default
+  yumi_link_7_r:
+  - gripper_l_base  # Default
+  - gripper_r_base  # Adjacent
+  - gripper_r_finger_l  # Adjacent
+  - gripper_r_finger_r  # Adjacent
+  - yumi_link_5_l  # Default
+  - yumi_link_6_l  # Default
+  - yumi_link_7_l  # Default

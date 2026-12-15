@@ -2,12 +2,7 @@
 # pyright: reportArgumentType=false
 # pyright: reportCallIssue=false
 # pyright: reportGeneralTypeIssues=false
-"""Discrete hand-contact selection, with no tangent for gradient updates.
-
-Redraw mechanisms:
-- `ContactVar.integrate`: propose contacts alongside pose moves in annealed search.
-- `ContactSampler`: redraw contacts periodically during LM and keep the better set, as graspkit does.
-"""
+"""Select discrete hand contacts, which have no tangent space, so they are redrawn rather than moved by gradients."""
 
 import copy
 from dataclasses import dataclass
@@ -17,8 +12,9 @@ from typing import Dict, Optional, cast
 import numpy as np
 import warp as wp
 
+from robokit.costs.cost import VarKey
 from robokit.opt.sampler import SamplerConfig
-from robokit.opt.var_values import Var, VarKey, VarValues
+from robokit.opt.var_values import Var, VarValues
 from robokit.types import ArrayLike
 from robokit.utils.warp_utils import gather, masked_copy, seed_rand_states_kernel, wp_device_type
 
@@ -93,12 +89,6 @@ def _better_draw_kernel(scores: wp.array1d(dtype=wp.float32), best: wp.array1d(d
 
 class ContactVar(Var):
     """Select one hand-point index per contact slot and batch element, with derived `points` and `link_indices`.
-
-    Update mechanisms:
-    - `integrate`: ignore velocity (zero tangent); redraw the whole set with `switch_probability`.
-    - Metropolis `accept`: keep or revert the proposed set, as for continuous variables.
-    - Sampler integration: also redraws because it integrates all of `VarValues`.
-    - `ContactSampler`: the sole updater when `switch_probability` is 0.
 
     Example:
         >>> import numpy as np, warp as wp
@@ -198,6 +188,11 @@ class ContactVar(Var):
             self._propose(self.switch_probability, out)
         return out
 
+    @property
+    def moves(self) -> bool:
+        """Whether `integrate` redraws it (a zero-tangent variable that moves: the fused optimizers' launches)."""
+        return self.switch_probability > 0.0
+
     def gather(self, indices: ArrayLike, out: Optional["ContactVar"] = None) -> "ContactVar":
         if out is None:
             out = copy.copy(self)
@@ -232,13 +227,7 @@ class ContactSamplerConfig(SamplerConfig):
 
 
 class ContactSampler:
-    """Graspkit-style LM contact search with two draws per candidate (`num_draws=2`).
-
-    Each round:
-    1. Return the candidate and a copy with redrawn contacts.
-    2. Let the optimizer step this doubled population.
-    3. Keep the better scored draw per candidate and draw again.
-    """
+    """Graspkit-style LM contact search: each round steps a candidate and a redrawn copy, then keeps the better one."""
 
     num_draws = 2
 
@@ -265,7 +254,7 @@ class ContactSampler:
             centers = var
         n = centers.batch_size
         if n not in self._draws_by_width:
-            i32 = lambda a: wp.array(np.asarray(a, np.int32), dtype=wp.int32, device=self._device)  # noqa: E731
+            i32 = lambda a: wp.array(np.asarray(a, np.int32), dtype=wp.int32, device=self._device)
             self._index[n] = (i32(np.repeat(np.arange(n), 2)), wp.zeros((n,), dtype=wp.int32, device=self._device))
             self._draws_by_width[n] = centers.gather(self._index[n][0])
         repeat, _ = self._index[n]

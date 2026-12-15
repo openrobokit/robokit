@@ -1,10 +1,11 @@
+from typing import Optional
+
 import numpy as np
 from jaxtyping import Float
 
 
 def matrix_to_quaternion(rot_mat: Float[np.ndarray, "... 3 3"]) -> Float[np.ndarray, "... 4"]:
-    """
-    Convert rotation matrices to quaternions using Shepperds's method.
+    """Convert rotation matrices to quaternions using Shepperd's method.
 
     Args:
         rot_mat: rotation matrices, in shape of (..., 3, 3).
@@ -14,14 +15,12 @@ def matrix_to_quaternion(rot_mat: Float[np.ndarray, "... 3 3"]) -> Float[np.ndar
 
     Example:
         >>> q = matrix_to_quaternion(np.eye(3))
-        >>> np.allclose(q, np.array([1., 0., 0., 0.]))
+        >>> np.allclose(q, np.array([1.0, 0.0, 0.0, 0.0]))
         True
         >>> q = matrix_to_quaternion(np.diag([1, -1, -1]))
-        >>> np.allclose(q, np.array([0., 1., 0., 0.]))
+        >>> np.allclose(q, np.array([0.0, 1.0, 0.0, 0.0]))
         True
-        >>> rot_mat = np.array([[-0.2533, -0.6075,  0.7529],
-        ...                     [ 0.8445, -0.5185, -0.1343],
-        ...                     [ 0.4720,  0.6017,  0.6443]])
+        >>> rot_mat = np.array([[-0.2533, -0.6075, 0.7529], [0.8445, -0.5185, -0.1343], [0.4720, 0.6017, 0.6443]])
         >>> q = matrix_to_quaternion(rot_mat)
         >>> np.allclose(q, np.array([0.4671, 0.3940, 0.1503, 0.7772]), atol=1e-4)
         True
@@ -54,20 +53,19 @@ def matrix_to_quaternion(rot_mat: Float[np.ndarray, "... 3 3"]) -> Float[np.ndar
 
 
 def normalize_quaternion(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray, "... 4"]:
-    """
-    Normalize quaternions to unit length.
+    """Normalize quaternions to unit length.
 
     Args:
-        q_wxyz: a numpy array of shape (..., 4), where the last dimension represents the quaternion components [w, x, y, z].
+        q_wxyz: a numpy array of shape (..., 4), the last dimension holding the quaternion components [w, x, y, z].
 
     Returns:
         A numpy array of shape (..., 4) with unit-norm quaternions.
 
     Example:
-        >>> q = np.array([2., 0., 0., 0.])
-        >>> np.allclose(normalize_quaternion(q), np.array([1., 0., 0., 0.]))
+        >>> q = np.array([2.0, 0.0, 0.0, 0.0])
+        >>> np.allclose(normalize_quaternion(q), np.array([1.0, 0.0, 0.0, 0.0]))
         True
-        >>> q = np.array([1., 1., 1., 1.])
+        >>> q = np.array([1.0, 1.0, 1.0, 1.0])
         >>> np.allclose(normalize_quaternion(q), np.array([0.5, 0.5, 0.5, 0.5]))
         True
     """
@@ -75,11 +73,10 @@ def normalize_quaternion(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray
 
 
 def standardize_quaternion(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray, "... 4"]:
-    """
-    Convert a unit quaternion to a standard form: one in which the real part is non-negative.
+    """Convert a unit quaternion to a standard form: one in which the real part is non-negative.
 
     Args:
-        q_wxyz: a numpy array of shape (..., 4), where the last dimension represents the quaternion components [w, x, y, z].
+        q_wxyz: a numpy array of shape (..., 4), the last dimension holding the quaternion components [w, x, y, z].
 
     Returns:
         A numpy array with shape of (..., 4) representing the quaternion components [w, x, y, z].
@@ -94,18 +91,17 @@ def standardize_quaternion(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarr
 
 
 def matrix_to_axis_angle(rot_mat: Float[np.ndarray, "... 3 3"]) -> Float[np.ndarray, "... 3"]:
-    """
-    Convert rotation matrices to axis-angle representation.
+    """Convert rotation matrices to axis-angle representation.
 
     Args:
         rot_mat: Rotation matrices with shape (..., 3, 3).
 
     Returns:
-        Axis-angle representation with shape (..., 3) where the magnitude represents the rotation angle and the direction represents the rotation axis.
+        Axis-angle vectors with shape (..., 3): the magnitude is the rotation angle, the direction the rotation axis.
 
     Example:
-        >>> rot_mat = np.array([[1., 0., 0.], [0., 0., -1.], [0., 1., 0.]])
-        >>> expected = np.array([np.pi/2, 0., 0.])
+        >>> rot_mat = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
+        >>> expected = np.array([np.pi / 2, 0.0, 0.0])
         >>> np.allclose(matrix_to_axis_angle(rot_mat), expected, atol=1e-4)
         True
     """
@@ -113,8 +109,7 @@ def matrix_to_axis_angle(rot_mat: Float[np.ndarray, "... 3 3"]) -> Float[np.ndar
 
 
 def matrix_to_rotation_angle(rot_mat: Float[np.ndarray, "... 3 3"]) -> Float[np.ndarray, "..."]:
-    """
-    Compute the rotation angle of rotation matrices; pass `R_a.T @ R_b` for the angle between two rotations.
+    """Compute the rotation angle of rotation matrices; pass `R_a.T @ R_b` for the angle between two rotations.
 
     Args:
         rot_mat: Rotation matrices with shape (..., 3, 3).
@@ -123,7 +118,7 @@ def matrix_to_rotation_angle(rot_mat: Float[np.ndarray, "... 3 3"]) -> Float[np.
         Rotation angles in radians, in [0, pi], with shape (...).
 
     Example:
-        >>> rot_mat = np.array([[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]])
+        >>> rot_mat = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
         >>> bool(np.isclose(matrix_to_rotation_angle(rot_mat), np.pi / 2))
         True
     """
@@ -131,8 +126,7 @@ def matrix_to_rotation_angle(rot_mat: Float[np.ndarray, "... 3 3"]) -> Float[np.
 
 
 def axis_angle_to_quaternion(axis_angle: Float[np.ndarray, "... 3"]) -> Float[np.ndarray, "... 4"]:
-    """
-    Convert axis-angle representation to quaternion.
+    """Convert axis-angle representation to quaternion.
 
     Args:
         axis_angle: Axis-angle representation [..., 3] where the magnitude is the rotation angle
@@ -165,18 +159,17 @@ def axis_angle_to_quaternion(axis_angle: Float[np.ndarray, "... 3"]) -> Float[np
 
 
 def axis_angle_to_matrix(axis_angle: Float[np.ndarray, "... 3"]) -> Float[np.ndarray, "... 3 3"]:
-    """
-    Convert an axis-angle representation to a 3x3 rotation matrix.
+    """Convert an axis-angle representation to a 3x3 rotation matrix.
 
     Args:
-        axis_angle: A numpy array of shape (..., 3) representing a vector in axis-angle format where the direction indicates the axis of rotation and the magnitude represents the rotation angle in radians.
+        axis_angle: Axis-angle vectors of shape (..., 3): the direction is the axis, the magnitude the angle in radians.
 
     Returns:
         A numpy array of shape (..., 3, 3) representing the rotation matrices corresponding to each axis-angle input.
 
     Example:
-        >>> axis_angle = np.array([np.pi/2, 0., 0.])
-        >>> expected = np.array([[1., 0., 0.], [0., 0., -1.], [0., 1., 0.]])
+        >>> axis_angle = np.array([np.pi / 2, 0.0, 0.0])
+        >>> expected = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
         >>> np.allclose(axis_angle_to_matrix(axis_angle), expected, atol=1e-4)
         True
     """
@@ -186,12 +179,11 @@ def axis_angle_to_matrix(axis_angle: Float[np.ndarray, "... 3"]) -> Float[np.nda
 def euler_angles_to_matrix(
     euler_angles: Float[np.ndarray, "... 3"], axes: str = "sxyz"
 ) -> Float[np.ndarray, "... 3 3"]:
-    """
-    Convert Euler angles to rotation matrices, matching the Torch `euler_angles_to_matrix`.
+    """Convert Euler angles to rotation matrices, matching the Torch `euler_angles_to_matrix`.
 
     Args:
         euler_angles: angles in radians, in shape of (..., 3).
-        axes: "s" (static/extrinsic) or "r" (rotating/intrinsic) plus an axis sequence, e.g. "sxyz" or "rxyz"; three-character forms get a leading "s".
+        axes: "s" (static) or "r" (rotating) plus an axis sequence, e.g. "sxyz"; three letters get a leading "s".
 
     Returns:
         rotation matrices, in shape of (..., 3, 3).
@@ -210,7 +202,7 @@ def euler_angles_to_matrix(
     for i, axis in enumerate(axes[1:]):
         k = "xyz".index(axis)
         j, l = (k + 1) % 3, (k + 2) % 3
-        m = np.zeros(c.shape[:-1] + (3, 3), dtype=c.dtype)
+        m = np.zeros((*c.shape[:-1], 3, 3), dtype=c.dtype)
         m[..., k, k] = 1.0
         m[..., j, j] = m[..., l, l] = c[..., i]
         m[..., l, j], m[..., j, l] = s[..., i], -s[..., i]
@@ -219,15 +211,14 @@ def euler_angles_to_matrix(
 
 
 def matrix_to_euler_angles(rot_mat: Float[np.ndarray, "... 3 3"], axes: str = "sxyz") -> Float[np.ndarray, "... 3"]:
-    """
-    Convert rotation matrices to Euler angles, the inverse of `euler_angles_to_matrix`.
+    """Convert rotation matrices to Euler angles, the inverse of `euler_angles_to_matrix`.
 
     Args:
         rot_mat: rotation matrices, in shape of (..., 3, 3).
-        axes: "s" (static/extrinsic) or "r" (rotating/intrinsic) plus an axis sequence, e.g. "sxyz" or "rxyz"; three-character forms get a leading "s".
+        axes: "s" (static) or "r" (rotating) plus an axis sequence, e.g. "sxyz"; three letters get a leading "s".
 
     Returns:
-        angles in radians, in shape of (..., 3). As in scipy, the middle angle lies in [-pi/2, pi/2] for Tait-Bryan axes (e.g. "sxyz") and in [0, pi] for proper Euler axes (e.g. "szxz"), the others in [-pi, pi], and the third angle is zero at gimbal lock.
+        Angles in radians of shape (..., 3), in scipy's ranges; the third angle is zero at gimbal lock.
 
     Example:
         >>> angles = np.array([1.0, 0.5, 2.0])
@@ -266,12 +257,12 @@ def matrix_to_euler_angles(rot_mat: Float[np.ndarray, "... 3 3"], axes: str = "s
     return np.stack([a, b, c] if axes[0] == "s" else [c, b, a], axis=-1)
 
 
-def random_quaternions(n: int) -> Float[np.ndarray, "... 4"]:
-    """
-    Generate random quaternions representing rotations, i.e. versors with non-negative real part.
+def random_quaternions(n: int, rng: Optional[np.random.Generator] = None) -> Float[np.ndarray, "... 4"]:
+    """Generate random quaternions representing rotations, i.e. versors with non-negative real part.
 
     Args:
         n: Number of quaternions in a batch to return.
+        rng: The random generator; a fresh unseeded one if None.
 
     Returns:
         Quaternions as a numpy array of shape (n, 4).
@@ -281,15 +272,14 @@ def random_quaternions(n: int) -> Float[np.ndarray, "... 4"]:
         >>> bool(np.allclose(np.linalg.norm(q, axis=1), 1.0) and (q[:, 0] >= 0).all())
         True
     """
-    o = np.random.randn(n, 4)
+    o = (rng or np.random.default_rng()).standard_normal((n, 4))
     s = np.sum(o * o, axis=1)
     o = o / np.copysign(np.sqrt(s), o[:, 0])[:, np.newaxis]
     return o
 
 
 def quaternion_to_matrix(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray, "... 3 3"]:
-    """
-    Convert quaternions to rotation matrices.
+    """Convert quaternions to rotation matrices.
 
     Args:
         q_wxyz: Quaternions [..., 4] in wxyz format (w, x, y, z)
@@ -298,11 +288,11 @@ def quaternion_to_matrix(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray
         Rotation matrices [..., 3, 3]
 
     Example:
-        >>> q = np.array([1., 0., 0., 0.])
+        >>> q = np.array([1.0, 0.0, 0.0, 0.0])
         >>> m = quaternion_to_matrix(q)
         >>> np.allclose(m, np.eye(3))
         True
-        >>> q = np.array([0., 1., 0., 0.])
+        >>> q = np.array([0.0, 1.0, 0.0, 0.0])
         >>> m = quaternion_to_matrix(q)
         >>> np.allclose(m, np.diag([1, -1, -1]))
         True
@@ -336,8 +326,7 @@ def quaternion_to_matrix(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray
 def quaternion_raw_multiply(
     q_wxyz_1: Float[np.ndarray, "... 4"], q_wxyz_2: Float[np.ndarray, "... 4"]
 ) -> Float[np.ndarray, "... 4"]:
-    """
-    Multiply two quaternions using raw multiplication.
+    """Multiply two quaternions using raw multiplication.
 
     Args:
         q_wxyz_1: Quaternions [..., 4] in wxyz format (w, x, y, z)
@@ -365,12 +354,11 @@ def quaternion_raw_multiply(
 def quaternion_multiply(
     q_wxyz_1: Float[np.ndarray, "... 4"], q_wxyz_2: Float[np.ndarray, "... 4"]
 ) -> Float[np.ndarray, "... 4"]:
-    """
-    Multiply two quaternions (Hamilton product) and standardize the result.
+    """Multiply two quaternions (Hamilton product) and standardize the result.
 
     Args:
-        q_wxyz_1: a numpy array of shape (..., 4), where the last dimension represents the quaternion components [w, x, y, z].
-        q_wxyz_2: a numpy array of shape (..., 4), where the last dimension represents the quaternion components [w, x, y, z].
+        q_wxyz_1: a numpy array of shape (..., 4), the last dimension holding the quaternion components [w, x, y, z].
+        q_wxyz_2: a numpy array of shape (..., 4), the last dimension holding the quaternion components [w, x, y, z].
 
     Returns:
         A numpy array with shape of (..., 4) representing the quaternion components [w, x, y, z].
@@ -386,8 +374,7 @@ def quaternion_multiply(
 
 
 def quaternion_invert(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray, "... 4"]:
-    """
-    Invert quaternions by negating the imaginary parts.
+    """Invert quaternions by negating the imaginary parts.
 
     Args:
         q_wxyz: Quaternions [..., 4] in wxyz format (w, x, y, z)
@@ -396,9 +383,9 @@ def quaternion_invert(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray, "
         Inverted quaternions [..., 4]
 
     Example:
-        >>> q = np.array([1., 1., 1., 1.])
+        >>> q = np.array([1.0, 1.0, 1.0, 1.0])
         >>> q_inv = quaternion_invert(q)
-        >>> np.allclose(q_inv, np.array([1., -1., -1., -1.]))
+        >>> np.allclose(q_inv, np.array([1.0, -1.0, -1.0, -1.0]))
         True
     """
     w, x, y, z = q_wxyz[..., 0], q_wxyz[..., 1], q_wxyz[..., 2], q_wxyz[..., 3]
@@ -408,8 +395,7 @@ def quaternion_invert(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray, "
 def quaternion_apply(
     q_wxyz: Float[np.ndarray, "... 4"], points: Float[np.ndarray, "... 3"]
 ) -> Float[np.ndarray, "... 3"]:
-    """
-    Apply quaternion rotations to 3D points using raw quaternion multiplication.
+    """Apply quaternion rotations to 3D points using raw quaternion multiplication.
 
     Args:
         q_wxyz: Quaternions [..., 4] in wxyz format (w, x, y, z); normalized before use
@@ -421,11 +407,11 @@ def quaternion_apply(
     Example:
         >>> quaternion = np.array([0.7071, 0.0, 0.0, 0.7071])
         >>> point = np.array([1.0, 0.0, 0.0])
-        >>> expected = np.array([0., 1., 0.])
+        >>> expected = np.array([0.0, 1.0, 0.0])
         >>> np.allclose(quaternion_apply(quaternion, point), expected, atol=1e-4)
         True
     """
-    point_quaternions = np.concatenate([np.zeros(points.shape[:-1] + (1,)), points], axis=-1)
+    point_quaternions = np.concatenate([np.zeros((*points.shape[:-1], 1)), points], axis=-1)
 
     q_wxyz = normalize_quaternion(q_wxyz)
     q_inv = quaternion_invert(q_wxyz)
@@ -436,8 +422,7 @@ def quaternion_apply(
 
 
 def quaternion_to_axis_angle(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.ndarray, "... 3"]:
-    """
-    Convert quaternions to axis-angle representation.
+    """Convert quaternions to axis-angle representation.
 
     Args:
         q_wxyz: Quaternions [..., 4] in wxyz format (w, x, y, z)
@@ -451,6 +436,7 @@ def quaternion_to_axis_angle(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.nda
         >>> np.allclose(quaternion_to_axis_angle(q_wxyz), expected, atol=1e-4)
         True
     """
+    q_wxyz = np.where(q_wxyz[..., :1] < 0, -q_wxyz, q_wxyz)  # q and -q are one rotation: the shortest, |angle| <= pi
     norms = np.linalg.norm(q_wxyz[..., 1:], axis=-1, keepdims=True)
     half_angles = np.arctan2(norms, q_wxyz[..., :1])
     angles = 2 * half_angles
@@ -469,8 +455,7 @@ def quaternion_to_axis_angle(q_wxyz: Float[np.ndarray, "... 4"]) -> Float[np.nda
 def rotation_between_vectors(
     src: Float[np.ndarray, "... 3"], dst: Float[np.ndarray, "... 3"]
 ) -> Float[np.ndarray, "... 3 3"]:
-    """
-    Compute the smallest rotation that turns the direction of `src` into the direction of `dst`.
+    """Compute the smallest rotation that turns the direction of `src` into the direction of `dst`.
 
     Args:
         src: Source vectors [..., 3]; only their direction is used.
@@ -480,8 +465,8 @@ def rotation_between_vectors(
         Rotation matrices [..., 3, 3] with `rot_mat @ src` parallel to `dst`; a half turn for opposite vectors.
 
     Example:
-        >>> rot_mat = rotation_between_vectors(np.array([0., 0., 1.]), np.array([1., 0., 0.]))
-        >>> np.allclose(rot_mat @ np.array([0., 0., 1.]), [1., 0., 0.])
+        >>> rot_mat = rotation_between_vectors(np.array([0.0, 0.0, 1.0]), np.array([1.0, 0.0, 0.0]))
+        >>> np.allclose(rot_mat @ np.array([0.0, 0.0, 1.0]), [1.0, 0.0, 0.0])
         True
     """
     u = src / np.linalg.norm(src, axis=-1, keepdims=True)
@@ -497,8 +482,7 @@ def rotation_between_vectors(
 def quaternion_slerp(
     q_wxyz_1: Float[np.ndarray, "... 4"], q_wxyz_2: Float[np.ndarray, "... 4"], t: Float[np.ndarray, "..."]
 ) -> Float[np.ndarray, "... 4"]:
-    """
-    Spherically interpolate between unit quaternions along the shorter arc.
+    """Spherically interpolate between unit quaternions along the shorter arc.
 
     Args:
         q_wxyz_1: Unit quaternions [..., 4] in wxyz format, returned at `t = 0`.
@@ -510,7 +494,7 @@ def quaternion_slerp(
 
     Example:
         >>> q_z90 = np.array([0.7071068, 0.0, 0.0, 0.7071068])
-        >>> np.allclose(quaternion_slerp(np.array([1., 0., 0., 0.]), q_z90, 0.5), [0.9238795, 0., 0., 0.3826834])
+        >>> np.allclose(quaternion_slerp(np.array([1.0, 0.0, 0.0, 0.0]), q_z90, 0.5), [0.9238795, 0.0, 0.0, 0.3826834])
         True
     """
     delta = quaternion_to_axis_angle(quaternion_multiply(quaternion_invert(q_wxyz_1), q_wxyz_2))
@@ -518,22 +502,22 @@ def quaternion_slerp(
 
 
 __all__ = [
-    "matrix_to_quaternion",
-    "matrix_to_axis_angle",
-    "matrix_to_rotation_angle",
-    "matrix_to_euler_angles",
-    "euler_angles_to_matrix",
-    "rotation_between_vectors",
-    "quaternion_slerp",
-    "normalize_quaternion",
-    "standardize_quaternion",
-    "axis_angle_to_quaternion",
     "axis_angle_to_matrix",
-    "quaternion_to_matrix",
+    "axis_angle_to_quaternion",
+    "euler_angles_to_matrix",
+    "matrix_to_axis_angle",
+    "matrix_to_euler_angles",
+    "matrix_to_quaternion",
+    "matrix_to_rotation_angle",
+    "normalize_quaternion",
     "quaternion_apply",
-    "quaternion_raw_multiply",
-    "quaternion_multiply",
     "quaternion_invert",
+    "quaternion_multiply",
+    "quaternion_raw_multiply",
+    "quaternion_slerp",
     "quaternion_to_axis_angle",
+    "quaternion_to_matrix",
     "random_quaternions",
+    "rotation_between_vectors",
+    "standardize_quaternion",
 ]

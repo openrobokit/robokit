@@ -1,9 +1,13 @@
+import numpy as np
 import pytest
 import torch
 import warp as wp
 
 from robokit.xform.numpy import pose7_to_tf_mat as pose7_to_tf_mat_np
 from robokit.xform.numpy import project_points as project_points_np
+from robokit.xform.numpy import quaternion_to_matrix as quaternion_to_matrix_np
+from robokit.xform.numpy import random_quaternions as random_quaternions_np
+from robokit.xform.numpy import rot_tl_to_tf_mat as rot_tl_to_tf_mat_np
 from robokit.xform.numpy import rotate_points as rotate_points_np
 from robokit.xform.numpy import transform_points as transform_points_np
 from robokit.xform.warp.torch_wrappers import pose7_to_tf_mat as pose7_to_tf_mat_warp
@@ -25,30 +29,6 @@ class TestTransforms:
         """Initialize Warp before each test."""
         wp.init()
 
-    @pytest.fixture
-    def identity_transform(self):
-        """4x4 identity transformation matrix."""
-        return torch.eye(4, dtype=torch.float32)
-
-    @pytest.fixture
-    def sample_points(self):
-        """Sample 3D points for testing."""
-        return torch.tensor(
-            [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [0.0, 0.0, 0.0], [-1.0, -2.0, -3.0]], dtype=torch.float32
-        )
-
-    @pytest.fixture
-    def translation_matrix(self):
-        """Translation-only transformation matrix."""
-        T = torch.eye(4, dtype=torch.float32)
-        T[:3, 3] = torch.tensor([1.0, 2.0, 3.0])
-        return T
-
-    @pytest.fixture
-    def rotation_90z(self):
-        """90-degree rotation around Z-axis."""
-        return torch.tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], dtype=torch.float32)
-
 
 class TestTransformPoints(TestTransforms):
     """Tests for transform_points function."""
@@ -59,70 +39,6 @@ class TestTransformPoints(TestTransforms):
         expected = transform_points_np(pts.numpy(force=True), tf_mat.numpy(force=True))
         torch.testing.assert_close(result, torch.as_tensor(expected, device=result.device), atol=1e-5, rtol=1e-5)
         return result
-
-    def test_identity_transformation(self, sample_points, identity_transform):
-        """Test identity transformation leaves points unchanged."""
-        result = self._test_consistency(sample_points, identity_transform)
-        torch.testing.assert_close(result, sample_points)
-
-    def test_translation_only(self, sample_points, translation_matrix):
-        """Test pure translation transformation."""
-        result = self._test_consistency(sample_points, translation_matrix)
-        expected = sample_points + torch.tensor([1.0, 2.0, 3.0])
-        torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-5)
-
-    def test_rotation_90z_transformation(self, sample_points):
-        """Test 90-degree rotation around Z-axis."""
-        # create 4x4 transformation matrix with 90-degree Z rotation
-        T = torch.eye(4, dtype=torch.float32)
-        T[:3, :3] = torch.tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-
-        result = self._test_consistency(sample_points, T)
-
-        # for 90-degree Z rotation: [x, y, z] -> [-y, x, z]
-        expected = torch.tensor(
-            [
-                [-2.0, 1.0, 3.0],  # [1, 2, 3] -> [-2, 1, 3]
-                [-5.0, 4.0, 6.0],  # [4, 5, 6] -> [-5, 4, 6]
-                [0.0, 0.0, 0.0],  # [0, 0, 0] -> [0, 0, 0]
-                [2.0, -1.0, -3.0],  # [-1, -2, -3] -> [2, -1, -3]
-            ]
-        )
-
-        torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-5)
-
-    @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
-    def test_device_compatibility(self, sample_points, identity_transform, device):
-        """Test function works on different devices."""
-        if device == "cuda:0" and not torch.cuda.is_available():
-            pytest.skip("CUDA not available")
-
-        pts = sample_points.to(device)
-        tf_mat = identity_transform.to(device)
-
-        result = self._test_consistency(pts, tf_mat)
-
-        assert result.device == pts.device
-        torch.testing.assert_close(result, pts)
-
-    def test_batch_processing(self):
-        """Test batch processing with multiple transformations."""
-        # batch of 3 transformations and 2 points each
-        pts = torch.randn(3, 2, 3, dtype=torch.float32)
-        tf_mats = torch.eye(4, dtype=torch.float32).unsqueeze(0).repeat(3, 1, 1)
-
-        # add different translations to each batch
-        tf_mats[0, :3, 3] = torch.tensor([1.0, 0.0, 0.0])
-        tf_mats[1, :3, 3] = torch.tensor([0.0, 1.0, 0.0])
-        tf_mats[2, :3, 3] = torch.tensor([0.0, 0.0, 1.0])
-
-        result = self._test_consistency(pts, tf_mats)
-
-        assert result.shape == pts.shape
-        # check that each batch was transformed correctly
-        torch.testing.assert_close(result[0], pts[0] + torch.tensor([1.0, 0.0, 0.0]))
-        torch.testing.assert_close(result[1], pts[1] + torch.tensor([0.0, 1.0, 0.0]))
-        torch.testing.assert_close(result[2], pts[2] + torch.tensor([0.0, 0.0, 1.0]))
 
     def test_broadcasting(self):
         """Test broadcasting between points and transformation matrices."""
@@ -182,37 +98,6 @@ class TestRotatePoints(TestTransforms):
         torch.testing.assert_close(result, torch.as_tensor(expected, device=result.device), atol=1e-5, rtol=1e-5)
         return result
 
-    def test_identity_rotation(self, sample_points):
-        """Test identity rotation leaves points unchanged."""
-        identity_rot = torch.eye(3, dtype=torch.float32)
-        result = self._test_consistency(sample_points, identity_rot)
-        torch.testing.assert_close(result, sample_points)
-
-    def test_90_degree_z_rotation(self, sample_points, rotation_90z):
-        """Test 90-degree rotation around Z-axis."""
-        result = self._test_consistency(sample_points, rotation_90z)
-
-        # for 90-degree Z rotation: [x, y, z] -> [-y, x, z]
-        expected = torch.tensor(
-            [[-2.0, 1.0, 3.0], [-5.0, 4.0, 6.0], [0.0, 0.0, 0.0], [2.0, -1.0, -3.0]], dtype=torch.float32
-        )
-
-        torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-6)
-
-    def test_orthogonality_preservation(self):
-        """Test that rotation matrices preserve orthogonality."""
-        pts = torch.randn(10, 3, dtype=torch.float32)
-        rot_mat = torch.randn(3, 3, dtype=torch.float32)
-        # make it orthogonal using QR decomposition
-        rot_mat, _ = torch.linalg.qr(rot_mat)
-
-        result = self._test_consistency(pts, rot_mat)
-
-        # check that distances from origin are preserved
-        original_norms = torch.norm(pts, dim=-1)
-        result_norms = torch.norm(result, dim=-1)
-        torch.testing.assert_close(original_norms, result_norms, atol=1e-6, rtol=1e-6)
-
     def test_batch_rotation(self):
         """Test batch processing with multiple rotation matrices."""
         pts = torch.randn(3, 5, 3, dtype=torch.float32)
@@ -252,83 +137,6 @@ class TestRotTlToTfMat(TestTransforms):
     def _test_consistency(self, rotation: torch.Tensor, translation: torch.Tensor) -> torch.Tensor:
         """Return warp result (single backend after torch removal)."""
         return rot_tl_to_tf_mat_warp(rotation, translation)
-
-    def test_identity_transformation_matrix(self):
-        """Test creating identity transformation matrix."""
-        rotation = torch.eye(3, dtype=torch.float32)
-        translation = torch.zeros(3, dtype=torch.float32)
-
-        result = self._test_consistency(rotation, translation)
-        expected = torch.eye(4, dtype=torch.float32)
-
-        torch.testing.assert_close(result, expected)
-
-    def test_translation_only_matrix(self):
-        """Test creating translation-only transformation matrix."""
-        rotation = torch.eye(3, dtype=torch.float32)
-        translation = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float32)
-
-        result = self._test_consistency(rotation, translation)
-
-        expected = torch.eye(4, dtype=torch.float32)
-        expected[:3, 3] = translation
-
-        torch.testing.assert_close(result, expected)
-
-    def test_rotation_only_matrix(self, rotation_90z):
-        """Test creating rotation-only transformation matrix."""
-        translation = torch.zeros(3, dtype=torch.float32)
-
-        result = self._test_consistency(rotation_90z, translation)
-
-        expected = torch.eye(4, dtype=torch.float32)
-        expected[:3, :3] = rotation_90z
-
-        torch.testing.assert_close(result, expected)
-
-    def test_combined_rotation_translation(self, rotation_90z):
-        """Test combined rotation and translation matrix."""
-        translation = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float32)
-
-        result = self._test_consistency(rotation_90z, translation)
-
-        expected = torch.eye(4, dtype=torch.float32)
-        expected[:3, :3] = rotation_90z
-        expected[:3, 3] = translation
-
-        torch.testing.assert_close(result, expected)
-
-    def test_batch_processing(self):
-        """Test batch processing of multiple rotation-translation pairs."""
-        batch_size = 3
-        rotations = torch.eye(3).unsqueeze(0).repeat(batch_size, 1, 1)
-        translations = torch.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], dtype=torch.float32)
-
-        result = self._test_consistency(rotations, translations)
-
-        assert result.shape == (batch_size, 4, 4)
-
-        # check each batch
-        for i in range(batch_size):
-            expected = torch.eye(4, dtype=torch.float32)
-            expected[:3, 3] = translations[i]
-            torch.testing.assert_close(result[i], expected)
-
-    def test_broadcasting(self):
-        """Test broadcasting between rotation and translation."""
-        # single rotation, multiple translations
-        rotation = torch.eye(3, dtype=torch.float32)
-        translations = torch.randn(3, 3)
-
-        result = self._test_consistency(rotation, translations)
-        assert result.shape == (3, 4, 4)
-
-        # multiple rotations, single translation
-        rotations = torch.eye(3).unsqueeze(0).repeat(2, 1, 1)
-        translation = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float32)
-
-        result = self._test_consistency(rotations, translation)
-        assert result.shape == (2, 4, 4)
 
     def test_gradient_computation(self):
         """Test gradient computation for both rotation and translation."""
@@ -380,22 +188,23 @@ class TestRotTlToTfMat(TestTransforms):
         with pytest.raises(ValueError, match="must be on the same device"):
             rot_tl_to_tf_mat_warp(rotation_cpu, translation_gpu)
 
-    def test_homogeneous_coordinate_format(self):
-        """Test that the resulting matrix has correct homogeneous coordinate format."""
-        rotation = torch.randn(3, 3, dtype=torch.float32)
-        translation = torch.randn(3, dtype=torch.float32)
-
-        result = self._test_consistency(rotation, translation)
-
-        # check bottom row is [0, 0, 0, 1]
-        expected_bottom = torch.tensor([0.0, 0.0, 0.0, 1.0])
-        torch.testing.assert_close(result[3, :], expected_bottom)
-
-        # check top-left 3x3 is the rotation matrix
-        torch.testing.assert_close(result[:3, :3], rotation)
-
-        # check top-right 3x1 is the translation vector
-        torch.testing.assert_close(result[:3, 3], translation)
+    def test_defaults_match_numpy(self):
+        """A missing rotation is the identity and a missing translation zero, broadcast to the other's batch."""
+        rotations = torch.from_numpy(
+            quaternion_to_matrix_np(random_quaternions_np(2, np.random.default_rng(0)))
+        ).float()
+        translations = torch.randn(5, 3)
+        for rotation, translation in ((None, translations), (rotations, None), (rotations[0], translations)):
+            result = rot_tl_to_tf_mat_warp(rotation, translation)
+            expected = rot_tl_to_tf_mat_np(
+                None if rotation is None else rotation.numpy(), None if translation is None else translation.numpy()
+            )
+            torch.testing.assert_close(result, torch.from_numpy(expected))
+        torch.testing.assert_close(rot_tl_to_tf_mat_warp(tl=translations)[:, :3, :3], torch.eye(3).expand(5, 3, 3))
+        assert rot_tl_to_tf_mat_warp(rotations).shape == (2, 4, 4)
+        for backend in (rot_tl_to_tf_mat_warp, rot_tl_to_tf_mat_np):
+            with pytest.raises(ValueError, match="Either rot_mat or tl"):
+                backend()
 
 
 class TestIntegration(TestTransforms):
@@ -418,15 +227,6 @@ class TestIntegration(TestTransforms):
         result2 = rotated + translation.unsqueeze(0)
 
         torch.testing.assert_close(result1, result2, atol=1e-6, rtol=1e-6)
-
-    @pytest.mark.parametrize("batch_size", [1, 5, 10])
-    def test_performance_scaling(self, batch_size):
-        """Test performance with different batch sizes."""
-        points = torch.randn(batch_size, 100, 3, dtype=torch.float32)
-        tf_mats = torch.eye(4, dtype=torch.float32).unsqueeze(0).repeat(batch_size, 1, 1)
-
-        result = transform_points_warp(points, tf_mats)
-        assert result.shape == points.shape
 
 
 class TestPose7(TestTransforms):

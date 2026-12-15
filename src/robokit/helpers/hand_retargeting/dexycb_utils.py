@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple, cast
 import numpy as np
 import trimesh
 
+from robokit.geom import WarpScene
 from robokit.smplx import (
     MANO_NUM_JOINTS,
     MANOPTH_KEYPOINT_PERMUTATION,
@@ -96,8 +97,7 @@ def compute_world_hand_geometry(
         device: Warp device used for linear blend skinning.
 
     Returns:
-        World-frame vertices `[T, 778, 3]`, OpenPose-ordered keypoints
-        `[T, 21, 3]`, and triangle faces `[F, 3]`.
+        World-frame vertices `[T, 778, 3]`, OpenPose-ordered keypoints `[T, 21, 3]` and faces `[F, 3]`.
     """
     side: Side = "right" if is_right else "left"
     spec_tensors = _get_mano_spec_tensors(side, mano_root, device)
@@ -127,11 +127,7 @@ def compute_dexycb_contacts(
     limit: int = 0,
     contact_threshold: float = 0.02,
 ) -> Dict[str, np.ndarray]:
-    """Compute DexYCB fingertip-object contacts.
-
-    Frame cases:
-    - Valid hand pose: use the closest object-surface point, with contact below `contact_threshold`.
-    - Invalid hand pose: leave contacts masked out.
+    """Compute DexYCB fingertip-object contacts at the closest object-surface points, masked out without a hand pose.
 
     Args:
         dexycb_dir: Directory containing indexed DexYCB captures.
@@ -141,10 +137,10 @@ def compute_dexycb_contacts(
         contact_threshold: Maximum fingertip-to-surface contact distance.
 
     Returns:
-        Arrays keyed by `<capture>_points` and `<capture>_mask`, with shapes `[F_raw, 5, 3]` and `[F_raw, 5]` respectively.
+        Arrays keyed by `<capture>_points` (shape `[F_raw, 5, 3]`) and `<capture>_mask` (shape `[F_raw, 5]`).
     """
     tip_indices = np.flatnonzero(np.asarray(MANOPTH_KEYPOINT_PERMUTATION) >= MANO_NUM_JOINTS)
-    queries: Dict[Path, trimesh.proximity.ProximityQuery] = {}
+    queries: Dict[Path, WarpScene] = {}
     out: Dict[str, np.ndarray] = {}
     for is_right in (True, False):
         dataset = DexYCBVideoDataset(dexycb_dir, is_right=is_right)
@@ -178,16 +174,14 @@ def compute_dexycb_contacts(
 
                 mesh_path = sequence["object_mesh_path"]
                 if mesh_path not in queries:
-                    mesh = trimesh.load(mesh_path, process=False)
-                    queries[mesh_path] = trimesh.proximity.ProximityQuery(mesh)
-                query = queries[mesh_path]
+                    queries[mesh_path] = WarpScene(1, "cpu").add("mesh", [str(mesh_path)])
 
                 tips_world = keypoints[:, tip_indices]
                 tips_object = np.einsum("fji,fpj->fpi", R_world_object, tips_world - t_world_object[:, None])
-                closest, dist, _ = query.on_surface(tips_object.reshape(-1, 3).astype(np.float64))
-                closest = closest.reshape(tips_world.shape).astype(np.float32)
+                dist, _, closest = (a.numpy() for a in queries[mesh_path].query_sdf(tips_object))
+                closest = closest.reshape(tips_world.shape)
                 points_raw[valid_indices] = np.einsum("fij,fpj->fpi", R_world_object, closest) + t_world_object[:, None]
-                mask_raw[valid_indices] = dist.reshape(tips_world.shape[:2]) < contact_threshold
+                mask_raw[valid_indices] = np.abs(dist).reshape(tips_world.shape[:2]) < contact_threshold
             capture_name = sequence["capture_name"]
             out[f"{capture_name}_points"] = points_raw
             out[f"{capture_name}_mask"] = mask_raw
@@ -209,8 +203,7 @@ def load_dexycb_contacts(
         frame_indices: Raw capture frames to select.
 
     Returns:
-        World-frame closest surface points `[T, 5, 3]` and contact mask
-        `[T, 5]`, ordered thumb through little finger.
+        World-frame closest surface points `[T, 5, 3]` and a contact mask `[T, 5]`, thumb first.
     """
     with np.load(dexycb_dir / "contacts.npz") as data:
         return data[f"{capture_name}_points"][frame_indices], data[f"{capture_name}_mask"][frame_indices]
@@ -235,8 +228,7 @@ def load_dexycb_keypoints(
         dataset: Optional already-loaded capture index, useful when processing many captures.
 
     Returns:
-        World-frame hand and object trajectories, MANO geometry, source frame
-        indices, mesh path, and capture name.
+        World-frame hand and object trajectories, MANO geometry, frame indices, mesh path and capture name.
     """
     if dataset is None:
         dataset = DexYCBVideoDataset(dexycb_dir, is_right=is_right)
@@ -299,8 +291,7 @@ def load_dexycb_grasp(
         mesh_cache: Optional object mesh cache shared across captures.
 
     Returns:
-        Hand and object trajectories plus `object_mesh`, `mano_vertices`, and
-        `mano_faces`.
+        Hand and object trajectories plus `object_mesh`, `mano_vertices` and `mano_faces`.
 
     Example:
         >>> load_dexycb_grasp(0)["keypoints"].shape[1:]  # doctest: +SKIP

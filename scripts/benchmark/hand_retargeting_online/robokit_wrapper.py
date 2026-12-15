@@ -1,14 +1,13 @@
 """Robokit online retargeting wrapper for the vector benchmark."""
 
-import time
 from typing import List, Tuple
 
 import numpy as np
 import tqdm
-import warp as wp
 
 from robokit.helpers.hand_retargeting import HandRetargeterOnline, HandRetargeterOnlineConfig, HandSpec
 from robokit.robo import Robot
+from robokit.utils.benchmark_utils import time_ms
 
 
 class RobokitFrameRetargeter:
@@ -30,10 +29,8 @@ class RobokitFrameRetargeter:
 
     def solve_frame(self, target_points: np.ndarray) -> Tuple[np.ndarray, float]:
         """Solve one frame and return the base pose and joint positions packed, with elapsed seconds."""
-        start = time.perf_counter()
-        packed = self.helper.solve_numpy(target_points)
-        wp.synchronize()
-        return packed[0].copy(), time.perf_counter() - start
+        ms, out = time_ms(lambda: self.helper.solve_numpy(target_points), iters=1, warmup=0)
+        return out[0].copy(), ms[0] / 1e3
 
 
 def run(

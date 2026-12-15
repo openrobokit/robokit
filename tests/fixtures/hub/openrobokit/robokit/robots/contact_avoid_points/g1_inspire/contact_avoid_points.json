@@ -1,0 +1,80 @@
+{
+  "R_hand_base_link": [],
+  "R_thumb_proximal_base": [],
+  "R_thumb_proximal": [],
+  "R_thumb_intermediate": [
+    [
+      0.008,
+      -0.01,
+      -0.005
+    ]
+  ],
+  "R_thumb_distal": [
+    [
+      0.007,
+      -0.011,
+      -0.004
+    ]
+  ],
+  "R_index_proximal": [
+    [
+      0.0085,
+      0.0156,
+      -0.006
+    ]
+  ],
+  "R_index_intermediate": [
+    [
+      0.0036,
+      0.0222,
+      -0.005
+    ]
+  ],
+  "R_middle_proximal": [
+    [
+      0.0089,
+      0.0126,
+      -0.006
+    ]
+  ],
+  "R_middle_intermediate": [
+    [
+      0.0048,
+      0.0259,
+      -0.005
+    ]
+  ],
+  "R_ring_proximal": [
+    [
+      0.0085,
+      0.0155,
+      -0.006
+    ]
+  ],
+  "R_ring_intermediate": [
+    [
+      0.0035,
+      0.0228,
+      -0.005
+    ]
+  ],
+  "R_pinky_proximal": [
+    [
+      0.0084,
+      0.0162,
+      -0.006
+    ]
+  ],
+  "R_pinky_intermediate": [
+    [
+      0.0039,
+      0.0201,
+      -0.005
+    ]
+  ],
+  "R_thumb_tip": [],
+  "R_index_tip": [],
+  "R_middle_tip": [],
+  "R_ring_tip": [],
+  "R_pinky_tip": []
+}

@@ -1,4 +1,3 @@
-import time
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -11,10 +10,9 @@ import warp as wp
 import yourdfpy
 from robot_descriptions.loaders.yourdfpy import load_robot_description
 
-from robokit.helpers.ik import IKContext, IKSolver, IKSolverConfig
+from robokit.helpers.ik import IKSolver, presets
 from robokit.robo import Robot
-from robokit.terms.dense.position_task import PositionTask
-from robokit.terms.dense.rotation_task import RotationTask
+from robokit.utils.benchmark_utils import time_ms
 from robokit.utils.warp_utils import wp_vec7
 from robokit.xform.numpy.rotation_conversions import quaternion_to_matrix
 
@@ -50,7 +48,7 @@ def load_panda_urdf_fixed() -> yourdfpy.URDF:
             child = joint.find(tag)
             if child is not None:
                 joint.remove(child)
-    xml_str: str = ET.tostring(xml_tree.getroot(), encoding="unicode")  # type: ignore
+    xml_str: str = ET.tostring(xml_tree.getroot(), encoding="unicode")  # pyright: ignore[reportArgumentType, reportCallIssue]
     buf: StringIO = StringIO(xml_str)
     urdf = yourdfpy.URDF.load(buf)
     assert urdf.validate()
@@ -73,9 +71,7 @@ class IKBenchmarkHelper(ABC):
         self.target_link_index: int = self.reference_robot.spec.link_names.index(target_link_name)
         # never solves: only its `compute_metrics`, the error every solver is scored with
         self.scorer = IKSolver(
-            IKSolverConfig()
-            .add(PositionTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.0))
-            .add(RotationTask(frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=1.0)),
+            presets.basic,
             robot=Robot.load(load_panda_urdf_fixed()),
             target_links=target_link_name,
             device=self.EXPECTED_DEVICE,
@@ -92,18 +88,8 @@ class IKBenchmarkHelper(ABC):
     def reindex_joints_to_reference(self, q: np.ndarray) -> np.ndarray:
         return q
 
-    def warmup(self):
+    def warmup(self):  # noqa: B027
         pass
-
-    def _synchronize(self, arrays: Any):
-        if self.EXPECTED_TENSOR_TYPE == "warp":
-            wp.synchronize()
-        elif self.EXPECTED_TENSOR_TYPE == "torch":
-            torch.cuda.synchronize()
-        elif self.EXPECTED_TENSOR_TYPE == "jax":
-            import jax  # optional backend
-
-            jax.block_until_ready(arrays)
 
     def _convert_target_poses_to_native(self, T_world_target: np.ndarray) -> Any:
         """`[batch, 7]` targets as the solver takes them: warp `[batch, 1]`, torch 4x4 matrices, jax (wxyz, xyz)."""
@@ -138,17 +124,15 @@ class IKBenchmarkHelper(ABC):
             problems.append((T_world_target, self._convert_target_poses_to_native(T_world_target)))
 
         self.warmup()
-        self._synchronize(self.solve_ik(problems[0][1]))  # every method also warms its exact timed path
 
-        time_ms, success, position_mm, orientation_rad = [], [], [], []
+        times, success, position_mm, orientation_rad = [], [], [], []
         q_solved, position_errors, orientation_errors = [], [], []
-        for T_world_target, native_targets in problems:
-            start = time.time()
-            solutions = self.solve_ik(native_targets)
-            self._synchronize(solutions)
-            time_ms.append((time.time() - start) * 1000.0)
+        for run_index, (T_world_target, native_targets) in enumerate(problems):
+            # the first run also warms its exact timed path; JAX solves block on their own work
+            ms, solved = time_ms(lambda: self.solve_ik(native_targets), iters=1, warmup=int(run_index == 0))
+            times.append(float(ms[0]))
 
-            q = self.reindex_joints_to_reference(_to_numpy(solutions)).astype(np.float32)
+            q = self.reindex_joints_to_reference(_to_numpy(solved)).astype(np.float32)
             metrics = self.scorer.compute_metrics(
                 self.scorer.robot.state(q=wp.from_numpy(q, dtype=wp.float32, device=self.EXPECTED_DEVICE)),
                 wp.array(T_world_target[:, None], dtype=wp_vec7, device=self.EXPECTED_DEVICE),
@@ -166,7 +150,7 @@ class IKBenchmarkHelper(ABC):
             orientation_rad.append(float(np.percentile(orientation_error[reached], 98)) if reached.any() else np.nan)
 
         return BenchmarkOutput(
-            time_ms=np.asarray(time_ms),
+            time_ms=np.asarray(times),
             success=np.asarray(success),
             position_mm=np.asarray(position_mm),
             orientation_rad=np.asarray(orientation_rad),

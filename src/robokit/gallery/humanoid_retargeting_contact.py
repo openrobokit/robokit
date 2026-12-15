@@ -1,5 +1,7 @@
 """HOI contact-retargeting gallery: pick a robot and an OMOMO clip; solve once, then scrub it."""
 
+import copy
+import dataclasses
 import time
 from typing import Dict, Optional, Tuple
 
@@ -9,24 +11,88 @@ import viser
 import warp as wp
 
 from robokit.assets.datasets import omomo
-from robokit.geom import MeshGeom, PlaneGeom, WarpScene
-from robokit.helpers.humanoid_retargeting import HumanoidRetargeterOnline, build_interaction_mesh_frame
+from robokit.assets.robots.humanoids import berkeley_humanoid_lite, fourier_gr3, unitree_g1, unitree_h1_2
+from robokit.geom import WarpScene
+from robokit.helpers.humanoid_retargeting import HumanoidRetargeterOnline, LinkMapping, build_interaction_mesh_frame
 from robokit.helpers.humanoid_retargeting.loaders import load_omomo_clip
-from robokit.helpers.humanoid_retargeting.presets.bhl_smplh import BHL_HEIGHT, bhl_smplh
-from robokit.helpers.humanoid_retargeting.presets.g1_smplh import G1_HEIGHT, g1_smplh
-from robokit.helpers.humanoid_retargeting.presets.gr3_smplh import GR3_HEIGHT, gr3_smplh
-from robokit.helpers.humanoid_retargeting.presets.h1_2_smplh import H1_2_HEIGHT, h1_2_smplh
+from robokit.helpers.humanoid_retargeting.presets.g1 import g1_interaction
 from robokit.robo import Robot
 from robokit.utils.visualize_utils import ViserBatchUrdf
 from robokit.utils.warp_utils import wp_vec7
 from robokit.xform.numpy import quaternion_to_matrix
 
 
-ROBOTS = {  # preset and robot height
-    "g1": (g1_smplh, G1_HEIGHT),
-    "gr3": (gr3_smplh, GR3_HEIGHT),
-    "h1_2": (h1_2_smplh, H1_2_HEIGHT),
-    "bhl": (bhl_smplh, BHL_HEIGHT),
+ROBOTS = {  # `g1_interaction` on each robot's links at SMPL-H's joints, and its height
+    "g1": (g1_interaction, unitree_g1.HEIGHT),
+    "gr3": (
+        dataclasses.replace(
+            copy.deepcopy(g1_interaction),
+            urdf_path=str(fourier_gr3.URDF_PATH),
+            collision_spheres_path=str(fourier_gr3.COLLISION_SPHERE_FULL_BODY_PATH),
+            link_mapping={
+                "base_link": LinkMapping("Pelvis"),
+                "left_thigh_roll_link": LinkMapping("L_Hip"),
+                "right_thigh_roll_link": LinkMapping("R_Hip"),
+                "left_shank_pitch_link": LinkMapping("L_Knee"),
+                "right_shank_pitch_link": LinkMapping("R_Knee"),
+                "left_foot_roll_link": LinkMapping("L_Ankle"),
+                "right_foot_roll_link": LinkMapping("R_Ankle"),
+                "left_upper_arm_roll_link": LinkMapping("L_Shoulder"),
+                "right_upper_arm_roll_link": LinkMapping("R_Shoulder"),
+                "left_lower_arm_pitch_link": LinkMapping("L_Elbow"),
+                "right_lower_arm_pitch_link": LinkMapping("R_Elbow"),
+                "left_end_effector_link": LinkMapping("L_Wrist"),
+                "right_end_effector_link": LinkMapping("R_Wrist"),
+            },
+        ),
+        fourier_gr3.HEIGHT,
+    ),
+    "h1_2": (
+        dataclasses.replace(
+            copy.deepcopy(g1_interaction),
+            urdf_path=str(unitree_h1_2.URDF_PATH),
+            collision_spheres_path=str(unitree_h1_2.COLLISION_SPHERE_FULL_BODY_PATH),
+            link_mapping={
+                "pelvis": LinkMapping("Pelvis"),
+                "left_hip_roll_link": LinkMapping("L_Hip"),
+                "right_hip_roll_link": LinkMapping("R_Hip"),
+                "left_knee_link": LinkMapping("L_Knee"),
+                "right_knee_link": LinkMapping("R_Knee"),
+                "left_ankle_roll_link": LinkMapping("L_Ankle"),
+                "right_ankle_roll_link": LinkMapping("R_Ankle"),
+                "left_shoulder_roll_link": LinkMapping("L_Shoulder"),
+                "right_shoulder_roll_link": LinkMapping("R_Shoulder"),
+                "left_elbow_link": LinkMapping("L_Elbow"),
+                "right_elbow_link": LinkMapping("R_Elbow"),
+                "left_wrist_yaw_link": LinkMapping("L_Wrist"),
+                "right_wrist_yaw_link": LinkMapping("R_Wrist"),
+            },
+        ),
+        unitree_h1_2.HEIGHT,
+    ),
+    "bhl": (
+        dataclasses.replace(
+            copy.deepcopy(g1_interaction),
+            urdf_path=str(berkeley_humanoid_lite.URDF_PATH),
+            collision_spheres_path=str(berkeley_humanoid_lite.COLLISION_SPHERE_FULL_BODY_PATH),
+            link_mapping={
+                "imu_2": LinkMapping("Pelvis"),
+                "leg_left_hip_roll": LinkMapping("L_Hip"),
+                "leg_right_hip_roll": LinkMapping("R_Hip"),
+                "leg_left_knee_pitch": LinkMapping("L_Knee"),
+                "leg_right_knee_pitch": LinkMapping("R_Knee"),
+                "leg_left_ankle_roll": LinkMapping("L_Ankle"),
+                "leg_right_ankle_roll": LinkMapping("R_Ankle"),
+                "arm_left_shoulder_roll": LinkMapping("L_Shoulder"),
+                "arm_right_shoulder_roll": LinkMapping("R_Shoulder"),
+                "arm_left_elbow_pitch": LinkMapping("L_Elbow"),
+                "arm_right_elbow_pitch": LinkMapping("R_Elbow"),
+                "arm_left_hand_link": LinkMapping("L_Wrist"),
+                "arm_right_hand_link": LinkMapping("R_Wrist"),
+            },
+        ),
+        berkeley_humanoid_lite.HEIGHT,
+    ),
 }
 FPS = 30.0
 
@@ -34,7 +100,7 @@ FPS = 30.0
 def main():
     wp.init()
     device = "cuda:0" if wp.is_cuda_available() else "cpu"
-    clips = omomo.clip_names()  # listed over the HF API; each clip downloads only when selected
+    clips = omomo.intermimic_names()  # listed from its index; each clip downloads only when selected
 
     # --- viewer: source panel + playback controls (solves are cached per selection) ---
     server = viser.ViserServer()
@@ -70,9 +136,9 @@ def main():
             selection = (robot_dd.value, clip_dd.value)
             if selection != built:
                 robot_name, clip_name = selection
-                preset, robot_height = ROBOTS[robot_name]
+                config, robot_height = ROBOTS[robot_name]
                 if robot_name not in robots:
-                    robots[robot_name] = preset.load_robot(load_meshes=True)
+                    robots[robot_name] = config.load_robot(load_meshes=True)
                 robot = robots[robot_name]
                 obj = clip_name.split("_")[1]
                 box_path = str(omomo.mesh_path(obj))
@@ -85,7 +151,7 @@ def main():
                         str(omomo.clip_path(clip_name)),
                         str(omomo.height_dict_path()),
                         clip_name.split("_", maxsplit=1)[0],
-                        preset.human_joint_names,
+                        config.human_joint_names,
                         robot_height=robot_height,
                     )
                     box = trimesh.load(box_path, force="mesh")
@@ -96,29 +162,26 @@ def main():
                     T_world_object[:, :3, :3] = quaternion_to_matrix(T_world_object_vec7[:, 3:])
                     T_world_object[:, :3, 3] = T_world_object_vec7[:, :3]
                     identity = wp.from_numpy(np.eye(4, dtype=np.float32)[None], dtype=wp.mat44, device=device)
-                    object_geom = MeshGeom([box], np.array([0, 1], dtype=np.int32), poses=identity)
-                    scene = WarpScene(1, device).add(object_geom).add(PlaneGeom(np.array([0, 1], dtype=np.int32)))
-                    retargeter = HumanoidRetargeterOnline(preset, robot=robot, scene=scene, device=device)
+                    scene = WarpScene(1, device).add("mesh", [box], poses=identity).add("plane")
+                    retargeter = HumanoidRetargeterOnline(config, robot=robot, scene=scene, device=device)
                     key_indices = [
-                        retargeter.human_joint_names.index(entry.human_joint) for entry in preset.link_mapping.values()
+                        retargeter.human_joint_names.index(entry.human_joint) for entry in config.link_mapping.values()
                     ]
-                    object_geom.update(poses=wp.from_numpy(T_world_object[:1], dtype=wp.mat44, device=device))
+                    scene.update(0, poses=wp.from_numpy(T_world_object[:1], dtype=wp.mat44, device=device))
                     retargeter.interaction_task.set_frame(
                         *build_interaction_mesh_frame(
                             T_world_human[0, key_indices, :3], interaction_points, T_world_object_vec7[0]
                         )
                     )
                     retargeter.warmup(1)
-                    root = T_world_human[0, retargeter.human_joint_names.index(preset.human_root_name), :3]
+                    root = T_world_human[0, retargeter.human_joint_names.index(config.human_root_name), :3]
                     yaw = np.arctan2(T_world_object_vec7[0, 1] - root[1], T_world_object_vec7[0, 0] - root[0])
                     T_world_base = np.array([*root, np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)], dtype=np.float32)
                     retargeter.reset(wp.from_numpy(T_world_base[None], dtype=wp_vec7, device=device))
                     t0 = time.time()
                     qpos = []
                     for i in range(len(T_world_human)):
-                        object_geom.update(
-                            poses=wp.from_numpy(T_world_object[i : i + 1], dtype=wp.mat44, device=device)
-                        )
+                        scene.update(0, poses=wp.from_numpy(T_world_object[i : i + 1], dtype=wp.mat44, device=device))
                         retargeter.interaction_task.set_frame(
                             *build_interaction_mesh_frame(
                                 T_world_human[i, key_indices, :3], interaction_points, T_world_object_vec7[i]

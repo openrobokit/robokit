@@ -10,14 +10,10 @@
 # robokit = { path = "../../..", editable = true }
 # ///
 # ruff: noqa: E402
-"""Compute SDF volumes from triangle meshes (pure Warp).
+"""Compute SDF volumes with pure Warp from a triangle mesh file or a directory of meshes.
 
-Single mesh::
-
+Usage:
     uv run scripts/geom/mesh/mesh_to_sdf_volume.py --input mesh.obj --output out/
-
-Directory::
-
     uv run scripts/geom/mesh/mesh_to_sdf_volume.py --input meshes/ --output out/ --voxel-size 0.005
 """
 

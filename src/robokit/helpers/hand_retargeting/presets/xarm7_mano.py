@@ -1,8 +1,9 @@
 """xArm7 with MANO-kinematic hand offline retargeting preset."""
 
 from robokit.helpers.hand_retargeting.config import (
-    HandRetargeterOfflineConfig,
+    HandRetargeterOnlineConfig,
     HandSpec,
+    HandTrajectoryConfig,
 )
 from robokit.helpers.hand_retargeting.presets._common import (
     FIVE_FINGERTIPS,
@@ -10,6 +11,9 @@ from robokit.helpers.hand_retargeting.presets._common import (
     TARGET_COORD_SPEC,
     TARGET_NAMES,
     XARM7_INIT_Q,
+    kinematics_config,
+    object_collision_config,
+    offline_config,
 )
 
 
@@ -46,8 +50,16 @@ spec = HandSpec(
     root_link_coord_spec=TARGET_COORD_SPEC,
     init_q_by_name=dict(XARM7_INIT_Q),
 )
-offline = HandRetargeterOfflineConfig()
-offline.task("positions").weight = 26.0
+trajectory = HandTrajectoryConfig()
+trajectory.term("positions").weight = 26.0
+
+online = HandRetargeterOnlineConfig()  # the MANO hand matches every point
+online.term("positions").weight = dict.fromkeys(TARGET_NAMES, 10.0)
+offline = offline_config(spec, online)
 
 
-__all__ = ["offline", "spec"]
+offline_kinematics = kinematics_config(offline)
+offline_object_collision = object_collision_config(offline)
+
+
+__all__ = ["offline", "offline_kinematics", "offline_object_collision", "spec", "trajectory"]

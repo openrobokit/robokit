@@ -1,7 +1,7 @@
 """Motion loaders returning ordered transform arrays and separate metadata."""
 
 from robokit.helpers.humanoid_retargeting.loaders.bvh import (
-    BVH_TO_SMPLX_MAP,
+    STYLE100_TO_SMPLX_MAP,
     BvhData,
     BvhJoint,
     get_bvh_motion,
@@ -27,14 +27,14 @@ from robokit.helpers.humanoid_retargeting.loaders.smplx import (
 
 
 __all__ = [
-    "BVH_TO_SMPLX_MAP",
-    "BvhData",
-    "BvhJoint",
     "MOCAP_DEMO_JOINTS",
     "MOCAP_TOE_NAMES",
     "OMOMO_FPS",
     "SMPLH_DEMO_JOINTS",
     "SMPLH_TOE_NAMES",
+    "STYLE100_TO_SMPLX_MAP",
+    "BvhData",
+    "BvhJoint",
     "SmplxMotion",
     "fetch_smplx_clip",
     "get_bvh_motion",

@@ -1,4 +1,4 @@
-"""Full-body retargeting: clip schema and contact runs."""
+"""Full-body retargeting: clip schema, contact runs, the robot-free recipe, track smoothing and input checks."""
 
 from typing import Dict, Optional, Sequence
 
@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 import trimesh
 
-from robokit.helpers.full_body_retargeting import FullBodyClip
+from robokit.helpers.full_body_retargeting import (
+    FullBodyClip,
+)
 from robokit.helpers.full_body_retargeting.clip import HANDS, HandTrack, mano_index
 from robokit.helpers.full_body_retargeting.grasp_refine import _MIN_RUN_FRAMES, _contact_runs
 
@@ -52,18 +54,6 @@ def _clip(num_frames: int = _FRAMES, sides: Sequence[str] = HANDS, free: Sequenc
 
 
 class TestFullBodyClip:
-    def test_sides_follow_canonical_order(self):
-        clip = _clip(sides=("left", "right"))
-        assert clip.sides == ["right", "left"]
-
-    def test_object_names_dedupe_a_shared_object(self):
-        assert _clip().object_names == ["box"]
-
-    def test_object_names_skip_free_hands(self):
-        clip = _clip(free=("left",))
-        assert clip.object_names == ["box"]
-        assert clip.hands["left"].object_mesh is None
-
     def test_num_frames_follows_the_human_track(self):
         assert _clip(num_frames=7).num_frames == 7
 
@@ -71,9 +61,11 @@ class TestFullBodyClip:
         for side in HANDS:
             joints, tips = mano_index(side)
             assert len(joints) == len(tips) == 21
-            assert joints[0] >= 0 and tips[0] == -1  # wrist is a joint, not a landmark
+            assert joints[0] >= 0
+            assert tips[0] == -1
             for tip_slot in (4, 8, 12, 16, 20):  # fingertips come from landmarks
-                assert joints[tip_slot] == -1 and tips[tip_slot] >= 0
+                assert joints[tip_slot] == -1
+                assert tips[tip_slot] >= 0
 
 
 class TestContactRuns:

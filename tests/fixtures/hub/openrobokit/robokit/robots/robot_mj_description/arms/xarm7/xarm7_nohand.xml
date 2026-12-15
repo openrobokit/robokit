@@ -1,0 +1,90 @@
+<mujoco model="xarm7 nohand">
+  <compiler angle="radian"/>
+
+  <option integrator="implicitfast"/>
+
+  <size nkey="1"/>
+
+  <default>
+    <default class="xarm7">
+      <joint range="-6.28319 6.28319" armature="0.1" frictionloss="1"/>
+      <geom material="white"/>
+      <site size="0.001 0.005 0.005" group="4" rgba="1 0 0 1"/>
+      <general ctrlrange="-6.28319 6.28319" biastype="affine"/>
+      <default class="size1">
+        <joint damping="10"/>
+        <general forcerange="-50 50" gainprm="1500" biasprm="0 -1500 -150"/>
+      </default>
+      <default class="size2">
+        <joint damping="5"/>
+        <general forcerange="-30 30" gainprm="1000" biasprm="0 -1000 -100"/>
+      </default>
+      <default class="size3">
+        <joint damping="2"/>
+        <general forcerange="-20 20" gainprm="800" biasprm="0 -800 -80"/>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <material name="white"/>
+    <material name="gray" rgba="0.753 0.753 0.753 1"/>
+  </asset>
+
+  <worldbody>
+    <body name="link_base" childclass="xarm7" pos="0 0 0.12">
+      <inertial pos="-0.021131 -0.0016302 0.056488" quat="0.696843 0.20176 0.10388 0.680376" mass="0.88556" diaginertia="0.00382023 0.00335282 0.00167725"/>
+      <geom size="0.0629397 0.0786079 0.0801313" pos="-0.0119874 0.000580196 0.0776438" quat="0.724605 0.018936 0.0177144 0.688677" type="box"/>
+      <body name="link1" pos="0 0 0.267">
+        <inertial pos="-0.0002 0.02905 -0.01233" quat="0.978953 -0.202769 -0.00441617 -0.0227264" mass="2.382" diaginertia="0.00569127 0.00533384 0.00293865"/>
+        <joint name="joint1" class="size1"/>
+        <geom size="0.0484284 0.0728242 0.0954577" pos="-0.000120897 0.00454238 -0.029008" quat="0.986119 -0.166024 0.00223562 -0.00031846" type="box"/>
+        <body name="link2" quat="0.707107 -0.707107 0 0">
+          <inertial pos="0.00022 -0.12856 0.01735" quat="0.50198 0.86483 -0.00778841 0.00483285" mass="1.869" diaginertia="0.00959898 0.00937717 0.00201315"/>
+          <joint name="joint2" class="size1" range="-2.059 2.0944"/>
+          <geom size="0.0475346 0.0794791 0.138626" pos="-1.30834e-05 -0.0872731 0.0511498" quat="0.469585 0.882887 -0.00120757 0.000531517" type="box"/>
+          <body name="link3" pos="0 -0.293 0" quat="0.707107 0.707107 0 0">
+            <inertial pos="0.0466 -0.02463 -0.00768" quat="0.913819 0.289775 0.281481 -0.0416455" mass="1.6383" diaginertia="0.00351721 0.00294089 0.00195868"/>
+            <joint name="joint3" class="size2"/>
+            <geom size="0.0529669 0.0742337 0.0966567" pos="0.0266855 0.00644588 -0.0292637" quat="0.934852 0.154392 0.313626 0.0620731" type="box"/>
+            <body name="link4" pos="0.0525 0 0" quat="0.707107 0.707107 0 0">
+              <inertial pos="0.07047 -0.11575 0.012" quat="0.422108 0.852026 -0.126025 0.282832" mass="1.7269" diaginertia="0.00657137 0.00647948 0.00186763"/>
+              <joint name="joint4" class="size2" range="-0.19198 3.927"/>
+              <geom size="0.0639873 0.0707912 0.134145" pos="0.0537224 -0.074322 0.0490211" quat="0.477699 0.812145 0.324269 0.0841072" type="box"/>
+              <body name="link5" pos="0.0775 -0.3425 0" quat="0.707107 0.707107 0 0">
+                <inertial pos="-0.00032 0.01604 -0.026" quat="0.999311 -0.0304457 0.000577067 0.0212082" mass="1.3203" diaginertia="0.00534729 0.00499076 0.0013489"/>
+                <joint name="joint5" class="size2"/>
+                <geom size="0.0424398 0.0537176 0.115646" pos="-0.000168088 0.0278549 -0.0732222" quat="0.989482 -0.144423 0.000686524 0.00822043" type="box"/>
+                <body name="link6" quat="0.707107 0.707107 0 0">
+                  <inertial pos="0.06469 0.03278 0.02141" quat="-0.217672 0.772419 0.16258 0.574069" mass="1.325" diaginertia="0.00245421 0.00221646 0.00107273"/>
+                  <joint name="joint6" class="size3" range="-1.69297 3.14159"/>
+                  <geom size="0.0384679 0.0582852 0.0859099" pos="0.0434443 0.00866117 0.010223" quat="-0.110648 0.794266 0.0974631 0.589405" type="box"/>
+                  <body name="link7" pos="0.076 0.097 0" quat="0.707107 -0.707107 0 0">
+                    <inertial pos="0 -0.00677 -0.01098" quat="0.487612 0.512088 -0.512088 0.487612" mass="0.17" diaginertia="0.000132176 9.3e-05 5.85236e-05"/>
+                    <joint name="joint7" class="size3"/>
+                    <geom size="0.0135754 0.0376628 0.0448716" pos="6.80538e-05 -0.00714796 -0.0135143" quat="0.499495 0.500504 -0.500496 0.499504" type="box" material="gray"/>
+                    <site name="attachment_site"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <general name="act1" class="size1" joint="joint1"/>
+    <general name="act2" class="size1" joint="joint2" ctrlrange="-2.059 2.0944"/>
+    <general name="act3" class="size2" joint="joint3"/>
+    <general name="act4" class="size2" joint="joint4" ctrlrange="-0.19198 3.927"/>
+    <general name="act5" class="size2" joint="joint5"/>
+    <general name="act6" class="size3" joint="joint6" ctrlrange="-1.69297 3.14159"/>
+    <general name="act7" class="size3" joint="joint7"/>
+  </actuator>
+
+  <keyframe>
+    <key name="home" qpos="0 -0.247 0 0.909 0 1.15644 0" ctrl="0 -0.247 0 0.909 0 1.15644 0"/>
+  </keyframe>
+</mujoco>

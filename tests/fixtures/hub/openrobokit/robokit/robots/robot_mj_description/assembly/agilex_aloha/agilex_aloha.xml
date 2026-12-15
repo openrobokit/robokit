@@ -1,0 +1,242 @@
+<mujoco model="arx5_description">
+  <compiler angle="radian"/>
+
+  <worldbody>
+    <geom size="0.175 0.05 0.175" pos="0 0 0.15" quat="0.707388 0.706825 0 0" type="box" contype="0" conaffinity="0"/>
+    <geom size="0.0341465 0.0336783 0.0313" pos="0.230541 0.297677 0.807644" quat="-0.0419728 0.71925 -0.0802263 0.688826" type="box" contype="0" conaffinity="0"/>
+    <geom size="0.0341465 0.0336783 0.0313" pos="0.231548 -0.305623 0.806644" quat="-0.0385282 0.71884 -0.0838215 0.689027" type="box" contype="0" conaffinity="0"/>
+    <geom size="0.0341465 0.0336783 0.0313" pos="-0.308946 0.307676 0.928644" quat="-0.0350826 0.718412 -0.0874147 0.689211" type="box" contype="0" conaffinity="0"/>
+    <geom size="0.0341465 0.0336783 0.0313" pos="-0.308946 -0.306324 0.928644" quat="-0.0350826 0.718412 -0.0874147 0.689211" type="box" contype="0" conaffinity="0"/>
+    <body name="right_wheel_link" pos="0 -0.17 0.068">
+      <inertial pos="0 0 0" quat="0.707107 0.707107 0 0" mass="6" diaginertia="0.7171 0.7171 0.1361"/>
+      <joint name="right_wheel" axis="0 1 0"/>
+      <geom size="0.05 0.025" quat="0.707388 0.706825 0 0" type="cylinder" contype="0" conaffinity="0"/>
+    </body>
+    <body name="left_wheel_link" pos="0 0.17 0.068">
+      <inertial pos="0 0 0" quat="0.707107 0.707107 0 0" mass="6" diaginertia="0.7171 0.7171 0.1361"/>
+      <joint name="left_wheel" axis="0 1 0"/>
+      <geom size="0.05 0.025" quat="0.707388 0.706825 0 0" type="cylinder" contype="0" conaffinity="0"/>
+    </body>
+    <body name="fl_castor_link" pos="0.19 0.17 0.112" quat="0.707388 -0.706825 0 0">
+      <inertial pos="0 0 0" quat="0.707107 0.707107 0 0" mass="1" diaginertia="0.7171 0.7171 0.1361"/>
+      <joint name="fl_castor_wheel" axis="0 1 0"/>
+      <body name="fl_wheel_link" pos="-0.0218084 0.077 0">
+        <inertial pos="0 0 0" mass="1" diaginertia="0.3131 0.3131 0.1361"/>
+        <joint name="fl_wheel"/>
+        <geom size="0.025 0.0125" type="cylinder" contype="0" conaffinity="0"/>
+      </body>
+    </body>
+    <body name="fr_castor_link" pos="0.18955 -0.17 0.111911" quat="0.707388 -0.706825 0 0">
+      <inertial pos="0 0 0" quat="0.707107 0.707107 0 0" mass="1" diaginertia="0.7171 0.7171 0.1361"/>
+      <joint name="fr_castor_wheel" axis="0 1 0"/>
+      <body name="fr_wheel_link" pos="-0.0218084 0.077 0">
+        <inertial pos="0 0 0" mass="1" diaginertia="0.3131 0.3131 0.1361"/>
+        <joint name="fr_wheel"/>
+        <geom size="0.025 0.0125" type="cylinder" contype="0" conaffinity="0"/>
+      </body>
+    </body>
+    <body name="rr_castor_link" pos="-0.18955 -0.17 0.111911" quat="0.707388 -0.706825 0 0">
+      <inertial pos="0 0 0" quat="0.707107 0.707107 0 0" mass="1" diaginertia="0.7171 0.7171 0.1361"/>
+      <joint name="rr_castor_wheel" axis="0 1 0"/>
+      <body name="rr_wheel_link" pos="-0.0218084 0.077 0">
+        <inertial pos="0 0 0" mass="1" diaginertia="0.3131 0.3131 0.1361"/>
+        <joint name="rr_wheel"/>
+        <geom size="0.025 0.0125" type="cylinder" contype="0" conaffinity="0"/>
+      </body>
+    </body>
+    <body name="rl_castor_link" pos="-0.18955 0.17 0.111911" quat="0.707388 -0.706825 0 0">
+      <inertial pos="0 0 0" quat="0.707107 0.707107 0 0" mass="1" diaginertia="0.7171 0.7171 0.1361"/>
+      <joint name="rl_castor_wheel" axis="0 1 0"/>
+      <body name="rl_wheel_link" pos="-0.0218084 0.077 0">
+        <inertial pos="0 0 0" mass="1" diaginertia="0.3131 0.3131 0.1361"/>
+        <joint name="rl_wheel"/>
+        <geom size="0.025 0.0125" type="cylinder" contype="0" conaffinity="0"/>
+      </body>
+    </body>
+    <body name="fl_link1" pos="0.2305 0.297 0.84" quat="0.99995 0 0 0.00999983">
+      <inertial pos="0.00625345 -0.0247767 0.0152205" quat="0.259452 0.3444 -0.270654 0.860709" mass="0.0216291" diaginertia="1.40934e-05 1.21929e-05 5.51354e-06"/>
+      <joint name="fl_joint1" range="-10 10" actuatorfrcrange="-100 100"/>
+      <geom size="0.0211913 0.0306271 0.0449573" pos="0.00870337 -0.0263962 0.0194591" quat="0.881699 0.245288 0.340314 -0.215931" type="box" contype="0" conaffinity="0"/>
+      <body name="fl_link2" pos="0.025013 0.00060169 0.042">
+        <inertial pos="-0.0751818 3.45134e-06 -4.5569e-05" quat="0.502745 0.505249 0.496991 0.494945" mass="0.317041" diaginertia="0.00064642 0.000613138 0.000148485"/>
+        <joint name="fl_joint2" range="-10 10" actuatorfrcrange="-100 100" axis="0 1 0"/>
+        <geom size="0.0310022 0.0341091 0.162227" pos="-0.131934 0.00128263 -9.03489e-06" quat="-0.00268502 0.706996 -0.0212353 0.706893" type="box" contype="0" conaffinity="0"/>
+        <body name="fl_link3" pos="-0.26396 0.0044548 0" quat="-3.67309e-06 -0.999968 0.00796392 2.92531e-08">
+          <inertial pos="0.0958977 -8.54799e-05 -0.0389029" quat="0.499195 0.499819 0.499865 0.501119" mass="0.47518" diaginertia="0.0008486 0.000732908 0.000245795"/>
+          <joint name="fl_joint3" range="-10 10" actuatorfrcrange="-100 100" axis="0 1 0"/>
+          <geom size="0.044186 0.0589375 0.154463" pos="0.12098 -0.00107848 -0.046186" quat="0.475679 0.526729 0.537632 0.455234" type="box" contype="0" conaffinity="0"/>
+          <body name="fl_link4" pos="0.246 -0.00025 -0.06">
+            <inertial pos="0.0591385 0.00278045 -0.0552292" quat="0.283113 0.760612 -0.260924 0.522719" mass="0.138134" diaginertia="6.56394e-05 5.92927e-05 5.18517e-05"/>
+            <joint name="fl_joint4" range="-10 10" actuatorfrcrange="-100 100" axis="0 1 0"/>
+            <geom size="0.03609 0.0331715 0.0733808" pos="0.0426152 0.000234579 -0.0368394" quat="0.934326 -0.0190203 -0.353436 0.0419056" type="box" contype="0" conaffinity="0"/>
+            <body name="fl_link5" pos="0.06775 0.0015 -0.0855" quat="0.999968 0 0 -0.00796392">
+              <inertial pos="0.00870303 -2.87407e-05 0.0817957" quat="0.697566 0.713788 -0.0450168 0.0433873" mass="0.126742" diaginertia="5.30027e-05 4.44958e-05 4.14228e-05"/>
+              <joint name="fl_joint5" range="-10 10" actuatorfrcrange="-100 100"/>
+              <geom size="0.0318811 0.035075 0.0394966" pos="0.00769548 -0.000699986 0.0780627" quat="0.761308 0.0692941 0.0857461 0.63895" type="box" contype="0" conaffinity="0"/>
+              <body name="fl_link6" pos="0.03095 0 0.0855" quat="-3.67321e-06 -1 0 0">
+                <inertial pos="0.051362 0.013149 0.0288557" quat="0.945398 -0.242884 0.215047 0.0313811" mass="0.24288" diaginertia="0.00143711 0.00139027 0.00107834"/>
+                <joint name="fl_joint6" range="-10 10" actuatorfrcrange="-100 100" axis="1 0 0"/>
+                <geom size="0.045307 0.0405469 0.0871614" pos="0.0339659 0.000373468 0.0141761" quat="0.468561 0.459374 -0.530885 0.536272" type="box" contype="0" conaffinity="0"/>
+                <geom size="0.0125 0.045 0.0125" pos="0.07 0 0.065" quat="0.980067 0 0.198669 0" type="box" contype="0" conaffinity="0"/>
+                <body name="fl_link7" pos="0.08457 0.024493 -0.00010349">
+                  <inertial pos="0.00626222 -0.00713412 -0.00289899" quat="0.638062 0.533626 0.366037 0.417297" mass="0.026478" diaginertia="1.61061e-05 1.12113e-05 7.44511e-06"/>
+                  <joint name="fl_joint7" type="slide" range="0 0.04765" actuatorfrcrange="-100 100" axis="0 1 0"/>
+                  <geom size="0.0162694 0.0306735 0.0469682" pos="0.0247662 -0.0139059 0.000331603" quat="0.588649 0.578537 0.401201 0.397272" type="box" contype="0" conaffinity="0"/>
+                </body>
+                <body name="fl_link8" pos="0.08457 -0.024496 -0.00010354">
+                  <inertial pos="0.00626222 0.00713412 0.001453" quat="0.313665 0.457648 0.691812 0.462134" mass="0.026478" diaginertia="1.6321e-05 1.17748e-05 7.10003e-06"/>
+                  <joint name="fl_joint8" type="slide" range="0 0.04765" actuatorfrcrange="-100 100" axis="0 -1 0"/>
+                  <geom size="0.0162493 0.0312798 0.0490932" pos="0.0203476 0.0122137 -0.00673063" quat="0.341631 0.449036 0.662045 0.493306" type="box" contype="0" conaffinity="0"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+    <body name="fr_link1" pos="0.2315 -0.3063 0.839" quat="0.999988 0 0 0.00499998">
+      <inertial pos="0.00625345 -0.0247767 0.0152205" quat="0.259452 0.3444 -0.270654 0.860709" mass="0.0216291" diaginertia="1.40934e-05 1.21929e-05 5.51354e-06"/>
+      <joint name="fr_joint1" range="-2.6 2.6" actuatorfrcrange="-100 100"/>
+      <geom size="0.0211913 0.0306271 0.0449573" pos="0.00870337 -0.0263962 0.0194591" quat="0.881699 0.245288 0.340314 -0.215931" type="box"/>
+      <body name="fr_link2" pos="0.025013 0.00060169 0.042">
+        <inertial pos="-0.0751818 3.45134e-06 -4.5569e-05" quat="0.502745 0.505249 0.496991 0.494945" mass="0.317041" diaginertia="0.00064642 0.000613138 0.000148485"/>
+        <joint name="fr_joint2" range="0 3.4" actuatorfrcrange="-100 100" axis="0 1 0"/>
+        <geom size="0.0310022 0.0341091 0.162227" pos="-0.131934 0.00128263 -9.03489e-06" quat="-0.00268502 0.706996 -0.0212353 0.706893" type="box"/>
+        <body name="fr_link3" pos="-0.26396 0.0044548 0" quat="-3.67309e-06 -0.999968 0.00796392 2.92531e-08">
+          <inertial pos="0.0958977 -8.54799e-05 -0.0389029" quat="0.499195 0.499819 0.499865 0.501119" mass="0.47518" diaginertia="0.0008486 0.000732908 0.000245795"/>
+          <joint name="fr_joint3" range="0 3.4" actuatorfrcrange="-100 100" axis="0 1 0"/>
+          <geom size="0.044186 0.0589375 0.154463" pos="0.12098 -0.00107848 -0.046186" quat="0.475679 0.526729 0.537632 0.455234" type="box"/>
+          <body name="fr_link4" pos="0.246 -0.00025 -0.06">
+            <inertial pos="0.0591385 0.00278045 -0.0552292" quat="0.283113 0.760612 -0.260924 0.522719" mass="0.138134" diaginertia="6.56394e-05 5.92927e-05 5.18517e-05"/>
+            <joint name="fr_joint4" range="-1.9 1.9" actuatorfrcrange="-100 100" axis="0 1 0"/>
+            <geom size="0.03609 0.0331715 0.0733808" pos="0.0426152 0.000234579 -0.0368394" quat="0.934326 -0.0190203 -0.353436 0.0419056" type="box"/>
+            <body name="fr_link5" pos="0.06775 0.0015 -0.0855" quat="0.999968 0 0 -0.00796392">
+              <inertial pos="0.00870303 -2.87407e-05 0.0817957" quat="0.697566 0.713788 -0.0450168 0.0433873" mass="0.126742" diaginertia="5.30027e-05 4.44958e-05 4.14228e-05"/>
+              <joint name="fr_joint5" range="-1.8 1.8" actuatorfrcrange="-100 100"/>
+              <geom size="0.0318811 0.035075 0.0394966" pos="0.00769548 -0.000699986 0.0780627" quat="0.761308 0.0692941 0.0857461 0.63895" type="box"/>
+              <body name="fr_link6" pos="0.03095 0 0.0855" quat="-3.67321e-06 -1 0 0">
+                <inertial pos="0.051362 0.013149 0.0288557" quat="0.945398 -0.242884 0.215047 0.0313811" mass="0.24288" diaginertia="0.00143711 0.00139027 0.00107834"/>
+                <joint name="fr_joint6" range="-3.2 3.2" actuatorfrcrange="-100 100" axis="1 0 0"/>
+                <geom size="0.045307 0.0405469 0.0871614" pos="0.0339659 0.000373468 0.0141761" quat="0.468561 0.459374 -0.530885 0.536272" type="box"/>
+                <geom size="0.0125 0.045 0.0125" pos="0.07 0 0.065" quat="0.980067 0 0.198669 0" type="box"/>
+                <body name="fr_link7" pos="0.08457 0.024493 -0.00010349">
+                  <inertial pos="0.00626222 -0.00713412 -0.00289899" quat="0.638062 0.533626 0.366037 0.417297" mass="0.026478" diaginertia="1.61061e-05 1.12113e-05 7.44511e-06"/>
+                  <joint name="fr_joint7" type="slide" range="0 0.04765" actuatorfrcrange="-100 100" axis="0 1 0"/>
+                  <geom size="0.0162694 0.0306735 0.0469682" pos="0.0247662 -0.0139059 0.000331603" quat="0.588649 0.578537 0.401201 0.397272" type="box"/>
+                </body>
+                <body name="fr_link8" pos="0.08457 -0.024496 -0.00010354">
+                  <inertial pos="0.00626222 0.00713412 0.001453" quat="0.313665 0.457648 0.691812 0.462134" mass="0.026478" diaginertia="1.6321e-05 1.17748e-05 7.10003e-06"/>
+                  <joint name="fr_joint8" type="slide" range="0 0.04765" actuatorfrcrange="-100 100" axis="0 -1 0"/>
+                  <geom size="0.0162493 0.0312798 0.0490932" pos="0.0203476 0.0122137 -0.00673063" quat="0.341631 0.449036 0.662045 0.493306" type="box"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+    <body name="lr_link1" pos="-0.309 0.307 0.9633">
+      <inertial pos="0.00609525 -0.00429682 0.017959" quat="0.680193 0.680193 -0.193229 0.193229" mass="0.0608351" diaginertia="8.61803e-05 6.38197e-05 3e-05"/>
+      <joint name="lr_joint1" range="-10 10" actuatorfrcrange="-100 100"/>
+      <geom size="0.0211913 0.0306271 0.0449573" pos="0.00870337 -0.0263962 0.0194591" quat="0.881699 0.245288 0.340314 -0.215931" type="box" contype="0" conaffinity="0"/>
+      <body name="lr_link2" pos="0.02 0 0.0402">
+        <inertial pos="-0.132382 0.00220381 0.00011179" quat="0 0.706195 0 0.708017" mass="1.07333" diaginertia="0.0160201 0.01596 0.000499897"/>
+        <joint name="lr_joint2" range="-10 10" actuatorfrcrange="-100 100" frictionloss="100" axis="0 1 0"/>
+        <geom size="0.0310022 0.0341091 0.162227" pos="-0.131934 0.00128263 -9.03489e-06" quat="-0.00268502 0.706996 -0.0212353 0.706893" type="box" contype="0" conaffinity="0"/>
+        <body name="lr_link3" pos="-0.264 0 0" quat="-3.67321e-06 -1 0 0">
+          <inertial pos="0.187203 -0.000305676 -0.0514833" quat="0.269626 0.618013 0.251786 0.694238" mass="0.499405" diaginertia="0.00388848 0.00385541 0.000286113"/>
+          <joint name="lr_joint3" range="-10 10" actuatorfrcrange="-100 100" frictionloss="100" axis="0 1 0"/>
+          <geom size="0.044186 0.0589375 0.154463" pos="0.12098 -0.00107848 -0.046186" quat="0.475679 0.526729 0.537632 0.455234" type="box" contype="0" conaffinity="0"/>
+          <body name="lr_link4" pos="0.245 0 -0.056">
+            <inertial pos="0.0388885 0.00295169 -0.0353283" quat="0.913916 -0.0752199 0.315785 -0.243679" mass="0.0809713" diaginertia="0.000184798 0.000152076 5.31251e-05"/>
+            <joint name="lr_joint4" range="-10 10" actuatorfrcrange="-100 100" axis="0 1 0"/>
+            <geom size="0.03609 0.0331715 0.0733808" pos="0.0426152 0.000234579 -0.0368394" quat="0.934326 -0.0190203 -0.353436 0.0419056" type="box" contype="0" conaffinity="0"/>
+            <body name="lr_link5" pos="0.06575 -0.001 -0.0825">
+              <inertial pos="0.00289957 3.15827e-05 0.0526189" quat="0.998829 0 -0.0483866 0" mass="0.602357" diaginertia="0.000724856 0.00069 0.000205144"/>
+              <joint name="lr_joint5" range="-10 10" actuatorfrcrange="-100 100"/>
+              <geom size="0.0318811 0.035075 0.0394966" pos="0.00769548 -0.000699986 0.0780627" quat="0.761308 0.0692941 0.0857461 0.63895" type="box" contype="0" conaffinity="0"/>
+              <body name="lr_link6" pos="0.02845 0 0.0825" quat="-3.67321e-06 -1 0 0">
+                <inertial pos="0.0426768 -0.000363659 -0.000284186" quat="0.505139 0.490304 -0.518742 0.485122" mass="0.510647" diaginertia="0.00103017 0.000691638 0.000478297"/>
+                <joint name="lr_joint6" range="-10 10" actuatorfrcrange="-100 100" axis="1 0 0"/>
+                <geom size="0.045307 0.0405469 0.0871614" pos="0.0339659 0.000373468 0.0141761" quat="0.468561 0.459374 -0.530885 0.536272" type="box" contype="0" conaffinity="0"/>
+                <geom size="0.0629041 0.0864058 0.122794" pos="0.0819552 -0.000463692 -0.0214443" quat="0.983258 0.00229368 0.179044 -0.0338009" type="box" contype="0" conaffinity="0"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+    <body name="rr_link1" pos="-0.309 -0.307 0.9633">
+      <inertial pos="0.00609525 -0.00429682 0.017959" quat="0.680193 0.680193 -0.193229 0.193229" mass="0.0608351" diaginertia="8.61803e-05 6.38197e-05 3e-05"/>
+      <joint name="rr_joint1" range="-10 10" actuatorfrcrange="-100 100"/>
+      <geom size="0.0211913 0.0306271 0.0449573" pos="0.00870337 -0.0263962 0.0194591" quat="0.881699 0.245288 0.340314 -0.215931" type="box" contype="0" conaffinity="0"/>
+      <body name="rr_link2" pos="0.02 0 0.0402">
+        <inertial pos="-0.132382 0.00220381 0.00011179" quat="0 0.706195 0 0.708017" mass="1.07333" diaginertia="0.0160201 0.01596 0.000499897"/>
+        <joint name="rr_joint2" range="-10 10" actuatorfrcrange="-100 100" axis="0 1 0"/>
+        <geom size="0.0310022 0.0341091 0.162227" pos="-0.131934 0.00128263 -9.03489e-06" quat="-0.00268502 0.706996 -0.0212353 0.706893" type="box" contype="0" conaffinity="0"/>
+        <body name="rr_link3" pos="-0.264 0 0" quat="-3.67321e-06 -1 0 0">
+          <inertial pos="0.187203 -0.000305676 -0.0514833" quat="0.269626 0.618013 0.251786 0.694238" mass="0.499405" diaginertia="0.00388848 0.00385541 0.000286113"/>
+          <joint name="rr_joint3" range="-10 10" actuatorfrcrange="-100 100" axis="0 1 0"/>
+          <geom size="0.044186 0.0589375 0.154463" pos="0.12098 -0.00107848 -0.046186" quat="0.475679 0.526729 0.537632 0.455234" type="box" contype="0" conaffinity="0"/>
+          <body name="rr_link4" pos="0.245 0 -0.056">
+            <inertial pos="0.0388885 0.00295169 -0.0353283" quat="0.913916 -0.0752199 0.315785 -0.243679" mass="0.0809713" diaginertia="0.000184798 0.000152076 5.31251e-05"/>
+            <joint name="rr_joint4" range="-10 10" actuatorfrcrange="-100 100" axis="0 1 0"/>
+            <geom size="0.03609 0.0331715 0.0733808" pos="0.0426152 0.000234579 -0.0368394" quat="0.934326 -0.0190203 -0.353436 0.0419056" type="box" contype="0" conaffinity="0"/>
+            <body name="rr_link5" pos="0.06575 -0.001 -0.0825">
+              <inertial pos="0.00289957 3.15827e-05 0.0526189" quat="0.998829 0 -0.0483866 0" mass="0.602357" diaginertia="0.000724856 0.00069 0.000205144"/>
+              <joint name="rr_joint5" range="-10 10" actuatorfrcrange="-100 100"/>
+              <geom size="0.0318811 0.035075 0.0394966" pos="0.00769548 -0.000699986 0.0780627" quat="0.761308 0.0692941 0.0857461 0.63895" type="box" contype="0" conaffinity="0"/>
+              <body name="rr_link6" pos="0.02845 0 0.0825" quat="-3.67321e-06 -1 0 0">
+                <inertial pos="0.0426768 -0.000363659 -0.000284186" quat="0.505139 0.490304 -0.518742 0.485122" mass="0.510647" diaginertia="0.00103017 0.000691638 0.000478297"/>
+                <joint name="rr_joint6" range="-10 10" actuatorfrcrange="-100 100" axis="1 0 0"/>
+                <geom size="0.045307 0.0405469 0.0871614" pos="0.0339659 0.000373468 0.0141761" quat="0.468561 0.459374 -0.530885 0.536272" type="box" contype="0" conaffinity="0"/>
+                <geom size="0.0629041 0.0864058 0.122794" pos="0.0819552 -0.000463692 -0.0214443" quat="0.983258 0.00229368 0.179044 -0.0338009" type="box" contype="0" conaffinity="0"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <general name="servo_right_wheel" joint="right_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_left_wheel" joint="left_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fl_castor_wheel" joint="fl_castor_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fl_wheel" joint="fl_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fr_castor_wheel" joint="fr_castor_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fr_wheel" joint="fr_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rr_castor_wheel" joint="rr_castor_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rr_wheel" joint="rr_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rl_castor_wheel" joint="rl_castor_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rl_wheel" joint="rl_wheel" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fl_joint1" joint="fl_joint1" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fl_joint2" joint="fl_joint2" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fl_joint3" joint="fl_joint3" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fl_joint4" joint="fl_joint4" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fl_joint5" joint="fl_joint5" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fl_joint6" joint="fl_joint6" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fl_joint7" joint="fl_joint7" biastype="affine" gainprm="1000" biasprm="0 -1000"/>
+    <general name="servo_fl_joint8" joint="fl_joint8" biastype="affine" gainprm="1000" biasprm="0 -1000"/>
+    <general name="servo_fr_joint1" joint="fr_joint1" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fr_joint2" joint="fr_joint2" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fr_joint3" joint="fr_joint3" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fr_joint4" joint="fr_joint4" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fr_joint5" joint="fr_joint5" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fr_joint6" joint="fr_joint6" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fr_joint7" joint="fr_joint7" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_fr_joint8" joint="fr_joint8" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_lr_joint1" joint="lr_joint1" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_lr_joint2" joint="lr_joint2" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_lr_joint3" joint="lr_joint3" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_lr_joint4" joint="lr_joint4" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_lr_joint5" joint="lr_joint5" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_lr_joint6" joint="lr_joint6" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rr_joint1" joint="rr_joint1" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rr_joint2" joint="rr_joint2" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rr_joint3" joint="rr_joint3" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rr_joint4" joint="rr_joint4" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rr_joint5" joint="rr_joint5" biastype="affine" gainprm="120" biasprm="0 -120"/>
+    <general name="servo_rr_joint6" joint="rr_joint6" biastype="affine" gainprm="120" biasprm="0 -120"/>
+  </actuator>
+</mujoco>

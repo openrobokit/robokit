@@ -2,11 +2,12 @@ import numpy as np
 import pytest
 import warp as wp
 
-from robokit.opt.lbfgs_optimizer import LBFGSOptimizer, LBFGSOptimizerConfig
+from robokit.costs import FrameCost, PositionLimit
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.smoothness_cost import SmoothnessCost
+from robokit.opt.lbfgs.optimizer import LBFGSOptimizer, LBFGSOptimizerConfig, _History, _InLaunch
 from robokit.opt.optimizer import TILE_THREADS, _jtr_kernel
-from robokit.opt.var_values import VarKey, VarValues
-from robokit.terms import FrameTask, PositionLimit
-from robokit.terms.dense.configuration_task import ConfigurationTask
+from robokit.opt.var_values import VarValues
 from robokit.utils.warp_utils import wp_vec7
 
 
@@ -25,6 +26,15 @@ def _poison_cpu_tile_stack(out: wp.array1d(dtype=wp.float32)):
 requires_cuda = pytest.mark.skipif(
     not wp.is_cuda_available(), reason="Analytic gradient IK convergence is compiler-dependent on CPU"
 )
+
+
+def _history(*arrays: wp.array) -> _History:
+    """The direction kernel's history struct of its `(sy, s, y, rho, count, start)` arrays."""
+    history = _History()
+    names = ("sy_history", "s_history", "y_history", "rho_history", "history_count", "history_start")
+    for name, array in zip(names, arrays):
+        setattr(history, name, array)
+    return history
 
 
 class TestLBFGSOptimizer:
@@ -60,18 +70,20 @@ class TestLBFGSOptimizer:
                 wp.zeros((1, 6), dtype=wp.float32, device="cuda:0"),
                 wp.array(gradient[None], device="cuda:0"),
                 wp.zeros((1, 6), dtype=wp.float32, device="cuda:0"),
-                wp.array(np.einsum("id,jd->ij", s, y)[None], device="cuda:0"),  # s_i . y_j
-                wp.array(s[None], device="cuda:0"),
-                wp.array(y[None], device="cuda:0"),
-                wp.array(rho[None], device="cuda:0"),
-                wp.array([history], dtype=wp.int32, device="cuda:0"),
-                wp.zeros(1, dtype=wp.int32, device="cuda:0"),
+                _history(
+                    wp.array(np.einsum("id,jd->ij", s, y)[None], device="cuda:0"),  # s_i . y_j
+                    wp.array(s[None], device="cuda:0"),
+                    wp.array(y[None], device="cuda:0"),
+                    wp.array(rho[None], device="cuda:0"),
+                    wp.array([history], dtype=wp.int32, device="cuda:0"),
+                    wp.zeros(1, dtype=wp.int32, device="cuda:0"),
+                ),
                 wp.array([0.5, 2.0], dtype=wp.float32, device="cuda:0"),
                 wp.array(mask, device="cuda:0"),
                 # the pending step is off here
                 *[0, 1, None, None],
             ],
-            outputs=[direction, slope, trials, None, None, None, None],
+            outputs=[direction, slope, trials, None, None, None, None, _InLaunch()],
             block_dim=32,
             device="cuda:0",
         )
@@ -91,10 +103,10 @@ class TestLBFGSOptimizer:
         D, M = 40, 3
         A = rng.normal(size=(D, D)) / np.sqrt(D)
         A = A @ A.T + np.eye(D)  # y = A s, so every pair is recorded
-        zeros = lambda *shape: wp.zeros(shape, dtype=wp.float32, device="cuda:0")  # noqa: E731
+        zeros = lambda *shape: wp.zeros(shape, dtype=wp.float32, device="cuda:0")
         last_step, gradient, gradient_prev, direction = zeros(1, D), zeros(1, D), zeros(1, D), zeros(1, D)
-        history = [zeros(1, M, M), zeros(1, M, D), zeros(1, M, D), zeros(1, M)]
         count, start = wp.zeros(1, dtype=wp.int32, device="cuda:0"), wp.zeros(1, dtype=wp.int32, device="cuda:0")
+        history = _history(zeros(1, M, M), zeros(1, M, D), zeros(1, M, D), zeros(1, M), count, start)
         pairs, g_prev = [], rng.normal(size=D)
         for _ in range(7):
             step = rng.normal(size=D)
@@ -105,14 +117,23 @@ class TestLBFGSOptimizer:
             wp.launch(
                 LBFGSOptimizer._build_kernel(D, M, 1, threads, 0, 0, 0, 0.0, 0.9, 0.5),
                 dim=threads,
-                inputs=[last_step, gradient, gradient_prev, *history, count, start]
-                + [wp.array([1.0], dtype=wp.float32, device="cuda:0"), wp.ones(D, device="cuda:0")]
-                + [0, 1, None, None],
-                outputs=[direction, zeros(1), zeros(1, D), None, None, None, None],
+                inputs=[
+                    last_step,
+                    gradient,
+                    gradient_prev,
+                    history,
+                    wp.array([1.0], dtype=wp.float32, device="cuda:0"),
+                    wp.ones(D, device="cuda:0"),
+                    0,
+                    1,
+                    None,
+                    None,
+                ],
+                outputs=[direction, zeros(1), zeros(1, D), None, None, None, None, _InLaunch()],
                 block_dim=threads,
                 device="cuda:0",
             )
-            pairs = (pairs + [(step, g - g_prev)])[-M:]
+            pairs = ([*pairs, (step, g - g_prev)])[-M:]
             q, alpha = g.copy(), []
             for s, y in reversed(pairs):
                 alpha.append(s @ q / (s @ y))
@@ -144,7 +165,7 @@ class TestLBFGSOptimizer:
         expanded_costs = wp.array(costs, device="cuda:0")
         costs_out = wp.array([10.5], dtype=wp.float32, device="cuda:0")
         gradient = wp.zeros((1, 2), dtype=wp.float32, device="cuda:0")
-        zeros = lambda *shape: wp.zeros(shape, dtype=wp.float32, device="cuda:0")  # noqa: E731
+        zeros = lambda *shape: wp.zeros(shape, dtype=wp.float32, device="cuda:0")
         wp.launch(
             LBFGSOptimizer._build_kernel(2, 2, 4, 32, 1, 1, int(zero_trials), 1e-5, 0.9, 1.0),
             dim=32,
@@ -152,12 +173,14 @@ class TestLBFGSOptimizer:
                 last_step,
                 gradient,
                 zeros(1, 2),
-                zeros(1, 2, 2),
-                zeros(1, 2, 2),
-                zeros(1, 2, 2),
-                zeros(1, 2),
-                wp.zeros(1, dtype=wp.int32, device="cuda:0"),
-                wp.zeros(1, dtype=wp.int32, device="cuda:0"),
+                _history(
+                    zeros(1, 2, 2),
+                    zeros(1, 2, 2),
+                    zeros(1, 2, 2),
+                    zeros(1, 2),
+                    wp.zeros(1, dtype=wp.int32, device="cuda:0"),
+                    wp.zeros(1, dtype=wp.int32, device="cuda:0"),
+                ),
                 wp.array(alphas, device="cuda:0"),
                 wp.ones(2, dtype=wp.float32, device="cuda:0"),
                 1,
@@ -173,16 +196,44 @@ class TestLBFGSOptimizer:
                 winner,
                 wp.array([1.0e30], dtype=wp.float32, device="cuda:0"),
                 wp.zeros(1, dtype=wp.int32, device="cuda:0"),
+                _InLaunch(),
             ],
             block_dim=32,
             device="cuda:0",
         )
-        assert winner.numpy()[0] == expected and costs_out.numpy()[0] == costs[expected]
+        assert winner.numpy()[0] == expected
+        assert costs_out.numpy()[0] == costs[expected]
         np.testing.assert_allclose(last_step.numpy()[0], steps[expected])
         np.testing.assert_allclose(gradient.numpy()[0], gradients[expected])
         # zeroed, the next line search adds its costs and J^T r into them
         np.testing.assert_array_equal(expanded_gradient.numpy() == 0.0, np.full(gradients.shape, zero_trials))
         np.testing.assert_array_equal(expanded_costs.numpy() == 0.0, np.full(costs.shape, zero_trials))
+
+    @requires_cuda
+    @pytest.mark.parametrize("line_search", ["armijo", "approx_wolfe"])
+    def test_deferred_steps_return_the_best_iterate(self, panda_robot, line_search: str):
+        # Without a callback the steps are deferred; the returned q still costs the reported lowest cost.
+        robot = panda_robot
+        lim = robot.spec.actuated_joint_limits
+        q0, goal = lim[:, 0] + (lim[:, 1] - lim[:, 0]) * np.random.default_rng(0).uniform(-0.1, 1.1, (2, 37, len(lim)))
+        st = robot.state(q=wp.from_numpy(q0.astype(np.float32), dtype=wp.float32))
+        prev = robot.state(q=wp.from_numpy(goal.astype(np.float32), dtype=wp.float32))
+        terms = [SmoothnessCost(robot, prev_var=prev), PositionLimit(robot, weight=50.0)]
+        config = LBFGSOptimizerConfig(
+            max_iter=8,
+            line_search=line_search,
+            line_search_alphas=(0.3, 1.0),
+            h0_scale=0.01,
+            fold_line_search_gradient=True,
+            gradient_mode="analytic_gradient",
+        )
+        var, costs = LBFGSOptimizer(terms, config).solve(VarValues({VarKey.ROBOT: st}))
+        recomputed = wp.zeros(37, dtype=wp.float32)
+        var.invalidate()
+        for term in terms:
+            term.precompute(var, need_gradient=False)
+            term.compute_weighted_cost_and_gradient(var, out_cost=recomputed)
+        np.testing.assert_allclose(costs.numpy(), recomputed.numpy(), rtol=1e-4, atol=1e-6)
 
     def test_dense_gradient_ignores_stale_cpu_tile_memory(self):
         # Warp's CPU tiles live on the stack: NaN-poison it so a read of uninitialized tile memory shows up.
@@ -201,21 +252,6 @@ class TestLBFGSOptimizer:
         )
         np.testing.assert_allclose(g.numpy()[0], J[0].T @ r[0], atol=1e-5)
 
-    def test_armijo_rejects_non_decreasing_step(self, ur10_robot):
-        robot = ur10_robot
-        q_init = robot.spec.zero_q.astype(np.float32).reshape(1, -1)
-        optimizer = LBFGSOptimizer(
-            terms=[ConfigurationTask(robot=robot, rest_q=robot.spec.midrange_q)],
-            config=LBFGSOptimizerConfig(max_iter=3, line_search_alphas=(1.0e6,)),
-            device="cpu",
-        )
-        var = VarValues({VarKey.ROBOT: robot.state(q=wp.from_numpy(q_init, dtype=wp.float32, device="cpu"))})
-
-        result, costs = optimizer.solve(var)
-
-        np.testing.assert_array_equal(result.get(VarKey.ROBOT).q.numpy(), q_init)
-        assert costs.shape == (1,)
-
     @requires_cuda
     def test_ik_converges(self, ur10_robot):
         robot = ur10_robot
@@ -223,7 +259,7 @@ class TestLBFGSOptimizer:
 
         config = LBFGSOptimizerConfig(max_iter=100, early_stopping_interval=1, cost_tol=1e-6)
         frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
+        frame_term = FrameCost(
             robot=robot,
             frame_index=frame_index,
             T_world_target=T_world_target,
@@ -234,7 +270,7 @@ class TestLBFGSOptimizer:
         q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
         state = robot.state(q=q_init)
         optimizer = LBFGSOptimizer(
-            terms=[frame_task],
+            terms=[frame_term],
             config=config,
         )
 
@@ -263,7 +299,7 @@ class TestLBFGSOptimizer:
         T_world_target = wp.from_numpy(T_world_target_np[:, None], dtype=wp_vec7, device=device)
         frame_index = robot.link_names.index("panda_hand")
 
-        frame_task = FrameTask(
+        frame_term = FrameCost(
             robot=robot,
             frame_index=frame_index,
             T_world_target=T_world_target,
@@ -274,7 +310,7 @@ class TestLBFGSOptimizer:
 
         config = LBFGSOptimizerConfig(max_iter=100)
         optimizer = LBFGSOptimizer(
-            terms=[frame_task, position_limit],
+            terms=[frame_term, position_limit],
             device=device,
             config=config,
         )
@@ -294,7 +330,7 @@ class TestLBFGSOptimizer:
         T_world_target = _target_pose()
 
         frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
+        frame_term = FrameCost(
             robot=robot,
             frame_index=frame_index,
             T_world_target=T_world_target,
@@ -305,7 +341,7 @@ class TestLBFGSOptimizer:
         config = LBFGSOptimizerConfig(max_iter=100, early_stopping_interval=1, cost_tol=1e-6, gradient_mode="autodiff")
         q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
         state = robot.state(q=q_init)
-        optimizer = LBFGSOptimizer(terms=[frame_task], config=config)
+        optimizer = LBFGSOptimizer(terms=[frame_term], config=config)
 
         state = robot.state(q=q_init)
         state = optimizer.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)

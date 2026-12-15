@@ -1,0 +1,24 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  base_link:
+  - half_arm_1_link  # Default
+  - half_arm_2_link  # Never
+  - shoulder_link  # Adjacent
+  forearm_link:
+  - bracelet_link  # Never
+  - spherical_wrist_1_link  # Adjacent
+  - spherical_wrist_2_link  # Default
+  half_arm_1_link:
+  - half_arm_2_link  # Adjacent
+  half_arm_2_link:
+  - forearm_link  # Adjacent
+  shoulder_link:
+  - forearm_link  # Never
+  - half_arm_1_link  # Adjacent
+  - half_arm_2_link  # Never
+  spherical_wrist_1_link:
+  - bracelet_link  # Default
+  - spherical_wrist_2_link  # Adjacent
+  spherical_wrist_2_link:
+  - bracelet_link  # Adjacent

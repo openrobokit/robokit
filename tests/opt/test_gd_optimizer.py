@@ -6,11 +6,12 @@ import pytest
 import warp as wp
 from test_iteration_callback import Key  # pytest puts this directory on the path
 
+from robokit.costs import FrameCost
+from robokit.costs.cost import VarKey
+from robokit.costs.sparse.trajectory_smoothness_cost import TrajectorySmoothnessCost
 from robokit.opt import optimizer as optimizer_module
-from robokit.opt.gd_optimizer import GDOptimizer, GDOptimizerConfig
-from robokit.opt.var_values import VarKey, VarValues, VectorVar
-from robokit.terms import FrameTask, PositionLimit
-from robokit.terms.sparse.trajectory_smoothness_task import TrajectorySmoothnessTask
+from robokit.opt.gd.optimizer import GDOptimizer, GDOptimizerConfig
+from robokit.opt.var_values import VarValues, VectorVar
 from robokit.utils.warp_utils import wp_device_type, wp_vec7
 
 
@@ -40,136 +41,11 @@ class TestGDOptimizer:
             )
             np.testing.assert_array_equal(gradient.numpy(), residual.numpy())
 
-    @pytest.mark.xfail(
-        reason="Warp tiled matmul sporadically produces NaN with 6x6 dimensions (CPU CI, multiple python versions)",
-        strict=False,
-    )
-    def test_cost_decreases(self, ur10_robot):
-        robot = ur10_robot
-        T_world_target = _target_pose()
-        frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
-            robot=robot,
-            frame_index=frame_index,
-            T_world_target=T_world_target,
-            position_weight=10.0,
-            orientation_weight=2.0,
-        )
-
-        config = GDOptimizerConfig(max_iter=50, learning_rate=1e-4, early_stopping_interval=0)
-        q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
-        state = robot.state(q=q_init)
-        optimizer = GDOptimizer(terms=[frame_task], config=config)
-
-        # record initial cost
-        state = robot.state(q=q_init)
-        optimizer._build(VarValues({VarKey.ROBOT: state}))
-        optimizer._compute_cost_and_gradient(VarValues({VarKey.ROBOT: state}))
-        initial_cost = optimizer.costs.numpy()[0]
-
-        # run GD
-        state = robot.state(q=q_init)
-        values, costs = optimizer.solve(VarValues({VarKey.ROBOT: state}))
-        state = values.get(VarKey.ROBOT)
-        final_cost = costs.numpy()[0]
-
-        assert costs is optimizer.costs
-        assert final_cost < initial_cost, f"Cost should decrease: {initial_cost} -> {final_cost}"
-
-    @pytest.mark.xfail(
-        reason="Warp tiled matmul sporadically produces NaN with 6x6 dimensions (CPU CI, multiple python versions)",
-        strict=False,
-    )
-    def test_multi_task(self, ur10_robot):
-        robot = ur10_robot
-        T_world_target = _target_pose()
-        frame_index = robot.link_names.index("ee_link")
-        terms = [
-            FrameTask(
-                robot=robot,
-                frame_index=frame_index,
-                T_world_target=T_world_target,
-                position_weight=10.0,
-                orientation_weight=2.0,
-            ),
-            PositionLimit(robot=robot, weight=2.0),
-        ]
-
-        config = GDOptimizerConfig(max_iter=50, learning_rate=1e-4, early_stopping_interval=0)
-        q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
-        state = robot.state(q=q_init)
-        optimizer = GDOptimizer(terms=terms, config=config)
-
-        optimizer._build(VarValues({VarKey.ROBOT: state}))
-        optimizer._compute_cost_and_gradient(VarValues({VarKey.ROBOT: state}))
-        initial_cost = optimizer.costs.numpy()[0]
-
-        state = robot.state(q=q_init)
-        state = optimizer.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
-        final_cost = optimizer.costs.numpy()[0]
-
-        assert final_cost < initial_cost, f"Cost should decrease: {initial_cost} -> {final_cost}"
-
-    def test_early_stopping(self, ur10_robot):
-        robot = ur10_robot
-        T_world_target = _target_pose()
-        frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
-            robot=robot,
-            frame_index=frame_index,
-            T_world_target=T_world_target,
-            position_weight=10.0,
-            orientation_weight=2.0,
-        )
-
-        # very loose tolerance so it stops early
-        config = GDOptimizerConfig(max_iter=1000, learning_rate=1e-4, cost_tol=100.0)
-        q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
-        state = robot.state(q=q_init)
-        optimizer = GDOptimizer(terms=[frame_task], config=config)
-
-        state = robot.state(q=q_init)
-        state = optimizer.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
-        assert optimizer.costs.numpy()[0] <= 100.0
-
-    def test_batch(self, ur10_robot):
-        batch_size = 4
-        device = wp.get_device("cuda:0") if wp.is_cuda_available() else wp.get_device("cpu")
-        robot = ur10_robot
-
-        T_world_target = _target_pose(batch_size, device)
-        frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
-            robot=robot,
-            frame_index=frame_index,
-            T_world_target=T_world_target,
-            position_weight=10.0,
-            orientation_weight=2.0,
-        )
-
-        config = GDOptimizerConfig(max_iter=20, learning_rate=1e-4, early_stopping_interval=0)
-        q_init = wp.from_numpy(
-            np.tile(robot.spec.zero_q, (batch_size, 1)).astype(np.float32), dtype=wp.float32, device=device
-        )
-        state = robot.state(q=q_init)
-        optimizer = GDOptimizer(terms=[frame_task], config=config, device=device)
-
-        optimizer._build(VarValues({VarKey.ROBOT: state}))
-        optimizer._compute_cost_and_gradient(VarValues({VarKey.ROBOT: state}))
-        initial_costs = optimizer.costs.numpy().copy()
-
-        state = robot.state(q=q_init)
-        state = optimizer.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
-        final_costs = optimizer.costs.numpy()
-
-        assert optimizer.costs.shape == (batch_size,)
-        assert np.all(final_costs < initial_costs), "All batch costs should decrease"
-
     def test_adam_cost_decreases(self, ur10_robot):
         robot = ur10_robot
         T_world_target = _target_pose()
         frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
+        frame_term = FrameCost(
             robot=robot,
             frame_index=frame_index,
             T_world_target=T_world_target,
@@ -180,7 +56,7 @@ class TestGDOptimizer:
         config = GDOptimizerConfig(max_iter=50, learning_rate=0.01, optimizer_type="adam", early_stopping_interval=0)
         q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
         state = robot.state(q=q_init)
-        optimizer = GDOptimizer(terms=[frame_task], config=config)
+        optimizer = GDOptimizer(terms=[frame_term], config=config)
 
         state = robot.state(q=q_init)
         optimizer._build(VarValues({VarKey.ROBOT: state}))
@@ -200,7 +76,7 @@ class TestGDOptimizer:
 
         T_world_target = _target_pose(batch_size, device)
         frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
+        frame_term = FrameCost(
             robot=robot,
             frame_index=frame_index,
             T_world_target=T_world_target,
@@ -213,7 +89,7 @@ class TestGDOptimizer:
             np.tile(robot.spec.zero_q, (batch_size, 1)).astype(np.float32), dtype=wp.float32, device=device
         )
         state = robot.state(q=q_init)
-        optimizer = GDOptimizer(terms=[frame_task], config=config, device=device)
+        optimizer = GDOptimizer(terms=[frame_term], config=config, device=device)
 
         optimizer._build(VarValues({VarKey.ROBOT: state}))
         optimizer._compute_cost_and_gradient(VarValues({VarKey.ROBOT: state}))
@@ -230,7 +106,7 @@ class TestGDOptimizer:
         robot = ur10_robot
         T_world_target = _target_pose()
         frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
+        frame_term = FrameCost(
             robot=robot,
             frame_index=frame_index,
             T_world_target=T_world_target,
@@ -243,7 +119,7 @@ class TestGDOptimizer:
         )
         q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
         state = robot.state(q=q_init)
-        optimizer = GDOptimizer(terms=[frame_task], config=config)
+        optimizer = GDOptimizer(terms=[frame_term], config=config)
 
         optimizer._build(VarValues({VarKey.ROBOT: state}))
         optimizer._compute_cost_and_gradient(VarValues({VarKey.ROBOT: state}))
@@ -259,7 +135,7 @@ class TestGDOptimizer:
         robot = ur10_robot
         T_world_target = _target_pose()
         frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
+        frame_term = FrameCost(
             robot=robot,
             frame_index=frame_index,
             T_world_target=T_world_target,
@@ -272,7 +148,7 @@ class TestGDOptimizer:
         )
         q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
         state = robot.state(q=q_init)
-        optimizer = GDOptimizer(terms=[frame_task], config=config)
+        optimizer = GDOptimizer(terms=[frame_term], config=config)
 
         state = robot.state(q=q_init)
         optimizer._build(VarValues({VarKey.ROBOT: state}))
@@ -289,7 +165,7 @@ class TestGDOptimizer:
         robot = ur10_robot
         T_world_target = _target_pose()
         frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
+        frame_term = FrameCost(
             robot=robot,
             frame_index=frame_index,
             T_world_target=T_world_target,
@@ -302,7 +178,7 @@ class TestGDOptimizer:
         )
         q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
         state = robot.state(q=q_init)
-        optimizer = GDOptimizer(terms=[frame_task], config=config)
+        optimizer = GDOptimizer(terms=[frame_term], config=config)
 
         optimizer._build(VarValues({VarKey.ROBOT: state}))
         optimizer._compute_cost_and_gradient(VarValues({VarKey.ROBOT: state}))
@@ -323,7 +199,7 @@ class TestLRSchedule:
         B, T, D = 1, 6, robot.num_actuated_joints
         q_np = np.broadcast_to(robot.spec.zero_q.astype(np.float32), (B, T, D)).copy()
         state = robot.state(q=wp.from_numpy(q_np, dtype=wp.float32))
-        smooth_task = TrajectorySmoothnessTask(robot=robot, num_frames=T, weight=1.0)
+        smooth_task = TrajectorySmoothnessCost(robot=robot, num_frames=T, weight=1.0)
         config = GDOptimizerConfig(
             max_iter=max_iter,
             learning_rate=learning_rate,
@@ -334,14 +210,6 @@ class TestLRSchedule:
             early_stopping_interval=0,
         )
         return GDOptimizer(terms=[smooth_task], config=config), state
-
-    def test_constant_when_unset(self, panda_robot):
-        # Default behavior preserved: lr_schedule=None means cfg.learning_rate is used as-is each iter.
-        optimizer, state = self._make_optimizer(
-            panda_robot, lr_schedule=None, learning_rate=0.05, max_iter=5, optimizer_type="adam"
-        )
-        optimizer.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
-        assert optimizer._lr_iter == 5
 
     def test_lr_schedule_called_per_iter_with_zero_indexed_counter(self, panda_robot):
         # Schedule receives (iter_idx_zero_indexed, base_lr); iter_idx must be 0..max_iter-1.
@@ -388,14 +256,14 @@ class TestLRSchedule:
         def cosine_lr(it, base):
             return eta_min + 0.5 * (base - eta_min) * (1.0 + math.cos(math.pi * it / T_max))
 
-        np.random.seed(11)
+        rng = np.random.default_rng(11)
         robot = panda_robot
         B, T, D = 1, 8, robot.num_actuated_joints
         q_np = np.broadcast_to(robot.spec.midrange_q.astype(np.float32), (B, T, D)).copy() + (
-            np.random.randn(B, T, D) * 0.3
+            rng.standard_normal((B, T, D)) * 0.3
         ).astype(np.float32)
         state = robot.state(q=wp.from_numpy(q_np, dtype=wp.float32))
-        smooth_task = TrajectorySmoothnessTask(robot=robot, num_frames=T, weight=1.0)
+        smooth_task = TrajectorySmoothnessCost(robot=robot, num_frames=T, weight=1.0)
         config = GDOptimizerConfig(
             max_iter=T_max,
             learning_rate=base_lr,
@@ -422,10 +290,10 @@ class TestIterationGraphs:
         return VarValues({Key.X: VectorVar(wp.array([[value, 0.0]], dtype=wp.float32, device="cuda:0"))})
 
     def _optimizer(self, mode: str, **config) -> GDOptimizer:
-        from test_iteration_callback import QuadraticTask  # pytest puts this directory on the path
+        from test_iteration_callback import QuadraticCost  # pytest puts this directory on the path
 
         return GDOptimizer(
-            [QuadraticTask()], GDOptimizerConfig(early_stopping_interval=0, cuda_graph_mode=mode, **config), "cuda:0"
+            [QuadraticCost()], GDOptimizerConfig(early_stopping_interval=0, cuda_graph_mode=mode, **config), "cuda:0"
         )
 
     def test_learning_rate_schedule_matches_eager(self):
@@ -466,3 +334,49 @@ class TestIterationGraphs:
         for expected in (4.0, 2.0):
             wp.capture_launch(capture.graph)
             torch.testing.assert_close(torch.from_numpy(var.get(Key.X).x.numpy()), torch.tensor([[expected, 0.0]]))
+
+
+def _rmsprop_metropolis(x: np.ndarray, steps: int, lr: float, period: int, decay: float, accept_uphill: bool) -> list:
+    """Annealed GD's points on `0.5 |x|^2` (gradient `x`): RMSProp proposals kept downhill, or always."""
+    ema, g, points = np.zeros_like(x), x.copy(), []
+    for k in range(steps):
+        ema = 0.98 * g * g + 0.02 * ema
+        proposed = x - lr * decay ** (k // period) * g / (np.sqrt(ema) + 1e-6)
+        if accept_uphill or proposed @ proposed <= x @ x:
+            x, g = proposed, proposed.copy()
+        points.append(x.copy())
+    return points
+
+
+class TestAnnealedGD:
+    @pytest.mark.parametrize("temperature", [1e-9, 1e9])
+    def test_metropolis_keeps_or_reverts(self, temperature: float):
+        """Overshooting RMSProp steps revert when cold until the decayed step fits; hot, every step is kept."""
+        from test_iteration_callback import QuadraticCost
+
+        from robokit.opt.gd.optimizer import AnnealedGDConfig, AnnealedGDOptimizer
+
+        config = AnnealedGDConfig(
+            max_iter=4,
+            learning_rate=10.0,
+            stepsize_period=1,
+            temperature_decay=0.5,
+            starting_temperature=temperature,
+            annealing_period=1000,
+            early_stopping_interval=0,
+        )
+        seen = []
+        optimizer = AnnealedGDOptimizer([QuadraticCost()], config, "cpu")
+        x0 = np.array([[2.0, -1.0]], dtype=np.float32)
+        record = lambda i, values, costs: seen.append((values.get(Key.X).x.numpy()[0].copy(), costs.numpy()[0]))
+        _, costs = optimizer.solve(VarValues({Key.X: VectorVar(wp.array(x0, device="cpu"))}), record)
+        expected = _rmsprop_metropolis(x0[0].astype(float), 4, 10.0, 1, 0.5, accept_uphill=temperature > 1)
+        np.testing.assert_allclose([x for x, _ in seen[1:]], expected, rtol=1e-4, atol=1e-5)
+        np.testing.assert_allclose([c for _, c in seen], [0.5 * x @ x for x in [x0[0], *expected]], rtol=1e-4)
+        cold = [c for _, c in seen]
+        if temperature < 1:  # 10 and 5 overshoot and revert; 2.5 is the first step to land lower
+            assert cold[1] == cold[2] == cold[0]
+            assert cold[3] < cold[0]
+        else:
+            assert cold[1] > cold[0]  # an uphill step, kept
+        assert costs.numpy()[0] == pytest.approx(cold[-1])

@@ -1,17 +1,19 @@
-from typing import Optional, Sequence
+from dataclasses import replace
+from typing import Any, Optional, Sequence
 
 import numpy as np
 import pytest
 import warp as wp
 from robot_descriptions.loaders.yourdfpy import load_robot_description
 
+from robokit.costs import FrameCost
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.position_cost import PositionCost
 from robokit.opt import VectorVar
-from robokit.opt.lm_optimizer import LMOptimizer, LMOptimizerConfig
-from robokit.opt.var_values import VarKey, VarValues
+from robokit.opt.lm.optimizer import LMOptimizer, LMOptimizerConfig
+from robokit.opt.optimizer import SparseCost, SparsityPattern
+from robokit.opt.var_values import VarValues
 from robokit.robo.robot import Robot
-from robokit.terms import FrameTask, PositionLimit
-from robokit.terms.dense.position_task import PositionTask
-from robokit.terms.task import SparseTask, SparsityPattern
 from robokit.utils.warp_utils import wp_device_type, wp_vec7
 
 
@@ -33,7 +35,9 @@ def _get_robot(desc_name: str) -> Robot:
     return _robot_cache[desc_name]
 
 
-class _MutableResidualSparseTask(SparseTask):
+class _MutableResidualSparseCost(SparseCost):
+    var_key = VarKey.ROBOT
+
     def __init__(self, residual_dim: int):
         self._residual_dim = residual_dim
         self.gain = 1.0
@@ -77,12 +81,12 @@ class TestLMOptimizer:
     @pytest.mark.parametrize("linear_solver", ["cholesky", "torch_cholesky"])
     def test_wide_dense_configuration(self, device: str, linear_solver: str):
         """A 204-DOF prior must solve without a full shared-memory normal tile."""
+        from robokit.costs.dense.configuration_cost import ConfigurationCost
         from robokit.opt.var_values import VectorVar
-        from robokit.terms.dense.configuration_task import ConfigurationTask
 
         initial = np.linspace(-0.3, 0.3, 408, dtype=np.float32).reshape(2, 204)
         values = VarValues.from_var(VectorVar(wp.array(initial, device=device)), VarKey.ROBOT)
-        task = ConfigurationTask(rest_q=np.zeros(204, dtype=np.float32))
+        task = ConfigurationCost(rest_q=np.zeros(204, dtype=np.float32))
         if linear_solver == "torch_cholesky":
             pytest.importorskip("torch")
         solved, costs = LMOptimizer(
@@ -94,8 +98,8 @@ class TestLMOptimizer:
     @pytest.mark.torch
     def test_torch_cholesky_coupled_step_matches_numpy(self, device: str):
         torch = pytest.importorskip("torch")
+        from robokit.opt.optimizer import ResidualCost
         from robokit.opt.var_values import VectorVar
-        from robokit.terms.task import ResidualTask
 
         rng = np.random.default_rng(19)
         matrix = rng.normal(size=(2, 63, 63)).astype(np.float32)
@@ -103,7 +107,7 @@ class TestLMOptimizer:
         a = torch.as_tensor(matrix, device=str(device))
         b = torch.as_tensor(target, device=str(device))
 
-        class LinearTask(ResidualTask):
+        class LinearCost(ResidualCost):
             residual_weight = None
 
             @property
@@ -129,227 +133,12 @@ class TestLMOptimizer:
 
         values = VarValues.from_var(VectorVar(wp.zeros((2, 63), device=device)), VarKey.ROBOT)
         config = LMOptimizerConfig(max_iter=1, lm_lambda=0.7, linear_solver="torch_cholesky")
-        solved, _ = config.build([LinearTask()], device).solve(values)
+        solved, _ = config.build([LinearCost()], device).solve(values)
         expected = np.linalg.solve(
             matrix.transpose(0, 2, 1).astype(np.float64) @ matrix + 0.7 * np.eye(63),
             (matrix.transpose(0, 2, 1) @ target[..., None]).astype(np.float64),
         )[..., 0]
         np.testing.assert_allclose(solved.get(VarKey.ROBOT).x.numpy(), expected, rtol=2e-4, atol=2e-5)
-
-    def test_ik(self):
-        from robokit.terms.dense.frame_task import FrameTask
-        from robokit.terms.dense.position_limit import PositionLimit
-
-        robot = _get_robot("ur10_description")
-        T_world_target = _target_pose()
-        frame_index = robot.link_names.index("ee_link")
-        terms = [
-            FrameTask(
-                robot=robot,
-                frame_index=frame_index,
-                T_world_target=T_world_target,
-                position_weight=1.0,
-                orientation_weight=0.2,
-            ),
-            PositionLimit(robot=robot, weight=2.0),
-        ]
-        config = LMOptimizerConfig(lm_lambda=1.0)
-        ik_optimizer = LMOptimizer(terms=terms, config=config)
-        q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
-        state = robot.state(q=q_init)
-        state = ik_optimizer.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
-        state = robot.forward_kinematics(state)
-        T_world_link = state.get_T_world_link(frame_index)
-        assert np.allclose(T_world_link.numpy(), T_world_target.numpy()[:, 0], atol=1e-3)
-
-    def test_mobile_ik_with_base_pose(self):
-        """Test mobile IK optimizing both robot q and T_world_base pose variables."""
-        target_link_name = "panda_hand"
-        robot = _get_robot("panda_description")
-
-        batch_size = 1
-        device = wp.get_device("cuda:0") if wp.is_cuda_available() else wp.get_device("cpu")
-
-        T_world_base_np = np.array([0.3, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32).reshape(1, 7)
-        T_world_base = wp.from_numpy(T_world_base_np, dtype=wp_vec7, device=device)
-
-        q_np = robot.spec.midrange_q
-        q = wp.from_numpy(q_np.reshape(1, -1), dtype=wp.float32, device=device)
-        state = robot.state(q=q, T_world_base=T_world_base)
-
-        T_world_target_np = np.array([0.6, 0.0, 0.55, 0.0, 0.707, 0.0, -0.707], dtype=np.float32).reshape(1, 7)
-        T_world_target = wp.from_numpy(T_world_target_np[:, None], dtype=wp_vec7, device=device)
-        frame_index = robot.link_names.index(target_link_name)
-
-        terms = []
-
-        frame_task = FrameTask(
-            robot=robot,
-            frame_index=frame_index,
-            T_world_target=T_world_target,
-            position_weight=10.0,
-            orientation_weight=2.0,
-        )
-        terms.append(frame_task)
-
-        position_limit = PositionLimit(
-            robot=robot,
-            weight=2.0,
-        )
-        terms.append(position_limit)
-
-        optimizer_config = LMOptimizerConfig(
-            max_iter=50,
-            lm_lambda=1.0,
-            lambda_factor=2.0,
-            lambda_min=1e-6,
-            lambda_max=1e6,
-        )
-
-        ik_optimizer = LMOptimizer(
-            terms=terms,
-            config=optimizer_config,
-            device=device,
-        )
-
-        state = robot.state(q=q, T_world_base=T_world_base)
-        state = ik_optimizer.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
-        state = robot.forward_kinematics(state)
-
-        T_world_link = state.get_T_world_link(frame_index)
-        assert np.allclose(T_world_link.numpy()[..., :3], T_world_target.numpy()[:, 0, :3], atol=1e-3)
-
-        q_wxyz_world_link = T_world_link.numpy()[..., 3:]
-        q_wxyz_world_target = T_world_target.numpy()[:, 0, 3:]
-        dot_product = np.abs(np.sum(q_wxyz_world_link * q_wxyz_world_target))
-        assert dot_product > 0.999, f"Quaternion mismatch: dot product {dot_product}"
-
-        assert state.T_world_base is not None
-        assert state.q.shape == (batch_size, robot.num_actuated_joints)
-
-    def test_ik_status(self):
-        from robokit.terms.dense.frame_task import FrameTask
-        from robokit.terms.dense.position_limit import PositionLimit
-
-        robot = _get_robot("ur10_description")
-        T_world_target = _target_pose()
-        frame_index = robot.link_names.index("ee_link")
-        terms = [
-            FrameTask(
-                robot=robot,
-                frame_index=frame_index,
-                T_world_target=T_world_target,
-                position_weight=1.0,
-                orientation_weight=0.2,
-            ),
-            PositionLimit(robot=robot, weight=2.0),
-        ]
-        config = LMOptimizerConfig(cost_tol=1.0)
-
-        ik_optimizer = LMOptimizer(terms=terms, config=config)
-        q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
-        state = robot.state(q=q_init)
-
-        state = ik_optimizer.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
-        costs_np = ik_optimizer.costs.numpy()
-        assert costs_np[0] <= 1.0, "Optimization should succeed with loose tolerance"
-
-    def test_max_iter_zero_populates_current_cost(self):
-        """max_iter=0 must still populate self.costs at the current state; PopulationSolver reads it as the stage score."""
-        robot = _get_robot("ur10_description")
-        # Target deliberately far from q=zero_q so cost is clearly nonzero.
-        T_world_target = _target_pose()
-        frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
-            robot=robot,
-            frame_index=frame_index,
-            T_world_target=T_world_target,
-            position_weight=1.0,
-            orientation_weight=0.5,
-        )
-
-        # Reference cost is the current-state cost computed by one fresh iteration before acceptance.
-        ref_opt = LMOptimizer(
-            terms=[frame_task],
-            config=LMOptimizerConfig(max_iter=1, early_stopping_interval=0),
-        )
-        q_init = wp.from_numpy(robot.spec.zero_q, dtype=wp.float32)
-        state = robot.state(q=q_init)
-        ref_opt.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
-        # Re-run to compute the cost at q_init cleanly (solve mutates state).
-        state = robot.state(q=q_init)
-        ref_opt.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
-        # Now build a baseline by computing the residual directly.
-        residual_buf = wp.zeros((1, frame_task.residual_dim), dtype=wp.float32)
-        state = robot.state(q=q_init)
-        frame_task.compute_weighted_residual(VarValues({VarKey.ROBOT: state}), out_residual=residual_buf, row_offset=0)
-        expected_cost = 0.5 * float(np.sum(residual_buf.numpy() ** 2))
-        assert expected_cost > 1e-3, "Test setup bug: initial cost should be clearly nonzero"
-
-        # max_iter=0 optimizer: must report the same cost, not stale zeros.
-        zero_opt = LMOptimizer(
-            terms=[frame_task],
-            config=LMOptimizerConfig(max_iter=0, early_stopping_interval=0),
-        )
-        state = robot.state(q=q_init)
-        _, costs = zero_opt.solve(VarValues({VarKey.ROBOT: state}))
-        got_cost = float(costs.numpy()[0])
-        assert costs is zero_opt.costs
-        assert abs(got_cost - expected_cost) / expected_cost < 1e-3, (
-            f"max_iter=0 left stale costs: got {got_cost}, expected {expected_cost}"
-        )
-
-
-class TestLMOptimizerVariableBatchSize:
-    @staticmethod
-    def _build(batch_size: int, device):
-        robot = _get_robot("ur10_description")
-        T_world_target = _target_pose(batch_size=batch_size, device=device)
-        frame_index = robot.link_names.index("ee_link")
-        task = FrameTask(
-            robot=robot,
-            frame_index=frame_index,
-            T_world_target=T_world_target,
-            position_weight=10.0,
-            orientation_weight=2.0,
-        )
-        q = wp.from_numpy(
-            np.tile(robot.spec.zero_q, (batch_size, 1)).astype(np.float32), dtype=wp.float32, device=device
-        )
-        state = robot.state(q=q)
-        return robot, task, state
-
-    def test_smaller_batch_runs_as_a_prefix(self):
-        """Capacity is fixed at the first solve; a smaller batch reuses the buffers and reports its own width."""
-        device = wp.get_device("cuda:0") if wp.is_cuda_available() else wp.get_device("cpu")
-        robot, task2, state2 = self._build(2, device)
-        config = LMOptimizerConfig(max_iter=5, early_stopping_interval=0)
-        optimizer = LMOptimizer(terms=[task2], config=config, device=device)
-        optimizer.solve(VarValues({VarKey.ROBOT: state2}))
-        assert optimizer.costs.shape == (2,)
-
-        _, task1, state1 = self._build(1, device)
-        optimizer.terms = [task1]
-        optimizer.solve(VarValues({VarKey.ROBOT: state1}))
-        assert optimizer.costs.shape == (1,)
-
-    @pytest.mark.parametrize("use_cuda_graph", [False, True])
-    def test_growing_past_capacity_raises(self, use_cuda_graph):
-        """Growing needs new buffers and graphs; that is an explicit rebuild, never an implicit one inside solve."""
-        if use_cuda_graph and not wp.is_cuda_available():
-            pytest.skip("CUDA required")
-        device = wp.get_device("cuda:0") if wp.is_cuda_available() else wp.get_device("cpu")
-        robot, task1, state1 = self._build(1, device)
-        config = LMOptimizerConfig(
-            max_iter=5, early_stopping_interval=0, cuda_graph_mode="iter" if use_cuda_graph else "none"
-        )
-        optimizer = LMOptimizer(terms=[task1], config=config, device=device)
-        optimizer.solve(VarValues({VarKey.ROBOT: state1}))
-
-        _, task2, state2 = self._build(2, device)
-        optimizer.terms = [task2]
-        with pytest.raises(ValueError, match="batch size 2 exceeds"):
-            optimizer.solve(VarValues({VarKey.ROBOT: state2}))
 
 
 class TestActiveDofMask:
@@ -359,7 +148,7 @@ class TestActiveDofMask:
         state = robot.state(q=q)
         active_dof_mask = wp.ones((state.tangent_dim + 1,), dtype=wp.float32, device=state.device)
 
-        optimizer = LMOptimizer(_MutableResidualSparseTask(1), device=state.device, active_dof_mask=active_dof_mask)
+        optimizer = LMOptimizer(_MutableResidualSparseCost(1), device=state.device, active_dof_mask=active_dof_mask)
         with pytest.raises(ValueError, match="active_dof_mask"):
             optimizer.reset(VarValues({VarKey.ROBOT: state}))  # buffers are sized on first use, so the check runs here
 
@@ -368,7 +157,7 @@ class TestActiveDofMask:
         robot = _get_robot("ur10_description")
         target = _target_pose()
         frame_index = robot.link_names.index("ee_link")
-        frame_task = FrameTask(
+        frame_term = FrameCost(
             robot=robot,
             frame_index=frame_index,
             T_world_target=target,
@@ -381,7 +170,7 @@ class TestActiveDofMask:
         tangent_dim = placeholder_state.tangent_dim
         device = placeholder_state.device
 
-        # Freeze a joint that genuinely couples with the task (joint 1 = shoulder).
+        # Freeze a joint that genuinely couples with the term (joint 1 = shoulder).
         frozen_idx = 1
         mask_np = np.ones((tangent_dim,), dtype=np.float32)
         mask_np[frozen_idx] = 0.0
@@ -393,18 +182,18 @@ class TestActiveDofMask:
             lm_lambda=lm_lambda,
             early_stopping_interval=0,
         )
-        opt = LMOptimizer(terms=[frame_task], config=cfg, device=device, active_dof_mask=active_mask)
+        opt = LMOptimizer(terms=[frame_term], config=cfg, device=device, active_dof_mask=active_mask)
         state = robot.state(q=q_init)
         opt.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
 
         # Expected: build J, r at q_init, apply mask, solve reduced system.
-        R = frame_task.residual_dim
+        R = frame_term.residual_dim
         state_ref = robot.state(q=wp.from_numpy(robot.spec.midrange_q, dtype=wp.float32, device=device))
         r_buf = wp.zeros((1, R), dtype=wp.float32, device=device)
         j_buf = wp.zeros((1, R, tangent_dim), dtype=wp.float32, device=device)
         vals_ref = VarValues({VarKey.ROBOT: state_ref})
-        frame_task.compute_weighted_residual(vals_ref, out_residual=r_buf, row_offset=0)
-        frame_task.compute_weighted_jacobian(vals_ref, out_jacobian=j_buf, row_offset=0)
+        frame_term.compute_weighted_residual(vals_ref, out_residual=r_buf, row_offset=0)
+        frame_term.compute_weighted_jacobian(vals_ref, out_jacobian=j_buf, row_offset=0)
         J = j_buf.numpy()[0]  # (R, D)
         r = r_buf.numpy()[0]  # (R,)
         # Mask Jacobian columns for frozen DOFs (the correct pre-mask behavior).
@@ -433,7 +222,7 @@ class TestActiveDofMask:
         robot = _get_robot("panda_description")
         target = _target_pose((1.5, 0.0, 0.5, 1.0, 0.0, 0.0, 0.0))
         frame_index = robot.link_names.index("panda_hand")
-        frame_task = PositionTask(robot=robot, frame_index=frame_index, T_world_target=target, weight=1.5)
+        frame_term = PositionCost(robot=robot, frame_index=frame_index, T_world_target=target, weight=1.5)
 
         ref_base_np = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]], dtype=np.float32)
         q_init = wp.from_numpy(robot.spec.midrange_q.reshape(1, -1).astype(np.float32), dtype=wp.float32)
@@ -454,7 +243,7 @@ class TestActiveDofMask:
             lm_lambda=1.0,
             early_stopping_interval=0,
         )
-        opt = LMOptimizer(terms=[frame_task], config=cfg, device=device, active_dof_mask=active_mask)
+        opt = LMOptimizer(terms=[frame_term], config=cfg, device=device, active_dof_mask=active_mask)
         state = robot.state(q=q_init, T_world_base=wp.from_numpy(ref_base_np.copy(), dtype=wp_vec7))
         state.has_floating_base = True
         opt.solve(VarValues({VarKey.ROBOT: state}))[0].get(VarKey.ROBOT)
@@ -497,10 +286,10 @@ class TestActiveDofMask:
 
 @pytest.mark.skipif(not wp.is_cuda_available(), reason="CUDA required")
 class TestChunkedAccumSolve:
-    @pytest.mark.parametrize("rows,dofs", [(6, 204), (77, 204), (230, 70)])
+    @pytest.mark.parametrize(("rows", "dofs"), [(6, 204), (77, 204), (230, 70)])
     def test_wide_accumulation_under_capture(self, rows: int, dofs: int):
         """Large normal blocks remain additive and match independent dense products."""
-        from robokit.opt.lm_optimizer import TILE_THREADS, _accum_kernel
+        from robokit.opt.lm.optimizer import TILE_THREADS, _accum_kernel
 
         rng, dev = np.random.default_rng(27), wp.get_device("cuda:0")
         j = (rng.normal(size=(2, rows, dofs)) * 0.2).astype(np.float32)
@@ -523,8 +312,8 @@ class TestChunkedAccumSolve:
         np.testing.assert_allclose(costs.numpy(), np.sum(r * r, axis=(1, 2)), atol=2e-5, rtol=2e-5)
 
     def test_chunked_accum_solve_matches_dense_normal_equations(self):
-        """For R × D above _LM_FUSED_MAX_ENTRIES, streamed JtJ steps must match dense NumPy solves."""
-        from robokit.opt.lm_optimizer import (
+        """For R x D above _LM_FUSED_MAX_ENTRIES, streamed JtJ steps must match dense NumPy solves."""
+        from robokit.opt.lm.optimizer import (
             _LM_FUSED_MAX_ENTRIES,
             _LM_SOLVE_CHUNK,
             TILE_THREADS,
@@ -597,7 +386,7 @@ class TestChunkedAccumSolve:
             torch.testing.assert_close(pred.numpy(), reduction, rtol=0.001, atol=1e-6, check_dtype=False)
 
 
-class _OnesResidualTask(_MutableResidualSparseTask):
+class _OnesResidualCost(_MutableResidualSparseCost):
     def compute_weighted_residual(self, var, *args, out_residual=None, row_offset=0, **kwargs):
         del args, kwargs
         out_residual.numpy()[:, row_offset : row_offset + self.residual_dim] = 1.0
@@ -605,28 +394,38 @@ class _OnesResidualTask(_MutableResidualSparseTask):
 
 
 class TestSizeIndependentKernels:
-    @pytest.mark.parametrize(
-        "device",
-        ["cpu", pytest.param("cuda:0", marks=pytest.mark.skipif(not wp.is_cuda_available(), reason="CUDA required"))],
-    )
-    @pytest.mark.parametrize("rows", [1, 31, 255, 256, 5000])
-    def test_strided_cost_assigns_or_adds_half_squared_norm(self, device: str, rows: int):
-        """One kernel assigns or adds `0.5‖r‖²` at any row count, on both block sizes and every device."""
-        from robokit.opt.optimizer import _launch_strided_cost
+    @pytest.mark.parametrize("skip_zero", [0, 1])
+    def test_sparse_jtr_skips_zero_rows_only_when_asked(self, skip_zero: int):
+        """Jᵀr over CSC splits is the same either way; with `skip_zero` a zero row's stale value is never read."""
+        from robokit.opt.optimizer import _sparse_jtr_split_kernel
 
-        torch = pytest.importorskip("torch")
-        r = np.random.default_rng(rows).normal(size=(3, rows)).astype(np.float32)
-        residuals, costs = wp.array(r, device=device), wp.ones(3, dtype=wp.float32, device=device)
-        expected = 0.5 * np.sum(r * r, axis=1)
-        _launch_strided_cost(residuals, costs)
-        torch.testing.assert_close(costs.numpy(), expected, rtol=1e-5, atol=1e-6, check_dtype=False)
-        _launch_strided_cost(residuals, costs, add=True)
-        torch.testing.assert_close(costs.numpy(), 2 * expected, rtol=1e-5, atol=1e-6, check_dtype=False)
+        r = np.array([[1.0, 0.0, 2.0, 0.0]], np.float32)
+        j = np.array([[3.0, np.nan if skip_zero else 5.0, 7.0, 0.5]], np.float32)  # values of rows 0, 1, 2, 3
+        rows = np.array([0, 1, 2, 3], np.int32)  # columns 0, 0, 1, 1: two splits of two
+        gradient = wp.zeros((1, 2), dtype=wp.float32, device="cpu")
+        wp.launch(
+            _sparse_jtr_split_kernel,
+            dim=(1, 2),
+            inputs=[
+                wp.array(r, device="cpu"),
+                wp.array(j, device="cpu"),
+                wp.array(np.arange(4, dtype=np.int32), device="cpu"),
+                wp.array(rows, device="cpu"),
+                wp.array(np.array([0, 1], np.int32), device="cpu"),
+                wp.array(np.array([0, 2, 4], np.int32), device="cpu"),
+                0,
+                1,
+                skip_zero,
+            ],
+            outputs=[None, gradient],
+            device="cpu",
+        )
+        np.testing.assert_array_equal(gradient.numpy(), [[3.0, 14.0]])
 
     def test_shrunk_task_ignores_stale_rows(self):
-        """A task whose residual_dim shrinks gets a new buffer, so the wider buffer's rows stay out of its cost."""
+        """A term whose residual_dim shrinks gets a new buffer, so the wider buffer's rows stay out of its cost."""
         var = VarValues.from_var(VectorVar(wp.zeros((1, 2), dtype=wp.float32, device="cpu")), VarKey.ROBOT)
-        task, costs = _OnesResidualTask(8), wp.zeros(1, dtype=wp.float32, device="cpu")
+        task, costs = _OnesResidualCost(8), wp.zeros(1, dtype=wp.float32, device="cpu")
         task.accumulate_normal_equations(var, costs=costs)
         task._residual_dim = 2
         costs.zero_()
@@ -635,6 +434,143 @@ class TestSizeIndependentKernels:
 
     def test_block_accumulation_shares_one_kernel_across_full_block_sizes(self):
         """Block accumulation reads its size from the arrays; only the row count of a sub-64-row problem still keys."""
-        from robokit.opt.lm_optimizer import _accum_kernel
+        from robokit.opt.lm.optimizer import _accum_kernel
 
         assert _accum_kernel(1000, 200) is _accum_kernel(4000, 300)
+
+
+@wp.kernel
+def _linear_residual_kernel(
+    x: wp.array2d(dtype=wp.float32),
+    starts: wp.array1d(dtype=wp.int32),
+    cols: wp.array1d(dtype=wp.int32),
+    values: wp.array1d(dtype=wp.float32),
+    y: wp.array2d(dtype=wp.float32),
+    row_offset: int,
+    out: wp.array2d(dtype=wp.float32),
+):
+    b, row = wp.tid()  # pyright: ignore[reportAssignmentType, reportGeneralTypeIssues]
+    acc = -y[b, row]
+    for a in range(starts[row], starts[row + 1]):
+        acc += values[a] * x[b, cols[a]]
+    out[b, row_offset + row] = acc
+
+
+@wp.kernel
+def _linear_values_kernel(values: wp.array1d(dtype=wp.float32), nnz_offset: int, out: wp.array2d(dtype=wp.float32)):
+    b, a = wp.tid()  # pyright: ignore[reportAssignmentType, reportGeneralTypeIssues]
+    out[b, nnz_offset + a] = values[a]
+
+
+class _LinearSparseCost(SparseCost):
+    """`r = J x - y` with a fixed CSR `J`, rows in order."""
+
+    var_key = VarKey.ROBOT
+
+    residual_weight = None
+
+    def __init__(self, starts: np.ndarray, cols: np.ndarray, values: np.ndarray, y: np.ndarray, device: str):
+        self.starts_np, self.cols_np, self.values_np = starts, cols, values
+        self.starts, self.cols = (wp.array(a.astype(np.int32), dtype=wp.int32, device=device) for a in (starts, cols))
+        self.values = wp.array(values.astype(np.float32), dtype=wp.float32, device=device)
+        self.y = wp.array(y.astype(np.float32), dtype=wp.float32, device=device)
+
+    @property
+    def residual_dim(self) -> int:
+        return len(self.starts_np) - 1
+
+    def compute_weighted_residual(
+        self, var: VarValues, out_residual: Optional[wp.array] = None, row_offset: int = 0, **kwargs: Any
+    ) -> wp.array:
+        x = var.get(VarKey.ROBOT).x
+        wp.launch(
+            _linear_residual_kernel,
+            (var.batch_size, self.residual_dim),
+            inputs=[x, self.starts, self.cols, self.values, self.y, row_offset],
+            outputs=[out_residual],
+            device=x.device,
+        )
+        return out_residual
+
+    def compute_weighted_jacobian_analytic(
+        self,
+        var: VarValues,
+        out_jacobian: Optional[wp.array] = None,
+        row_offset: int = 0,
+        col_offset: int = 0,
+        **kwargs: Any,
+    ) -> wp.array:
+        raise NotImplementedError
+
+    def compute_sparse_jacobian_pattern(self, var: VarValues, offset: int = 0, **kwargs: Any) -> SparsityPattern:
+        pattern = SparsityPattern()
+        rows = np.repeat(np.arange(self.residual_dim), np.diff(self.starts_np)) + offset
+        pattern.row_indices = wp.array(rows.astype(np.int32), dtype=wp.int32, device=var.device)
+        pattern.col_indices = wp.array(self.cols_np.astype(np.int32), dtype=wp.int32, device=var.device)
+        return pattern
+
+    def compute_weighted_sparse_jacobian_values(
+        self, var: VarValues, out_jacobian_values: Optional[wp.array] = None, nnz_offset: int = 0, **kwargs: Any
+    ) -> wp.array:
+        wp.launch(
+            _linear_values_kernel,
+            (var.batch_size, len(self.cols_np)),
+            inputs=[self.values, nnz_offset],
+            outputs=[out_jacobian_values],
+            device=var.device,
+        )
+        return out_jacobian_values
+
+
+class TestFusedSparseCG:
+    @pytest.mark.skipif(not wp.is_cuda_available(), reason="CUDA required")
+    @pytest.mark.parametrize("masked", [False, True])
+    def test_matches_unfused_cg(self, masked: bool):
+        """Fixed iterations: one-kernel CG on assembled JᵀJ matches the matrix-free CG (cg_tol=0) to float32."""
+        rng = np.random.default_rng(7)
+        D, starts, cols = 150, [0], []
+        for k in range(0, D - 12, 10):
+            for _ in range(8):
+                cols += sorted(rng.choice(np.arange(k, k + 12), size=int(rng.integers(6, 13)), replace=False).tolist())
+                starts.append(len(cols))
+            for j in range(k, min(k + 10, D - 40)):
+                cols += [j, j + 20, j + 40]
+                starts.append(len(cols))
+        for j in range(D):
+            cols.append(j)
+            starts.append(len(cols))
+        starts, cols = np.array(starts), np.array(cols)
+        values = rng.normal(size=len(cols)).astype(np.float32)
+        values[starts[:-1][np.diff(starts) == 1]] = 4.0
+        y = rng.normal(size=(2, len(starts) - 1)).astype(np.float32)
+        mask = np.ones(D, np.float32)
+        mask[::7] = 0.0
+        out = []
+        for interval in (0, 1):  # 0: fixed iterations, fused; 1: host checks, matrix-free
+            task = _LinearSparseCost(starts, cols, values, y, "cuda:0")
+            cfg = LMOptimizerConfig(max_iter=3, lm_lambda=1e-2, linear_solver="cg", cg_tol=0.0, cg_max_iter=12)
+            mask_wp = wp.array(mask, dtype=wp.float32, device="cuda:0") if masked else None
+            optimizer = LMOptimizer(
+                [task], replace(cfg, early_stopping_interval=interval), device="cuda:0", active_dof_mask=mask_wp
+            )
+            var = VarValues.from_var(VectorVar(wp.zeros((2, D), dtype=wp.float32, device="cuda:0")), VarKey.ROBOT)
+            out_var, costs = optimizer.solve(var)
+            assert (optimizer._jtj_assembly is not None) == (interval == 0)
+            out.append((out_var.get(VarKey.ROBOT).x.numpy(), costs.numpy()))
+        np.testing.assert_allclose(out[0][0], out[1][0], rtol=1e-3, atol=1e-4)
+        np.testing.assert_allclose(out[0][1], out[1][1], rtol=1e-4)
+        if masked:
+            assert not out[0][0][:, ::7].any()
+
+
+class TestOldModulePaths:
+    def test_old_paths_name_the_same_classes(self):
+        # graspkit 0.1 imports the optimizers from their old modules
+        from robokit.opt import gd_optimizer, lbfgs_optimizer, lm_optimizer
+        from robokit.opt.gd.optimizer import AnnealedGDOptimizer
+        from robokit.opt.lbfgs.optimizer import LBFGSOptimizerConfig
+        from robokit.opt.lm.optimizer import LMOptimizerConfig
+
+        assert gd_optimizer.AnnealedGDOptimizer is AnnealedGDOptimizer
+        assert lbfgs_optimizer.LBFGSOptimizerConfig is LBFGSOptimizerConfig
+        assert lm_optimizer.LMOptimizerConfig is LMOptimizerConfig

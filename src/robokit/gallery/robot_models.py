@@ -1,6 +1,7 @@
 """Browse RoboKit robot models, collision spheres, and semantic coordinates.
 
-Usage: ``uv run -m robokit.gallery.robot_models``
+Usage:
+    uv run -m robokit.gallery.robot_models
 """
 
 import argparse
@@ -335,7 +336,6 @@ ROBOTS = {
 
 
 Coordinate = Tuple[str, MountCoordinateSpec, Optional[EECoordinateSpec]]
-Description = Union[Path, yourdfpy.URDF]
 
 
 class EntryData(NamedTuple):
@@ -360,11 +360,11 @@ def entry_data(entry: RobotEntry) -> EntryData:
     suffix = "_RIGHT" if model_attr.endswith("_RIGHT") else "_LEFT" if model_attr.endswith("_LEFT") else ""
     sides = (suffix,) if suffix else ("", "_RIGHT", "_LEFT")
     names = ("MOUNT_LINK_NAME", "MOUNT_COORD_SPEC", "EE_COORD_SPEC")
-    mounts: List[Any] = [tuple(getattr(module, f"{prefix}{name}{side}", None) for name in names) for side in sides]
+    mounts: List[Any] = [tuple(vars(module).get(f"{prefix}{name}{side}") for name in names) for side in sides]
     return EntryData(
         getattr(module, model_attr),
         getattr(module, spheres_attr) if spheres_attr is not None else None,
-        getattr(module, f"{prefix}SPHERE_SELF_COLLISION_IGNORE_PATH{suffix}", None),
+        vars(module).get(f"{prefix}SPHERE_SELF_COLLISION_IGNORE_PATH{suffix}"),
         getattr(module, f"{prefix}REST_Q{suffix}"),
         tuple(mount for mount in mounts if mount[0] is not None),
     )
@@ -390,7 +390,7 @@ def _online_ees(model_format: str, side: str) -> Dict[str, RobotEntry]:
 
 def _load_robot(
     category: str, name: str
-) -> Tuple[Description, Optional[Robot], Tuple[Coordinate, ...], Dict[str, float]]:
+) -> Tuple[Union[Path, yourdfpy.URDF], Optional[Robot], Tuple[Coordinate, ...], Dict[str, float]]:
     entry = ROBOTS[category][name]
     data = entry_data(entry)
     is_mjcf = _entry_format(entry) == "MJCF"
@@ -415,7 +415,7 @@ def _load_online(
     right_ee_name: str,
     left_ee_name: str,
     auto_mount_point: bool = False,
-) -> Tuple[Description, Optional[Robot], Tuple[Coordinate, ...], Dict[str, float]]:
+) -> Tuple[Union[Path, yourdfpy.URDF], Optional[Robot], Tuple[Coordinate, ...], Dict[str, float]]:
     base = entry_data(_online_bases(model_format)[base_name])
     bilateral = len(base.mounts) > 1
     chosen = zip(("_RIGHT", "_LEFT") if bilateral else ("",), (right_ee_name, left_ee_name), base.mounts)
@@ -563,7 +563,7 @@ def main() -> None:
                 online_base.value = base_options[0]
             bilateral = len(entry_data(_online_bases(online_format.value)[online_base.value]).mounts) > 1
             right_options = (("None",) if bilateral else ()) + tuple(_online_ees(online_format.value, "right"))
-            left_options = ("None",) + tuple(_online_ees(online_format.value, "left"))
+            left_options = ("None", *tuple(_online_ees(online_format.value, "left")))
             if tuple(online_right_ee.options) != right_options:
                 online_right_ee.options = right_options
                 online_right_ee.value = right_options[1] if bilateral else right_options[0]

@@ -13,33 +13,34 @@ import trimesh
 import warp as wp
 from jaxtyping import Float, Int
 
+from robokit.costs.cost import VarKey
 from robokit.helpers.hand_eye_calibration.config import HandEyeCalibratorConfig
-from robokit.helpers.hand_eye_calibration.keypoint_alignment_task import KeypointAlignmentTask
-from robokit.helpers.hand_eye_calibration.mask_alignment_task import (
+from robokit.helpers.hand_eye_calibration.keypoint_alignment_cost import KeypointAlignmentCost
+from robokit.helpers.hand_eye_calibration.mask_alignment_cost import (
     HandEyeContext,
-    MaskAlignmentNormalEqTask,
-    MaskAlignmentOffsetTask,
+    MaskAlignmentNormalEqCost,
+    MaskAlignmentOffsetCost,
     _precompute_merged_mesh,
     _render_batch,
     dr,
 )
 from robokit.lie.se3 import SE3Var, se3_from_matrix, se3_to_matrix
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
+from robokit.opt.optimizer import Context, ResidualCost
 from robokit.opt.population_solver import PopulationSolver, PopulationSolverConfig, Stage
 from robokit.opt.sampler import RobertsSampler
-from robokit.opt.var_values import Var, VarKey, VarValues
+from robokit.opt.var_values import Var, VarValues
 from robokit.robo import Robot
 from robokit.robo.robot_state import RobotState
-from robokit.terms.task import Context, ResidualTask
 from robokit.utils.warp_utils import wp_vec6, wp_vec7
 
 
-class _MaskCandidateScore(ResidualTask):
+class _MaskCandidateScore(ResidualCost):
     """Rank accepted poses by soft IoU; local LM keeps its original objective."""
 
     residual_weight = None
 
-    def __init__(self, terms: List[ResidualTask], reuse_accepted: bool = True):
+    def __init__(self, terms: List[ResidualCost], reuse_accepted: bool = True):
         self.terms = terms
         self.reuse_accepted = reuse_accepted
 
@@ -56,7 +57,7 @@ class _MaskCandidateScore(ResidualTask):
     ) -> wp.array:
         cost = torch.zeros(var_values.batch_size, device=str(var_values.device))
         for term in self.terms:
-            if isinstance(term, MaskAlignmentNormalEqTask):
+            if isinstance(term, MaskAlignmentNormalEqCost):
                 if not self.reuse_accepted:
                     term._curr_is_fresh = False
                 if term.batch_size != var_values.batch_size or not term._curr_is_fresh:
@@ -67,7 +68,7 @@ class _MaskCandidateScore(ResidualTask):
                 union = torch.maximum(prediction, target).sum((-2, -1))
                 mismatch = torch.where(union > 0, 1 - intersection / union.clamp(min=1e-8), 0.0)
                 area = target.sum((-2, -1))
-                # Empty targets have IoU zero for every false-positive mask; rank those candidates by their actual false-positive pixels.
+                # an empty target gives every mask IoU zero, so rank those candidates by their false-positive pixels
                 mismatch = torch.where(
                     area > 0, mismatch, prediction.square().sum((-2, -1)) / (target.shape[-2] * target.shape[-1] * 0.05)
                 )
@@ -228,6 +229,7 @@ class HandEyeCalibrator:
         self._initialized = False
         self.last_q: Optional[torch.Tensor] = None
         self._render_meshes: Optional[Tuple[List[torch.Tensor], List[torch.Tensor]]] = None
+        self._render_names: Optional[List[str]] = None
 
     def _build(
         self,
@@ -240,7 +242,7 @@ class HandEyeCalibrator:
         target_keypoints: Optional[torch.Tensor] = None,
         keypoint_weights: Optional[torch.Tensor] = None,
     ):
-        """Build image-pyramid tasks and the native multi-candidate solver."""
+        """Build image-pyramid terms and the native multi-candidate solver."""
         # --- rendered geometry ---
         mesh_dict = self.robot.spec.get_link_meshes(mode="visual", return_mesh=False)
         names = (
@@ -248,7 +250,7 @@ class HandEyeCalibrator:
             if self.render_link_names is not None
             else [n for n in self.robot.spec.link_names if n in mesh_dict]
         )
-        if names != getattr(self, "_render_names", None):
+        if names != self._render_names:
             self._render_meshes = None
         self._render_names = names
         target_link_mask = None
@@ -288,29 +290,28 @@ class HandEyeCalibrator:
         named: Dict[Enum, Var] = {VarKey.ROBOT: SE3Var(wp.from_numpy(init_v7, dtype=wp_vec7, device=self._wp_device))}
         templates = list(self.config.terms)
         if self.config.optimize_q:
-            if any(isinstance(t, MaskAlignmentOffsetTask) for t in templates):
-                raise ValueError("optimize_q cannot be combined with shared model-offset tasks")
+            if any(isinstance(t, MaskAlignmentOffsetCost) for t in templates):
+                raise ValueError("optimize_q cannot be combined with shared model-offset terms")
             for i, template in enumerate(templates):
-                if type(template) is MaskAlignmentNormalEqTask:
-                    task = MaskAlignmentOffsetTask(
+                if type(template) is MaskAlignmentNormalEqCost:
+                    task = MaskAlignmentOffsetCost(
                         offset_joints=range(self.robot.num_actuated_joints), robot=self.robot, optimize_q=True
                     )
                     # Preserve the configured mask/depth fields, changing only its q parameterization.
                     task.__dict__.update(template.__dict__)
                     templates[i] = task
-            if not any(isinstance(t, MaskAlignmentOffsetTask) for t in templates):
-                raise ValueError("optimize_q needs a MaskAlignmentNormalEqTask")
+            if not any(isinstance(t, MaskAlignmentOffsetCost) for t in templates):
+                raise ValueError("optimize_q needs a MaskAlignmentNormalEqCost")
         for template in templates:  # model offsets are variables their mask term declares
             named.update(template.initial_vars(first_num_candidates, self._wp_device))
         self._initial_var = VarValues(named)
         self._nominal_var = self._initial_var.clone()  # each restart starts every variable from here
-        stage_terms: List[List[ResidualTask]] = []
+        stage_terms: List[List[ResidualCost]] = []
         self._keypoint_solver = None
         if target_keypoints is not None and (not self.config.optimize_q or not keypoint_links):
             raise ValueError("keypoints require optimize_q and keypoint_links")
 
-        # --- rank observations ---
-        # rank by robot-mask area (= information content); coarse stages slice the top-K
+        # --- rank observations by robot-mask area, so coarse stages can take the top K ---
         if target_masks is not None:
             areas = target_masks.sum(dim=(1, 2))
         else:
@@ -376,11 +377,11 @@ class HandEyeCalibrator:
                 ctx.LINK_INDICES: link_indices,
                 ctx.T_MOUNT_BASE: None if T_mount_base is None else T_mount_base[obs_idx],
             }
-            terms: List[ResidualTask] = []
+            terms: List[ResidualCost] = []
             for template in templates:
                 if template.active:
                     task = copy.copy(template)
-                    if isinstance(task, MaskAlignmentNormalEqTask):
+                    if isinstance(task, MaskAlignmentNormalEqCost):
                         task.normalize_by_union = self.config.candidate_metric == "iou" and ds > 1
                         task._optimize_camera = self.config.optimize_camera
                         task._contour_geometry = ds == 1
@@ -389,7 +390,7 @@ class HandEyeCalibrator:
                         terms.append(task)
             if target_keypoints is not None:
                 terms.append(
-                    KeypointAlignmentTask(
+                    KeypointAlignmentCost(
                         self.robot,
                         cast(List[str], keypoint_links),
                         target_keypoints[obs_idx] / ds,
@@ -406,7 +407,7 @@ class HandEyeCalibrator:
         # --- keypoint initialization ---
         if target_keypoints is not None and self.config.keypoint_warmup_iters:
             # Guide half the global hypotheses; retain raw image modes for uncertain or missing keypoints.
-            term = KeypointAlignmentTask(
+            term = KeypointAlignmentCost(
                 self.robot,
                 cast(List[str], keypoint_links),
                 target_keypoints,
@@ -441,7 +442,7 @@ class HandEyeCalibrator:
             active = np.ones(self._initial_var.tangent_dim, dtype=np.float32)
             active[:6] = 0
             if not active.any():
-                raise ValueError("enable optimize_q, optimize_camera or a model-offset task")
+                raise ValueError("enable optimize_q, optimize_camera or a model-offset term")
         self._solver = PopulationSolver(
             terms=stage_terms,
             config=self.config.solver,
@@ -475,33 +476,22 @@ class HandEyeCalibrator:
         target_keypoints: Optional[torch.Tensor] = None,
         keypoint_weights: Optional[torch.Tensor] = None,
     ) -> Float[torch.Tensor, "4 4"]:
-        """Solve camera extrinsics from `initial_extrinsic`.
-
-        Lifecycle:
-            1. Build the solver for new observations, or reuse stored data.
-            2. Reset variables and sample camera or joint candidates.
-            3. Optionally initialize q from keypoints, then run native population LM.
-            4. Retain the best result and restart if mask mismatch remains high.
-
-        Data:
-        - Any target supplied: replace data and rebuild the solver.
-        - No targets supplied: reuse stored data.
+        """Solve camera extrinsics from `initial_extrinsic`, reusing the stored observations when no targets are given.
 
         Args:
             initial_extrinsic: Initial OpenCV `T_camera_base` or mounted-camera `T_camera_mount`, `[4,4]`.
             target_masks: Robot silhouette masks `[N, H, W]` in `[0, 1]`.
             target_depths: Robot-only depth maps `[N, H, W]` in meters, 0 = invalid.
             observation_weights: Optional nonnegative objective weights `[N]`.
-            q: Known `[N,num_dofs]`, or one initial `[num_dofs]` shared across views with `optimize_q`; None uses midpoints.
+            q: Known `[N,num_dofs]`, or one initial `[num_dofs]` for all views with `optimize_q`; None uses midpoints.
             T_mount_base: Per-sample mount pose `[N, 4, 4]` (mounted camera).
             keypoint_links: Optional link-frame origins to project, with optimize_q.
             target_keypoints: Their observed pixels `[N,P,2]`. NaNs mark missing points.
             keypoint_weights: Optional nonnegative confidence weights `[N,P]`.
 
         Returns:
-            Optimized extrinsic `[4,4]` on the input device; `last_q` stores fitted q and `last_var` includes model offsets.
+            Optimized extrinsic `[4,4]` on the input device; `last_q` has fitted q, `last_var` includes model offsets.
         """
-
         with _torch_warp_stream(initial_extrinsic.device):
             # --- prepare observations ---
             if target_masks is not None or target_depths is not None:
@@ -549,7 +539,7 @@ class HandEyeCalibrator:
 
                 twists_np = np.zeros((first_num_candidates, 6), dtype=np.float32)
                 if first_num_candidates > 1 and self.config.optimize_camera:
-                    # Sample direction and [0.5, 1.0] × noise magnitude; Gaussian magnitudes cluster near zero.
+                    # Sample direction and [0.5, 1.0] x noise magnitude; Gaussian magnitudes cluster near zero.
                     n = first_num_candidates - 1
                     t_dirs = self._rng.standard_normal((n, 3)).astype(np.float32)
                     t_dirs /= np.linalg.norm(t_dirs, axis=1, keepdims=True) + 1e-12
@@ -575,7 +565,11 @@ class HandEyeCalibrator:
                     radius = self.config.candidate_noise_q
                     scale = upper - lower if radius is None else np.full_like(lower, 2 * radius)
                     sampler = RobertsSampler(
-                        first_num_candidates, scale, seed=int(self._rng.integers(10000)), device=self._wp_device
+                        first_num_candidates,
+                        scale,
+                        seed=int(self._rng.integers(10000)),
+                        device=self._wp_device,
+                        var_key=VarKey.QPOS_OFFSET,
                     )
                     state = cast(RobotState, self._initial_var.get(VarKey.QPOS_OFFSET))
                     noise = wp.empty_like(state.q)

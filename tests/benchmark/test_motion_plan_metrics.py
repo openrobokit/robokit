@@ -107,7 +107,8 @@ class TestMotionPlanMetrics:
             row["success"] = False
         result = benchmark.summarize([rows], "overall")
         assert result["sr"] == 0.0
-        assert np.isnan(result["motion"]) and np.isnan(result["velocity"])
+        assert np.isnan(result["motion"])
+        assert np.isnan(result["velocity"])
         assert np.isnan(result["time_mean_ci95"])
         assert np.isfinite(result["time_mean"])
 

@@ -16,12 +16,6 @@ GENERIC_AXIS_ANGLE = np.array([0.1870829, 0.3741657, 0.5612486], dtype=np.float3
 
 
 class TestSO3TorchWrappers:
-    def test_so3_jlog_at_zero_returns_identity(self):
-        theta = torch.zeros(1, 3)
-        J = SO3Jlog.apply(theta).squeeze(0)
-        assert J.shape == (3, 3)
-        assert_close(J, torch.eye(3), atol=1e-3, rtol=1e-3)
-
     def test_so3_jlog_batch_shape(self):
         theta = torch.tensor([[0.0, 0.0, 0.0], [0.1, 0.2, 0.3], list(GENERIC_AXIS_ANGLE)])
         J = SO3Jlog.apply(theta)

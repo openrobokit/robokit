@@ -1,0 +1,124 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  hand_base_link:
+  - index_intermediate  # Always
+  - index_proximal  # Adjacent
+  - middle_intermediate  # Always
+  - middle_proximal  # Adjacent
+  - pinky_intermediate  # Always
+  - pinky_proximal  # Adjacent
+  - ring_intermediate  # Always
+  - ring_proximal  # Adjacent
+  - thumb_proximal  # Always
+  - thumb_proximal_base  # Adjacent
+  index_intermediate:
+  - middle_intermediate  # Default
+  - middle_proximal  # Default
+  - pinky_intermediate  # Never
+  - pinky_proximal  # Never
+  - ring_intermediate  # Never
+  - ring_proximal  # Never
+  index_proximal:
+  - index_intermediate  # Adjacent
+  - middle_intermediate  # Default
+  - middle_proximal  # Always
+  - pinky_intermediate  # Never
+  - pinky_proximal  # Never
+  - ring_intermediate  # Never
+  - ring_proximal  # Never
+  link1:
+  - link2  # Adjacent
+  - link3  # Default
+  - link6  # Default
+  link2:
+  - link3  # Adjacent
+  - link4  # Default
+  - link5  # Default
+  - link6  # Default
+  link3:
+  - link4  # Adjacent
+  - link5  # Default
+  - link7  # Never
+  link4:
+  - link5  # Adjacent
+  link5:
+  - link6  # Adjacent
+  link6:
+  - hand_base_link  # Adjacent
+  - index_intermediate  # Never
+  - index_proximal  # Never
+  - link7  # Adjacent
+  - middle_intermediate  # Never
+  - middle_proximal  # Never
+  - pinky_intermediate  # Never
+  - pinky_proximal  # Never
+  - ring_intermediate  # Never
+  - ring_proximal  # Never
+  - thumb_distal  # Never
+  - thumb_intermediate  # Never
+  - thumb_proximal  # Never
+  - thumb_proximal_base  # Never
+  link7:
+  - hand_base_link  # Adjacent
+  - index_intermediate  # Never
+  - index_proximal  # Adjacent
+  - middle_intermediate  # Never
+  - middle_proximal  # Adjacent
+  - pinky_intermediate  # Never
+  - pinky_proximal  # Adjacent
+  - ring_intermediate  # Never
+  - ring_proximal  # Adjacent
+  - thumb_distal  # Never
+  - thumb_intermediate  # Never
+  - thumb_proximal  # Never
+  - thumb_proximal_base  # Adjacent
+  link_base:
+  - link1  # Adjacent
+  - link6  # Default
+  middle_intermediate:
+  - pinky_intermediate  # Never
+  - pinky_proximal  # Never
+  - ring_intermediate  # Default
+  - ring_proximal  # Default
+  middle_proximal:
+  - middle_intermediate  # Adjacent
+  - pinky_intermediate  # Never
+  - pinky_proximal  # Never
+  - ring_intermediate  # Default
+  - ring_proximal  # Always
+  pinky_proximal:
+  - pinky_intermediate  # Adjacent
+  ring_intermediate:
+  - pinky_proximal  # Default
+  ring_proximal:
+  - pinky_proximal  # Always
+  - ring_intermediate  # Adjacent
+  thumb_distal:
+  - pinky_intermediate  # Never
+  - pinky_proximal  # Never
+  - ring_intermediate  # Never
+  - ring_proximal  # Never
+  thumb_intermediate:
+  - pinky_intermediate  # Never
+  - pinky_proximal  # Never
+  - thumb_distal  # Adjacent
+  thumb_proximal:
+  - index_proximal  # Never
+  - middle_proximal  # Never
+  - pinky_proximal  # Never
+  - ring_proximal  # Never
+  - thumb_distal  # Never
+  - thumb_intermediate  # Adjacent
+  thumb_proximal_base:
+  - index_intermediate  # Never
+  - index_proximal  # Never
+  - middle_intermediate  # Never
+  - middle_proximal  # Never
+  - pinky_intermediate  # Never
+  - pinky_proximal  # Never
+  - ring_intermediate  # Never
+  - ring_proximal  # Never
+  - thumb_distal  # Never
+  - thumb_intermediate  # Never
+  - thumb_proximal  # Adjacent

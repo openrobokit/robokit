@@ -3,10 +3,10 @@
 from dataclasses import dataclass, field, replace
 from typing import List, Literal, Optional, Sequence
 
-from robokit.helpers.hand_eye_calibration.mask_alignment_task import MaskAlignmentNormalEqTask
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.helpers.hand_eye_calibration.mask_alignment_cost import MaskAlignmentNormalEqCost
+from robokit.opt.lm.optimizer import LMOptimizerConfig
+from robokit.opt.optimizer import ResidualCost
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
-from robokit.terms.task import ResidualTask
 
 
 @dataclass
@@ -62,8 +62,8 @@ class HandEyeCalibratorConfig:
 
     levels: Sequence[PyramidLevel] = field(default_factory=_default_levels)
     """Coarse-to-fine levels, one per solver segment."""
-    terms: Sequence[ResidualTask] = field(default_factory=lambda: [MaskAlignmentNormalEqTask()])
-    """Cost terms; each walks `levels` itself. `MaskAlignmentOffsetTask` also calibrates the kinematic model."""
+    terms: Sequence[ResidualCost] = field(default_factory=lambda: [MaskAlignmentNormalEqCost()])
+    """Cost terms; each walks `levels` itself. `MaskAlignmentOffsetCost` also calibrates the kinematic model."""
     solver: PopulationSolverConfig = field(default_factory=_default_solver)
     """One segment per level; native final ranking returns the best candidate."""
     candidate_noise_t: float = 0.35
@@ -81,7 +81,7 @@ class HandEyeCalibratorConfig:
     optimize_camera: bool = True
     """Optimize the camera extrinsic; False keeps the supplied extrinsic fixed."""
     candidate_noise_q: Optional[float] = None
-    """Joint sampling radius in radians/meters; None samples the full finite joint limits. Candidate 0 keeps initial q."""
+    """Joint sampling radius in rad/m; None samples the full finite joint limits. Candidate 0 keeps initial q."""
     keypoint_weight: float = 0.03
     """Relative weight of optional 2D link-origin observations."""
     keypoint_sigma: float = 8.0
@@ -124,7 +124,7 @@ class QposTrajectoryCalibratorConfig:
     )
     """Unknown-qpos frame initialization; cameras stay fixed during initialization."""
     initialization_frames: Optional[int] = None
-    """Limit broad frame searches to this many visible frames; interpolate before fitting every frame. None searches all."""
+    """Limit broad frame searches to this many visible frames; interpolate, then fit every frame. None searches all."""
     initialization_paths: int = 1
     """Alternative initial pose branches to rank against every source mask before refinement."""
     initialization_repairs: int = 0

@@ -29,7 +29,8 @@ To work on RoboKit itself, follow the [Development Guide](../dev.md#setup).
 | Extra | What it adds |
 | --- | --- |
 | `mj` | MJCF loading (assembly needs mujoco 3.3.4+, Python 3.9+). |
-| `mjwarp` | MuJoCo Warp for SimMPC (Python 3.10+). |
+| `mjwarp` | MuJoCo Warp for SimMPC, with a `pt-*` extra (Python 3.10+). |
+| `newton` | Newton 1.8, the `newton` physics backend and USD scenes (`robokit.sim.usd_scene`, Python 3.10+). |
 | `pt-cu126`, `pt-cu118`, `pt-cu128`, `pt-cpu` | PyTorch for your CUDA toolkit. |
 
 The mask-alignment term and camera calibration also need `nvdiffrast` built for your exact PyTorch and CUDA, such as

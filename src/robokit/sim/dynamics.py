@@ -12,10 +12,11 @@ import mujoco  # pyright: ignore[reportMissingImports]
 import numpy as np
 import warp as wp
 
+from robokit.costs.cost import VarKey
+from robokit.costs.simulation.sim_context import SimContext, sim_context
 from robokit.opt.ilqr_optimizer import Dynamics
+from robokit.opt.optimizer import Context
 from robokit.opt.var_values import Var, VarValues, VectorVar
-from robokit.terms.simulation.sim_context import sim_context
-from robokit.terms.task import Context
 from robokit.types import ArrayLike
 from robokit.utils.warp_utils import gather, masked_copy, wp_device_type
 from robokit.xform.warp.rotation_conversions import (
@@ -97,8 +98,9 @@ class QposVar(Var):
 
     Example:
         >>> import mujoco
-        >>> model = mujoco.MjModel.from_xml_string("<mujoco><worldbody><body><freejoint/><geom size='1'/></body>"
-        ...                                        "</worldbody></mujoco>")
+        >>> model = mujoco.MjModel.from_xml_string(
+        ...     "<mujoco><worldbody><body><freejoint/><geom size='1'/></body></worldbody></mujoco>"
+        ... )
         >>> q = QposVar(wp.array([[0, 0, 0, 1, 0, 0, 0]], dtype=float), model)
         >>> v = wp.array([[1, 0, 0, 0, 0, np.pi / 2]], dtype=float)  # 1 m along x, a quarter turn about z
         >>> p = q.integrate(v)
@@ -113,7 +115,7 @@ class QposVar(Var):
         for j in range(model.njnt):
             a, d, kind = model.jnt_qposadr[j], model.jnt_dofadr[j], model.jnt_type[j]
             if kind == mujoco.mjtJoint.mjJNT_FREE:
-                lin, quat = lin + [(a + i, d + i) for i in range(3)], quat + [(a + 3, d + 3)]
+                lin, quat = lin + [(a + i, d + i) for i in range(3)], [*quat, (a + 3, d + 3)]
             elif kind == mujoco.mjtJoint.mjJNT_BALL:
                 quat.append((a, d))
             else:
@@ -186,17 +188,19 @@ class SimDynamics(Dynamics):
     Example:
         >>> # xdoctest: +REQUIRES(module:mujoco_warp)
         >>> import mujoco, numpy as np
-        >>> from robokit.sim import MjWarpSim
+        >>> from robokit.sim import build_sim
         >>> xml = '<mujoco><worldbody><body><joint name="x" type="slide" axis="1 0 0"/>'
         >>> xml += '<geom size=".1"/></body></worldbody>'
         >>> model = mujoco.MjModel.from_xml_string(xml + '<actuator><motor joint="x"/></actuator></mujoco>')
-        >>> dynamics = SimDynamics(MjWarpSim(model, 1))
+        >>> dynamics = SimDynamics(build_sim(model, "mjwarp", 1))
         >>> x = dynamics.build_state(np.zeros((2, 1)), np.array([[0.0], [1.0]]))
         >>> x_next = x.clone()
         >>> dynamics.step(x, wp.zeros((2, 1), dtype=float), x_next)
         >>> x_next.get(SimKey.QPOS).qpos.numpy()[:, 0].astype(float).round(4).tolist()  # 1 m/s for one 2 ms step
         [0.0, 0.002]
     """
+
+    state_key, action_key = VarKey.STATE, VarKey.ACTION
 
     def __init__(self, sim: Any, steps_per_knot: int = 1):
         from robokit.sim import _mjwarp_sort  # here, so that the module imports without MuJoCo Warp
@@ -222,9 +226,17 @@ class SimDynamics(Dynamics):
                 sim.data.contact.geomcollisionid.zero_()
         return self._sims[key]
 
-    def get_context(self, batch_size: int, finite_differences: bool = False) -> Dict[Context, Any]:
-        """The simulation terms' context (`sim_context`) of the worlds that step `batch_size` states."""
-        return sim_context(self._get_sim(batch_size, finite_differences))
+    def get_context(
+        self, batch_size: int, clock: wp.array, num_instances: int, row_steps: Optional[wp.array] = None
+    ) -> Dict[Context, Any]:
+        """The simulation terms' context (`SimContext`) of the worlds that step `batch_size` states."""
+        fd = row_steps is not None
+        context = {**sim_context(self._get_sim(batch_size, fd)), SimContext.CLOCK: clock}
+        context[SimContext.NUM_INSTANCES] = num_instances
+        context[SimContext.WORLDS_PER_INSTANCE] = 1 if fd else batch_size // num_instances
+        if fd:
+            context[SimContext.WORLD_STEPS] = row_steps
+        return context
 
     def build_state(self, qpos: ArrayLike, qvel: ArrayLike, act: Optional[ArrayLike] = None) -> VarValues:
         """A `VarValues` state keyed by `SimKey`.
@@ -242,7 +254,8 @@ class SimDynamics(Dynamics):
 
     def step(self, x: Var, u: wp.array, x_next: Var, finite_differences: bool = False):
         """`Dynamics.step`; then the worlds' `sensordata` is that of `x`, the rest that of `x_next`."""
-        assert isinstance(x, VarValues) and isinstance(x_next, VarValues)
+        assert isinstance(x, VarValues)
+        assert isinstance(x_next, VarValues)
         sim = self._get_sim(x.batch_size, finite_differences)
         fresh = x is not self._last or sim is not self._sim  # a step that continues the last keeps its warm start
         for key in [k for k in SimKey if k in x] if fresh else ():  # a fresh start: its states, a cold solver

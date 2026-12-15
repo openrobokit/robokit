@@ -1,0 +1,249 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  right_index_link_0:
+  - right_index_link_1  # Adjacent
+  - right_index_link_2  # Never
+  - right_index_link_3  # Never
+  - right_index_tactile_link_0  # Adjacent
+  - right_index_tactile_link_1  # Never
+  - right_index_tactile_link_2  # Never
+  - right_middle_link_0  # Never
+  - right_middle_link_2  # Never
+  - right_middle_link_3  # Never
+  - right_middle_tactile_link_1  # Never
+  - right_middle_tactile_link_2  # Never
+  - right_ring_link_0  # Never
+  - right_ring_link_1  # Never
+  - right_ring_link_2  # Never
+  - right_ring_link_3  # Never
+  - right_ring_tactile_link_0  # Never
+  - right_ring_tactile_link_1  # Never
+  - right_ring_tactile_link_2  # Never
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_index_link_1:
+  - right_index_link_2  # Adjacent
+  - right_index_link_3  # Default
+  - right_index_tactile_link_0  # Adjacent
+  - right_index_tactile_link_1  # Adjacent
+  - right_index_tactile_link_2  # Default
+  - right_middle_link_1  # Default
+  - right_middle_link_2  # Default
+  - right_middle_link_3  # Default
+  - right_middle_tactile_link_0  # Default
+  - right_middle_tactile_link_1  # Default
+  - right_ring_link_0  # Never
+  - right_ring_tactile_link_0  # Never
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_index_link_2:
+  - right_index_link_3  # Adjacent
+  - right_index_tactile_link_0  # Adjacent
+  - right_index_tactile_link_1  # Adjacent
+  - right_index_tactile_link_2  # Adjacent
+  - right_middle_link_0  # Never
+  - right_middle_link_1  # Default
+  - right_middle_link_2  # Default
+  - right_middle_link_3  # Default
+  - right_middle_tactile_link_0  # Default
+  - right_middle_tactile_link_1  # Default
+  - right_middle_tactile_link_2  # Default
+  - right_ring_link_0  # Never
+  - right_ring_link_2  # Default
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_index_link_3:
+  - right_index_tactile_link_1  # Adjacent
+  - right_index_tactile_link_2  # Adjacent
+  - right_middle_link_0  # Never
+  - right_middle_link_2  # Default
+  - right_ring_link_0  # Never
+  - right_ring_tactile_link_0  # Never
+  - right_thumb_link_0  # Never
+  right_index_tactile_link_0:
+  - right_middle_link_1  # Default
+  - right_middle_link_2  # Default
+  - right_middle_tactile_link_0  # Default
+  - right_ring_link_0  # Never
+  - right_ring_link_1  # Never
+  - right_ring_link_3  # Never
+  - right_ring_tactile_link_0  # Never
+  - right_ring_tactile_link_1  # Never
+  - right_ring_tactile_link_2  # Never
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_index_tactile_link_1:
+  - right_index_tactile_link_0  # Adjacent
+  - right_middle_link_0  # Never
+  - right_middle_link_1  # Default
+  - right_middle_link_2  # Default
+  - right_middle_tactile_link_1  # Default
+  - right_ring_link_0  # Never
+  - right_ring_tactile_link_0  # Never
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_index_tactile_link_2:
+  - right_index_tactile_link_1  # Adjacent
+  - right_middle_link_0  # Never
+  - right_middle_link_2  # Default
+  - right_middle_tactile_link_2  # Default
+  - right_ring_link_0  # Never
+  - right_ring_tactile_link_0  # Never
+  - right_thumb_link_0  # Never
+  right_middle_link_0:
+  - right_middle_link_1  # Adjacent
+  - right_middle_link_2  # Never
+  - right_middle_link_3  # Never
+  - right_middle_tactile_link_0  # Adjacent
+  - right_middle_tactile_link_1  # Never
+  - right_middle_tactile_link_2  # Never
+  - right_ring_link_0  # Never
+  - right_ring_link_2  # Never
+  - right_ring_link_3  # Never
+  - right_ring_tactile_link_1  # Never
+  - right_ring_tactile_link_2  # Never
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  - right_thumb_link_2  # Never
+  - right_thumb_tactile_link_0  # Never
+  right_middle_link_1:
+  - right_middle_link_2  # Adjacent
+  - right_middle_link_3  # Default
+  - right_middle_tactile_link_0  # Adjacent
+  - right_middle_tactile_link_1  # Adjacent
+  - right_middle_tactile_link_2  # Default
+  - right_ring_link_1  # Default
+  - right_ring_link_2  # Default
+  - right_ring_link_3  # Default
+  - right_ring_tactile_link_0  # Default
+  - right_ring_tactile_link_1  # Default
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  - right_thumb_tactile_link_0  # Never
+  right_middle_link_2:
+  - right_middle_link_3  # Adjacent
+  - right_middle_tactile_link_0  # Adjacent
+  - right_middle_tactile_link_1  # Adjacent
+  - right_middle_tactile_link_2  # Adjacent
+  - right_ring_link_0  # Never
+  - right_ring_link_1  # Default
+  - right_ring_link_2  # Default
+  - right_ring_link_3  # Default
+  - right_ring_tactile_link_0  # Default
+  - right_ring_tactile_link_1  # Default
+  - right_ring_tactile_link_2  # Default
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_middle_link_3:
+  - right_middle_tactile_link_1  # Adjacent
+  - right_middle_tactile_link_2  # Adjacent
+  - right_ring_link_0  # Never
+  - right_ring_link_2  # Default
+  - right_thumb_link_0  # Never
+  right_middle_tactile_link_0:
+  - right_ring_link_1  # Default
+  - right_ring_link_2  # Default
+  - right_ring_tactile_link_0  # Default
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_middle_tactile_link_1:
+  - right_middle_tactile_link_0  # Adjacent
+  - right_ring_link_0  # Never
+  - right_ring_link_1  # Default
+  - right_ring_link_2  # Default
+  - right_ring_tactile_link_1  # Default
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_middle_tactile_link_2:
+  - right_middle_tactile_link_1  # Adjacent
+  - right_ring_link_0  # Never
+  - right_ring_link_2  # Default
+  - right_ring_tactile_link_2  # Default
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_palm_link:
+  - right_index_link_0  # Adjacent
+  - right_index_link_1  # Always
+  - right_index_link_2  # Always
+  - right_index_tactile_link_0  # Always
+  - right_index_tactile_link_1  # Default
+  - right_middle_link_0  # Adjacent
+  - right_middle_link_1  # Always
+  - right_middle_link_2  # Always
+  - right_middle_link_3  # Default
+  - right_middle_tactile_link_0  # Always
+  - right_middle_tactile_link_1  # Always
+  - right_ring_link_0  # Adjacent
+  - right_ring_link_1  # Always
+  - right_ring_link_2  # Always
+  - right_ring_tactile_link_0  # Always
+  - right_ring_tactile_link_1  # Default
+  - right_thumb_link_0  # Adjacent
+  - right_thumb_link_1  # Always
+  - right_thumb_link_2  # Default
+  right_ring_link_0:
+  - right_ring_link_1  # Adjacent
+  - right_ring_link_2  # Never
+  - right_ring_link_3  # Never
+  - right_ring_tactile_link_0  # Adjacent
+  - right_ring_tactile_link_1  # Never
+  - right_ring_tactile_link_2  # Never
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  - right_thumb_link_2  # Never
+  - right_thumb_tactile_link_0  # Never
+  right_ring_link_1:
+  - right_ring_link_2  # Adjacent
+  - right_ring_link_3  # Default
+  - right_ring_tactile_link_0  # Adjacent
+  - right_ring_tactile_link_1  # Adjacent
+  - right_ring_tactile_link_2  # Default
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  - right_thumb_tactile_link_0  # Never
+  right_ring_link_2:
+  - right_ring_link_3  # Adjacent
+  - right_ring_tactile_link_0  # Adjacent
+  - right_ring_tactile_link_1  # Adjacent
+  - right_ring_tactile_link_2  # Adjacent
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_ring_link_3:
+  - right_ring_tactile_link_1  # Adjacent
+  - right_ring_tactile_link_2  # Adjacent
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_ring_tactile_link_0:
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  - right_thumb_tactile_link_0  # Never
+  right_ring_tactile_link_1:
+  - right_ring_tactile_link_0  # Adjacent
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  - right_thumb_tactile_link_0  # Never
+  right_ring_tactile_link_2:
+  - right_ring_tactile_link_1  # Adjacent
+  - right_thumb_link_0  # Never
+  - right_thumb_link_1  # Never
+  right_thumb_link_0:
+  - right_thumb_link_1  # Adjacent
+  - right_thumb_link_2  # Never
+  - right_thumb_link_3  # Never
+  - right_thumb_tactile_link_0  # Never
+  - right_thumb_tactile_link_1  # Never
+  right_thumb_link_1:
+  - right_thumb_link_2  # Adjacent
+  - right_thumb_link_3  # Never
+  - right_thumb_tactile_link_0  # Adjacent
+  - right_thumb_tactile_link_1  # Never
+  right_thumb_link_2:
+  - right_thumb_link_3  # Adjacent
+  - right_thumb_tactile_link_0  # Adjacent
+  - right_thumb_tactile_link_1  # Adjacent
+  right_thumb_link_3:
+  - right_thumb_tactile_link_0  # Adjacent
+  - right_thumb_tactile_link_1  # Adjacent
+  right_thumb_tactile_link_1:
+  - right_thumb_tactile_link_0  # Adjacent

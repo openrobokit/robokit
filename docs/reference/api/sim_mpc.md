@@ -4,14 +4,16 @@
 ::: robokit.helpers.sim_mpc.SimMPCConfig
 ::: robokit.helpers.sim_mpc.CartesianControl
 ::: robokit.helpers.sim_mpc.sim_context
+::: robokit.mdp.actions.ReferenceTarget
+::: robokit.mdp.rewards.CostReward
 
 ::: robokit.sim.Sim
-::: robokit.sim.MjWarpSim
+::: robokit.sim.build_sim
 
-::: robokit.terms.SimContext
-::: robokit.terms.StateTask
-::: robokit.terms.SensorTask
-::: robokit.terms.ControlTask
-::: robokit.terms.AlignTask
-::: robokit.terms.ContactTask
-::: robokit.terms.GraspTask
+::: robokit.costs.SimContext
+::: robokit.costs.StateCost
+::: robokit.costs.SensorCost
+::: robokit.costs.ControlCost
+::: robokit.costs.AlignCost
+::: robokit.costs.ContactCost
+::: robokit.costs.GraspCost

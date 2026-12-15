@@ -1,0 +1,71 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  base_link:
+  - head_pitch_link  # Never
+  - left_foot_roll_link  # Never
+  - left_shank_pitch_link  # Never
+  - left_thigh_yaw_link  # Never
+  - left_upper_arm_roll_link  # Never
+  - left_upper_arm_yaw_link  # Never
+  - right_foot_pitch_link  # Never
+  - right_shank_pitch_link  # Never
+  - right_thigh_yaw_link  # Never
+  - right_upper_arm_roll_link  # Never
+  - right_upper_arm_yaw_link  # Never
+  - torso_link  # Never
+  - waist_yaw_link  # Adjacent
+  head_pitch_link:
+  - left_thigh_yaw_link  # Never
+  - left_upper_arm_roll_link  # Never
+  - right_thigh_yaw_link  # Never
+  - right_upper_arm_roll_link  # Never
+  left_hand_yaw_link:
+  - left_dummy_hand_link  # Never
+  left_shank_pitch_link:
+  - left_foot_roll_link  # Never
+  left_thigh_yaw_link:
+  - left_foot_roll_link  # Never
+  - left_shank_pitch_link  # Adjacent
+  left_upper_arm_roll_link:
+  - left_dummy_hand_link  # Never
+  - left_hand_yaw_link  # Never
+  - left_thigh_yaw_link  # Never
+  - left_upper_arm_yaw_link  # Adjacent
+  - right_thigh_yaw_link  # Never
+  left_upper_arm_yaw_link:
+  - left_dummy_hand_link  # Never
+  - left_hand_yaw_link  # Never
+  right_hand_yaw_link:
+  - dummy_right_hand_link  # Never
+  right_shank_pitch_link:
+  - right_foot_pitch_link  # Adjacent
+  right_thigh_yaw_link:
+  - left_thigh_yaw_link  # Never
+  - right_foot_pitch_link  # Never
+  - right_shank_pitch_link  # Adjacent
+  right_upper_arm_roll_link:
+  - dummy_right_hand_link  # Never
+  - left_thigh_yaw_link  # Never
+  - left_upper_arm_roll_link  # Never
+  - left_upper_arm_yaw_link  # Never
+  - right_hand_yaw_link  # Never
+  - right_thigh_yaw_link  # Never
+  - right_upper_arm_yaw_link  # Adjacent
+  right_upper_arm_yaw_link:
+  - dummy_right_hand_link  # Never
+  - left_upper_arm_roll_link  # Never
+  - right_hand_yaw_link  # Never
+  torso_link:
+  - head_pitch_link  # Never
+  - left_upper_arm_roll_link  # Never
+  - right_upper_arm_roll_link  # Never
+  waist_yaw_link:
+  - head_pitch_link  # Never
+  - left_thigh_yaw_link  # Never
+  - left_upper_arm_roll_link  # Never
+  - left_upper_arm_yaw_link  # Never
+  - right_thigh_yaw_link  # Never
+  - right_upper_arm_roll_link  # Never
+  - right_upper_arm_yaw_link  # Never
+  - torso_link  # Never

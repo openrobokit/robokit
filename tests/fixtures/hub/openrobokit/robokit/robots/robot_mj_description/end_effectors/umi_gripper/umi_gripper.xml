@@ -1,0 +1,128 @@
+<mujoco model="umi_gripper">
+  <compiler angle="radian" texturedir="assets"/>
+
+  <option impratio="10" integrator="implicitfast" cone="elliptic" noslip_iterations="2"/>
+
+  <default>
+    <default class="umi_gripper">
+      <joint armature="0.1" frictionloss="0.1"/>
+      <general input="pos" biastype="affine" gainprm="1000" biasprm="0 -1000"/>
+      <default class="screw">
+        <geom size="0.0035 0.0035 0.01" type="cylinder" contype="0" conaffinity="0" material="black"/>
+      </default>
+      <default class="gripper_slide">
+        <joint type="slide" range="-1.2 1.2" damping="0.1"/>
+        <general ctrlrange="-1.2 1.2" gainprm="100" biasprm="0 -100 1"/>
+      </default>
+      <default class="gripper_hinge">
+        <joint range="-31.415 31.415" damping="10.1"/>
+        <general ctrlrange="-3.1415 3.1415" gainprm="10" biasprm="0 -10 0.1"/>
+      </default>
+      <default class="finger_slide">
+        <joint type="slide" stiffness="100" range="0 0.05" damping="10.1"/>
+      </default>
+      <default class="finger_actuator">
+        <general ctrlrange="0 0.05"/>
+      </default>
+      <default class="gripper_actuator">
+        <general ctrlrange="-1.2 1.2" gainprm="100" biasprm="0 -100 1"/>
+      </default>
+      <default class="gripper_rot_actuator">
+        <general ctrlrange="-3.1415 3.1415" gainprm="10" biasprm="0 -10 0.1"/>
+      </default>
+      <default class="visual">
+        <geom contype="0" conaffinity="0" group="2" density="0"/>
+      </default>
+      <default class="collision">
+        <geom group="3"/>
+      </default>
+      <default class="marker">
+        <geom size="0.009 0.009 1e-05" type="box" contype="0" conaffinity="0" material="white"/>
+      </default>
+      <default class="finger_holder_geom">
+        <geom contype="0" conaffinity="0" group="1" density="0" material="white"/>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <material name="Right_Aruco_Base_Sticker"/>
+    <material name="Left_Aruco_Base_Sticker"/>
+    <material name="mirror" texrepeat="5 5" reflectance="1" rgba="0 0 0 1"/>
+    <material name="white"/>
+    <material name="gray" rgba="0.15 0.15 0.15 1"/>
+    <material name="light_gray" rgba="0.6 0.6 0.6 1"/>
+    <material name="orange" rgba="0.92 0.68 0.24 1"/>
+    <material name="black" rgba="0 0 0 1"/>
+  </asset>
+
+  <worldbody>
+    <body pos="0 0 0.11" quat="-0.707107 0.707107 0 0">
+      <joint name="gripper_joint_x" class="gripper_slide" axis="1 0 0"/>
+      <joint name="gripper_joint_y" class="gripper_slide"/>
+      <joint name="gripper_joint_z" class="gripper_slide" axis="0 -1 0"/>
+      <joint name="gripper_joint_rx" class="gripper_hinge" axis="1 0 0"/>
+      <joint name="gripper_joint_ry" class="gripper_hinge"/>
+      <joint name="gripper_joint_rz" class="gripper_hinge" axis="0 -1 0"/>
+      <geom name="linear_guide_rail" class="visual" size="0.08 0.003 0.004" pos="0 -0.002 0.062" type="box" material="light_gray"/>
+      <geom name="left_mirror" class="visual" size="0.03 0.0187 0.0001" pos="-0.069 -0.057 0.04" quat="0.828106 0 0.560572 0" type="box" material="mirror"/>
+      <geom name="right_mirror" class="visual" size="0.03 0.0187 0.0001" pos="0.069 -0.057 0.04" quat="0.828106 0 -0.560572 0" type="box" material="mirror"/>
+      <geom class="visual" size="0.01 0.01 0.01" type="box" material="white"/>
+      <geom class="collision" size="0.01 0.01 0.01" type="box"/>
+      <geom name="left_center_base_screw" class="screw" pos="-0.076 -0.018 0.036" quat="-0.707107 0.707107 0 0"/>
+      <geom name="right_center_base_screw" class="screw" pos="0.076 -0.018 0.036" quat="-0.707107 0.707107 0 0"/>
+      <geom name="left_back_base_screw" class="screw" pos="-0.0137 -0.018 -0.018" quat="-0.707107 0.707107 0 0"/>
+      <geom name="right_back_base_screw" class="screw" pos="0.0137 -0.018 -0.018" quat="-0.707107 0.707107 0 0"/>
+      <geom class="visual" size="0.01 0.01 0.01" pos="0.01965 -0.07875 -0.0187" quat="0 0 -0.707107 0.707107" type="box" material="gray"/>
+      <geom class="collision" size="0.01 0.01 0.01" pos="0.01965 -0.07875 -0.0187" quat="0 0 -0.707107 0.707107" type="box"/>
+      <camera name="gripper_gopro" quat="0 1 0 0" pos="0 -0.092 0.04" fovy="155"/>
+      <body name="left_finger_holder" quat="0.707107 0.707107 0 0">
+        <inertial pos="-0.0613355 0.104073 -0.0013157" quat="0.49913 0.411547 -0.543302 0.53509" mass="0.080081" diaginertia="0.000104597 0.000102992 1.90532e-05"/>
+        <joint name="left_finger_joint" class="finger_slide" axis="1 0 0"/>
+        <geom name="left_screw_back_outside" class="screw" pos="-0.0515 0.07 0.012"/>
+        <geom name="left_screw_back_inside" class="screw" pos="-0.0615 0.07 0.012"/>
+        <geom name="left_screw_middle_outside" class="screw" pos="-0.0768 0.0835 0.012"/>
+        <geom name="left_screw_middle_inside" class="screw" pos="-0.047 0.0835 0.012"/>
+        <geom name="left_screw_front" class="screw" pos="-0.0764 0.119 0.012"/>
+        <geom name="left_rail_block" class="visual" size="0.009 0.012 0.004" pos="-0.051 0.063 0.006" type="box" material="gray"/>
+        <geom name="left_marker" class="marker" pos="-0.062 0.088 0.0164" mass="0" material="Left_Aruco_Base_Sticker"/>
+        <geom class="visual" size="0.01 0.01 0.01" type="box" material="white"/>
+        <geom class="collision" size="0.01 0.01 0.01" type="box"/>
+        <geom class="visual" size="0.01 0.01 0.01" pos="-0.041722 0.0779 -0.0159" quat="0 0 -0.707107 0.707107" type="box" material="orange"/>
+        <geom class="collision" size="0.01 0.01 0.01" pos="-0.041722 0.0779 -0.0159" quat="0 0 -0.707107 0.707107" type="box"/>
+      </body>
+      <body name="right_finger_holder" quat="0.707107 0.707107 0 0">
+        <inertial pos="0.0613353 0.104073 -0.00131574" quat="0.535092 0.543308 -0.41154 0.499127" mass="0.080081" diaginertia="0.000104597 0.000102992 1.90532e-05"/>
+        <joint name="right_finger_joint" class="finger_slide" axis="-1 0 0"/>
+        <geom name="right_screw_back_outside" class="screw" pos="0.0515 0.07 0.012"/>
+        <geom name="right_screw_back_inside" class="screw" pos="0.0615 0.07 0.012"/>
+        <geom name="right_screw_middle_outside" class="screw" pos="0.0764 0.0835 0.012"/>
+        <geom name="right_screw_middle_inside" class="screw" pos="0.047 0.0835 0.012"/>
+        <geom name="right_screw_front" class="screw" pos="0.0764 0.119 0.012"/>
+        <geom name="right_rail_block" class="visual" size="0.009 0.012 0.004" pos="0.051 0.063 0.006" type="box" material="gray"/>
+        <geom name="right_marker" class="marker" pos="0.062 0.088 0.0164" mass="0" material="Right_Aruco_Base_Sticker"/>
+        <geom class="visual" size="0.01 0.01 0.01" type="box" material="white"/>
+        <geom class="collision" size="0.01 0.01 0.01" type="box"/>
+        <geom class="visual" size="0.01 0.01 0.01" pos="0.041722 0.0779 0.0099" quat="0.707107 0.707107 0 0" type="box" material="orange"/>
+        <geom class="collision" size="0.01 0.01 0.01" pos="0.041722 0.0779 0.0099" quat="0.707107 0.707107 0 0" type="box"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <tendon>
+    <fixed name="split" springlength="0">
+      <joint joint="right_finger_joint" coef="0.5"/>
+      <joint joint="left_finger_joint" coef="0.5"/>
+    </fixed>
+  </tendon>
+
+  <actuator>
+    <general name="fingers_actuator" class="finger_actuator" tendon="split"/>
+    <general name="gripper_joint_x_act" class="gripper_actuator" joint="gripper_joint_x" biasprm="0 -100 -9.05974"/>
+    <general name="gripper_joint_y_act" class="gripper_actuator" joint="gripper_joint_y" biasprm="0 -100 -10.5307"/>
+    <general name="gripper_joint_z_act" class="gripper_actuator" joint="gripper_joint_z" biasprm="0 -100 -10.4797"/>
+    <general name="gripper_joint_rx_act" class="gripper_rot_actuator" joint="gripper_joint_rx" biasprm="0 -10 -0.201005"/>
+    <general name="gripper_joint_ry_act" class="gripper_rot_actuator" joint="gripper_joint_ry" biasprm="0 -10 -0.200698"/>
+    <general name="gripper_joint_rz_act" class="gripper_rot_actuator" joint="gripper_joint_rz" biasprm="0 -10 -0.201377"/>
+  </actuator>
+</mujoco>

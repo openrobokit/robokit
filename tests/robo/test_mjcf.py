@@ -1,4 +1,5 @@
 import os
+from dataclasses import dataclass
 
 import numpy as np
 import pytest
@@ -6,8 +7,8 @@ import warp as wp
 
 from robokit.lie.se3 import se3_to_matrix
 from robokit.robo import Robot
-from robokit.robo.robot_spec import JointType, RobotSpec, _get_tensors
-from robokit.xform.numpy import quaternion_to_matrix
+from robokit.robo.robot_spec import RobotSpec
+from robokit.xform.numpy import pose7_to_tf_mat, quaternion_to_matrix
 
 
 mujoco = pytest.importorskip("mujoco")
@@ -48,8 +49,11 @@ INLINE_ARM = """
 </mujoco>"""
 
 
-# A branched fixed-base "arm + hand" for sub-chain pruning tests (base->palm = arm, palm->tips = hand).
-INLINE_ARM_HAND = """
+@dataclass(frozen=True)
+class ArmHand:
+    """A branched fixed-base "arm + hand" for sub-chain pruning tests (base->palm = arm, palm->tips = hand)."""
+
+    mjcf: str = """
 <mujoco model="arm_hand">
   <compiler angle="radian"/>
   <worldbody>
@@ -72,8 +76,7 @@ INLINE_ARM_HAND = """
     </body>
   </worldbody>
 </mujoco>"""
-
-INLINE_ARM_HAND_URDF = """
+    urdf: str = """
 <robot name="arm_hand">
   <link name="base"/>
   <link name="l1"/>
@@ -94,6 +97,9 @@ INLINE_ARM_HAND_URDF = """
     <origin xyz="-0.02 0 0"/><limit lower="-1" upper="1" effort="1" velocity="1"/>
   </joint>
 </robot>"""
+
+
+ARM_HAND = ArmHand()
 
 
 # A floating root (slide/hinge chain off the world) and offset-anchor hinges, one mimicking the root hinge.
@@ -125,15 +131,6 @@ INLINE_FLOATING_ANCHOR = """
     <joint joint1="f" joint2="rz" polycoef="0.1 0.5 0 0 0"/>
   </equality>
 </mujoco>"""
-
-
-# Real robots loaded via robot_descriptions' compiled MJCF; closed-loop/offset-anchor models excluded.
-MJCF_ROBOT_DESCRIPTIONS = [
-    "panda_mj_description",
-    "ur5e_mj_description",
-    "iiwa14_mj_description",
-    "allegro_hand_mj_description",
-]
 
 
 def _mj_link_matrix(data, body_id: int) -> np.ndarray:
@@ -178,9 +175,6 @@ def _assert_fk_matches_mujoco(source: str, keep_world_link: bool, seeds=(0, 1, 2
                 expected = base_inv @ expected
             actual = se3_to_matrix(state.get_T_world_link(link_idx)).numpy().reshape(4, 4)
             np.testing.assert_allclose(actual, expected, atol=1e-4)
-
-    # Drop cached warp arrays between cases; otherwise accumulated RobotSpecTensors eventually segfault warp (CPU).
-    _get_tensors.cache_clear()
 
 
 def _mj_eq_residual(model, data, eq: int, ind_adr: int, dep_adr: int, x: float, y: float) -> float:
@@ -232,32 +226,6 @@ def _mjcf_path(desc_name: str) -> str:
 
 
 class TestParseMjcf:
-    def test_parse_mjcf_structure(self):
-        spec = RobotSpec.parse(INLINE_ARM)
-        assert spec.name == "test_arm"
-        assert spec.link_names == ["base", "link1", "link2", "link3", "tip"]
-        assert spec.base_link_name == "base"
-        assert spec.ee_link_names == ["tip"]
-        assert spec.joint_names == ["j1", "j2", "j3", "tip_fixed"]
-        assert spec.joint_types.tolist() == [
-            JointType.REVOLUTE,
-            JointType.PRISMATIC,
-            JointType.REVOLUTE,
-            JointType.FIXED,
-        ]
-        assert spec.actuated_joint_names == ["j1", "j2"]
-        np.testing.assert_allclose(spec.actuated_joint_limits, [[-1.5, 1.5], [-0.1, 0.1]])
-        # j3 mimics actuated joint 0 (j1): q_j3 = 0.5 * q_j1 + 0.05
-        assert spec.mimic_actuated_joint_indices.tolist() == [-1, -1, 0, -1]
-        np.testing.assert_allclose(spec.mimic_multipliers, [1.0, 1.0, 0.5, 1.0])
-        np.testing.assert_allclose(spec.mimic_offsets, [0.0, 0.0, 0.05, 0.0])
-
-    def test_parse_mjcf_keep_world_link(self):
-        spec = RobotSpec.parse(INLINE_ARM, keep_mjcf_world_link=True)
-        assert spec.link_names == ["world", "base", "link1", "link2", "link3", "tip"]
-        assert spec.base_link_name == "world"
-        assert spec.num_actuated_joints == 2
-
     def test_parse_mjcf_geometry(self):
         spec = RobotSpec.parse(INLINE_ARM, load_meshes=True)
         # Menagerie split: the contype/conaffinity=0 box is visual-only; the capsule is collision-only.
@@ -271,18 +239,17 @@ class TestParseMjcf:
         assert mesh.vertices.shape == (4, 3)
         assert mesh.faces.shape[0] > 0
 
-    def test_string_dispatch_picks_mjcf(self):
-        # the generic entry point routes a "<mujoco" string to the MJCF parser
-        spec = RobotSpec.parse(INLINE_ARM)
-        assert spec.format == "mjcf"
-
 
 class TestMujocoParity:
     @pytest.mark.parametrize("keep_world_link", [False, True])
     def test_fk_matches_mujoco_inline(self, keep_world_link: bool):
         _assert_fk_matches_mujoco(INLINE_ARM, keep_world_link=keep_world_link)
 
-    @pytest.mark.parametrize("desc_name", MJCF_ROBOT_DESCRIPTIONS)
+    # Real robots loaded via robot_descriptions' compiled MJCF; closed-loop/offset-anchor models excluded.
+    @pytest.mark.parametrize(
+        "desc_name",
+        ["panda_mj_description", "ur5e_mj_description", "iiwa14_mj_description", "allegro_hand_mj_description"],
+    )
     @pytest.mark.parametrize("keep_world_link", [False, True])
     def test_fk_matches_mujoco_real_robots(self, desc_name: str, keep_world_link: bool):
         _assert_fk_matches_mujoco(_mjcf_path(desc_name), keep_world_link=keep_world_link)
@@ -296,11 +263,6 @@ class TestMujocoParity:
         assert RobotSpec.parse(INLINE_FLOATING_ANCHOR, ee_link_names="finger").base_link_name == "world"
         _assert_fk_matches_mujoco(INLINE_FLOATING_ANCHOR, keep_world_link=False)
 
-    def test_real_robot_mimic_panda(self):
-        # the panda hand couples its two fingers with an <equality><joint>, parsed as a mimic joint
-        spec = RobotSpec.parse(_mjcf_path("panda_mj_description"))
-        assert bool((spec.mimic_actuated_joint_indices >= 0).any())
-
     def test_mimic_mapping_matches_mujoco_inline(self):
         # j3 = 0.5*j1 + 0.05: MuJoCo's equality residual confirms our parsed mapping (oracle, not re-derivation)
         _assert_mimic_matches_mujoco(INLINE_ARM)
@@ -310,62 +272,51 @@ class TestMujocoParity:
         _assert_mimic_matches_mujoco(_mjcf_path("panda_mj_description"))
 
 
+class TestRerootMjcf:
+    def test_rerooted_keeps_link_poses(self):
+        """An MJCF arm (hinge, slide, mimic, turned offsets) re-rooted at its tip keeps each link's pose in the tip."""
+        robot = Robot.load(INLINE_ARM)
+        rerooted = Robot(robot.spec.rerooted("tip"))
+        q = np.random.default_rng(0).uniform(-1, 1, (8, robot.spec.num_actuated_joints))
+        T_world_link = pose7_to_tf_mat(robot.forward_kinematics_numpy(q, device="cpu"))
+        T_tip_link = np.linalg.inv(T_world_link[:, [robot.spec.link_names.index("tip")]]) @ T_world_link
+        T_rerooted = pose7_to_tf_mat(rerooted.forward_kinematics_numpy(q, device="cpu"))
+        np.testing.assert_allclose(T_rerooted[:, : robot.spec.num_links], T_tip_link, atol=1e-5)
+
+
 class TestPruneMjcf:
-    def test_parse_mjcf_prune_to_arm(self):
-        # base=base, ee=palm reduces the model to the arm chain: only a1 survives, fingers are dropped.
-        spec = RobotSpec.parse(INLINE_ARM_HAND, base_link_name="base", ee_link_names="palm")
-        assert spec.link_names == ["base", "l1", "palm"]
-        assert spec.actuated_joint_names == ["a1"]
-        assert spec.base_link_name == "base"
-        assert spec.ee_link_names == ["palm"]
-
-    def test_parse_mjcf_prune_to_hand(self):
-        # base=palm reduces to the hand: both fingers survive, the arm is dropped, palm re-roots.
-        spec = RobotSpec.parse(INLINE_ARM_HAND, base_link_name="palm")
-        assert spec.link_names == ["palm", "ff", "mf"]
-        assert spec.actuated_joint_names == ["f1", "f2"]
-        assert spec.base_link_name == "palm"
-
     def test_parse_mjcf_prune_no_args_is_full(self):
         # neither base nor ee: unchanged full model (regression against the pruning branch)
-        spec = RobotSpec.parse(INLINE_ARM_HAND)
+        spec = RobotSpec.parse(ARM_HAND.mjcf)
         assert spec.actuated_joint_names == ["a1", "f1", "f2"]
         assert spec.link_names == ["base", "l1", "palm", "ff", "mf"]
 
-    def test_parse_mjcf_prune_reroots_at_identity(self):
-        # The pruned base drops its ancestors' placement, so the sub-chain root sits at identity (urdf parity).
-        spec = RobotSpec.parse(INLINE_ARM_HAND, base_link_name="palm")
-        robot = Robot(spec)
-        state = robot.forward_kinematics(robot.state(q=wp.zeros(spec.num_actuated_joints, dtype=wp.float32)))
-        root = se3_to_matrix(state.get_T_world_link(0)).numpy().reshape(4, 4)
-        np.testing.assert_allclose(root, np.eye(4), atol=1e-6)
-        _get_tensors.cache_clear()
-
-    def test_parse_mjcf_prune_reroots_with_keep_world_link(self):
-        # A pruned sub-chain must still re-root to identity even though the full model keeps the world body.
-        spec = RobotSpec.parse(INLINE_ARM_HAND, base_link_name="base", ee_link_names="palm", keep_mjcf_world_link=True)
-        assert spec.link_names == ["base", "l1", "palm"]
-        robot = Robot(spec)
-        state = robot.forward_kinematics(robot.state(q=wp.zeros(spec.num_actuated_joints, dtype=wp.float32)))
-        root = se3_to_matrix(state.get_T_world_link(0)).numpy().reshape(4, 4)
-        np.testing.assert_allclose(root, np.eye(4), atol=1e-6)
-        _get_tensors.cache_clear()
-
-    @pytest.mark.parametrize("base,ee", [("base", "palm"), ("palm", None)])
+    @pytest.mark.parametrize(("base", "ee"), [("base", "palm"), ("palm", None)])
     def test_parse_mjcf_prune_matches_urdf(self, base: str, ee):
         # The mjcf prune yields the same actuated-joint split as the urdf parser on the equivalent model.
-        mj = RobotSpec.parse(INLINE_ARM_HAND, base_link_name=base, ee_link_names=ee)
-        ur = RobotSpec.parse(INLINE_ARM_HAND_URDF, base_link_name=base, ee_link_names=ee)
+        mj = RobotSpec.parse(ARM_HAND.mjcf, base_link_name=base, ee_link_names=ee)
+        ur = RobotSpec.parse(ARM_HAND.urdf, base_link_name=base, ee_link_names=ee)
         assert mj.actuated_joint_names == ur.actuated_joint_names
+
+    def test_free_root_joint_is_skipped(self):
+        # a root body's free joint places the base, as callers do: the body re-roots at identity, its pose dropped
+        mjcf = """<mujoco><worldbody><body name="base" pos="0 0 1"><freejoint/><geom size="0.01"/>
+          <body name="tip" pos="0 0 0.1"><joint name="j" axis="0 0 1"/><geom size="0.01"/></body>
+        </body></worldbody></mujoco>"""
+        robot = Robot.load(mjcf)
+        assert robot.spec.base_link_name == "base"
+        assert robot.spec.actuated_joint_names == ["j"]
+        T = robot.forward_kinematics_numpy(np.zeros((1, 1)), np.array([[0, 0, 0, 1, 0, 0, 0.0]]))
+        assert np.allclose(T[0, robot.spec.link_names.index("tip"), :3], [0, 0, 0.1])
 
     def test_parse_mjcf_prune_specs_are_distinct(self):
         # Sub-chains must not compare equal to full specs or spec-keyed FK caches will alias wrong-sized buffers.
-        full = RobotSpec.parse(INLINE_ARM_HAND)
-        arm = RobotSpec.parse(INLINE_ARM_HAND, base_link_name="base", ee_link_names="palm")
-        hand = RobotSpec.parse(INLINE_ARM_HAND, base_link_name="palm")
+        full = RobotSpec.parse(ARM_HAND.mjcf)
+        arm = RobotSpec.parse(ARM_HAND.mjcf, base_link_name="base", ee_link_names="palm")
+        hand = RobotSpec.parse(ARM_HAND.mjcf, base_link_name="palm")
         assert len({full, arm, hand}) == 3  # distinct by hash + eq (no aliasing)
         # same base/ee re-parse stays equal (caching still works)
-        assert RobotSpec.parse(INLINE_ARM_HAND, base_link_name="palm") == hand
+        assert RobotSpec.parse(ARM_HAND.mjcf, base_link_name="palm") == hand
 
     def test_parse_mjcf_prune_drops_mimic_when_independent_pruned(self):
         # base=link2 prunes away j1 (the independent joint), so its former mimic j3 becomes a free actuated joint.

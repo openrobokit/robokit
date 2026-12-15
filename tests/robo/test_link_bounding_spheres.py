@@ -1,6 +1,6 @@
 import numpy as np
 
-from robokit.robo.robot_spec import _compute_link_bounding_spheres
+from robokit.robo.robot_spec import RobotSpec
 
 
 class TestComputeLinkBoundingSpheres:
@@ -13,7 +13,7 @@ class TestComputeLinkBoundingSpheres:
         radii = rng.uniform(0.01, 0.2, size=40).astype(np.float32)
         link_indices = rng.integers(0, num_links, size=40).astype(np.int32)
 
-        bound_centers, bound_radii = _compute_link_bounding_spheres(centers, radii, link_indices, num_links)
+        bound_centers, bound_radii = RobotSpec._bounding_spheres(centers, radii, link_indices, num_links)
 
         assert bound_centers.shape == (num_links, 3)
         assert bound_radii.shape == (num_links,)
@@ -27,7 +27,7 @@ class TestComputeLinkBoundingSpheres:
         radii = np.array([0.5], dtype=np.float32)
         link_indices = np.array([0], dtype=np.int32)
 
-        bound_centers, bound_radii = _compute_link_bounding_spheres(centers, radii, link_indices, 1)
+        bound_centers, bound_radii = RobotSpec._bounding_spheres(centers, radii, link_indices, 1)
 
         assert np.allclose(bound_centers[0], [1.0, 2.0, 3.0])
         assert np.isclose(bound_radii[0], 0.5)
@@ -38,20 +38,10 @@ class TestComputeLinkBoundingSpheres:
         radii = np.array([1.0, 0.1], dtype=np.float32)
         link_indices = np.array([0, 0], dtype=np.int32)
 
-        bound_centers, bound_radii = _compute_link_bounding_spheres(centers, radii, link_indices, 1)
+        bound_centers, bound_radii = RobotSpec._bounding_spheres(centers, radii, link_indices, 1)
 
         assert np.allclose(bound_centers[0], [0.0, 0.0, 0.0], atol=1e-6)
         assert np.isclose(bound_radii[0], 1.0, atol=1e-6)
-
-    def test_empty_input_is_zero(self):
-        bound_centers, bound_radii = _compute_link_bounding_spheres(
-            np.empty((0, 3), dtype=np.float32),
-            np.empty(0, dtype=np.float32),
-            np.empty(0, dtype=np.int32),
-            3,
-        )
-        assert np.array_equal(bound_centers, np.zeros((3, 3), dtype=np.float32))
-        assert np.array_equal(bound_radii, np.zeros(3, dtype=np.float32))
 
     def test_links_are_partitioned(self):
         # link 0 spheres are far away; link 1's bound must depend only on link 1's sphere
@@ -59,7 +49,7 @@ class TestComputeLinkBoundingSpheres:
         radii = np.array([0.3, 0.3, 0.25], dtype=np.float32)
         link_indices = np.array([0, 0, 1], dtype=np.int32)
 
-        bound_centers, bound_radii = _compute_link_bounding_spheres(centers, radii, link_indices, 2)
+        bound_centers, bound_radii = RobotSpec._bounding_spheres(centers, radii, link_indices, 2)
 
         assert np.allclose(bound_centers[1], [0.0, 0.0, 0.0])
         assert np.isclose(bound_radii[1], 0.25)

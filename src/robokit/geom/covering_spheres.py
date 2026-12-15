@@ -8,10 +8,13 @@ import numpy as np
 def _compute_covering_spheres(
     shape: Literal["box", "cylinder"], size: Sequence[float], T_frame_shape: Optional[np.ndarray] = None
 ) -> np.ndarray:
-    """Spheres `(n, 4)` `(x, y, z, radius)` covering a box (half extents) or a z-axis cylinder (radius, half height),
-    posed by 4x4 `T_frame_shape`: each encloses a cell of a grid no wider than the larger of the smallest half extent
-    and a quarter of the largest, so it bulges past each face by up to the radius less half the cell (e.g. 0.37 h for
-    a cube of half side h)."""
+    """Spheres `(n, 4)` `(x, y, z, radius)` covering a box or a z-axis cylinder, posed by 4x4 `T_frame_shape`.
+
+    Args:
+        shape: `"box"` or `"cylinder"`.
+        size: The box's half extents, or the cylinder's radius and half height.
+        T_frame_shape: The shape's pose, identity if None.
+    """
     half = np.array([*size] if shape == "box" else [size[0], size[0], size[1]], dtype=np.float64)
     counts = np.ceil(2 * half / max(half.min(), half.max() / 4) - 1e-9).astype(int)
     cell = 2 * half / counts

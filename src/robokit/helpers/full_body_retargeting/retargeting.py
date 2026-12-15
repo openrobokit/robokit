@@ -1,20 +1,12 @@
-"""Full-body driver: `FullBodyClip` -> qpos `[T, 7 + dof + 7 * num_objects]`; every stage runs per engaged hand, so one- and two-handed clips take the same path:
-
-1. hand pass - captured MANO keypoints onto the standalone hand, in the native world;
-2. body pass - whole-body tracking with each grasp wrist injected as a high-weight target track;
-3. arm snap - an arm-only IK puts each palm exactly at the hand-pass pose;
-4. contact refine - fingers re-solve at the achieved wrist against that hand's object, with sphere-vs-mesh collision. Stages 2-4 iterate twice so the body absorbs the wrist correction.
-"""
+"""Retarget a `FullBodyClip` to robot joint positions by solving the hands first, then the whole body around them."""
 
 from dataclasses import replace
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 import numpy as np
-import torch
 import warp as wp
-from scipy.ndimage import uniform_filter1d
 
-from robokit.geom import MeshGeom, WarpScene
+from robokit.geom import WarpScene
 from robokit.helpers.full_body_retargeting.clip import CONTACT_MANO_INDICES, FullBodyClip, HandTrack
 from robokit.helpers.full_body_retargeting.config import (
     _HAND_BASE_LINK,
@@ -24,14 +16,15 @@ from robokit.helpers.full_body_retargeting.config import (
     _HandModel,
 )
 from robokit.helpers.full_body_retargeting.scene_clearance import apply_scene_clearance
-from robokit.helpers.hand_retargeting import HandRetargeterOffline, HandRetargeterOfflineConfig
+from robokit.helpers.hand_retargeting import HandTrajectoryConfig, HandTrajectoryRetargeter
 from robokit.helpers.hand_retargeting.presets import TARGET_NAMES
 from robokit.helpers.hand_retargeting.presets import inspire as inspire_preset
 from robokit.helpers.humanoid_retargeting.offline import HumanoidRetargeterOffline
 from robokit.helpers.ik import IKSolver
 from robokit.robo import Robot
 from robokit.smplx import SMPLX_JOINT_NAMES
-from robokit.utils.ee_coord_utils import HandCoordinateSpec
+from robokit.utils.ee_coord_utils import MANO_LEFT_HAND_COORD_SPEC
+from robokit.utils.padding_utils import pad_clips
 from robokit.utils.warp_utils import wp_vec7
 from robokit.xform.numpy import inverse_tf_mat, normalize_quaternion, pose7_to_tf_mat, tf_mat_to_pose7
 
@@ -40,15 +33,15 @@ if TYPE_CHECKING:
     from robokit.helpers.full_body_retargeting.grasp_refine import _GraspBatch
 
 
-def _pad_tracks(tracks: List[np.ndarray]) -> np.ndarray:
-    num_frames = max(len(track) for track in tracks)
-    return np.stack(
-        [np.pad(track, ((0, num_frames - len(track)),) + ((0, 0),) * (track.ndim - 1), mode="edge") for track in tracks]
-    ).astype(np.float32)
+def _moving_average(x: np.ndarray, window: int) -> np.ndarray:
+    """Average `x` over `window` frames centered on each, repeating the end frames, in `x`'s dtype."""
+    padded = np.pad(x, ((window // 2, (window - 1) // 2),) + ((0, 0),) * (x.ndim - 1), mode="edge")
+    total = np.cumsum(np.concatenate([np.zeros_like(padded[:1]), padded]), axis=0, dtype=np.float64)
+    return ((total[window:] - total[:-window]) / window).astype(x.dtype)
 
 
 class FullBodyRetargeter:
-    """Whole-body pass + captured-finger hand retargeting with an optional contact refine; see module docstring."""
+    """Whole-body pass + captured-finger hand retargeting with an optional contact refine."""
 
     def __init__(
         self,
@@ -56,28 +49,28 @@ class FullBodyRetargeter:
         device: str = "cuda:0",
         load_meshes: bool = False,
     ):
-        from robokit.helpers.humanoid_retargeting.presets.g1_inspire_smplh import g1_inspire_smplh
-        from robokit.helpers.humanoid_retargeting.presets.g1_offline_mapping import (
-            g1_offline_mapping as kin_g1_offline_mapping,
-        )
+        from robokit.assets.robots.assembly import g1_inspire
 
         self.config = config or FullBodyRetargetingConfig()
         self.device = device
-        self.body_robot = g1_inspire_smplh.load_robot(load_meshes=load_meshes)
+        self.body_robot = Robot.load(
+            str(g1_inspire.URDF_PATH),
+            load_meshes=load_meshes,
+            load_collision_spheres=True,
+            collision_spheres_path=g1_inspire.COLLISION_SPHERE_PATH,
+        )
 
         self._hands = self._load_hands(self.body_robot, device)
         self._arm_ik: Optional[IKSolver] = None  # built for a (sides, frames) shape; rebuilt on change
         self._arm_ik_key: Tuple = ()
-        self._grasp_batches: Dict[Tuple, "_GraspBatch"] = {}
-        self._hand_passes: Dict[Tuple, HandRetargeterOffline] = {}
-        self._refiners: Dict[Tuple[str, bool], Tuple[object, int, HandRetargeterOffline]] = {}
+        self._grasp_batches: Dict[Tuple, _GraspBatch] = {}
+        self._hand_passes: Dict[Tuple, HandTrajectoryRetargeter] = {}
+        self._refiners: Dict[Tuple[str, bool], Tuple[object, int, HandTrajectoryRetargeter]] = {}
         self._contact_target_names = tuple(TARGET_NAMES[m] for m in CONTACT_MANO_INDICES)
 
-        self._kin_robot = kin_g1_offline_mapping.load_robot()
+        self._kin_robot = self.config.body.load_robot()
         kin_names = self._kin_robot.spec.actuated_joint_names
-        self._kin = HumanoidRetargeterOffline(
-            kin_g1_offline_mapping, self.config.body, robot=self._kin_robot, device=device
-        )
+        self._kin = HumanoidRetargeterOffline(self.config.body, robot=self._kin_robot, device=device)
         self._human_joint_columns = [SMPLX_JOINT_NAMES.index(n) for n in self._kin.human_joint_names]
         body_joint_names = self.body_robot.spec.actuated_joint_names
         self._kin_joint_columns = np.array([body_joint_names.index(n) for n in kin_names])
@@ -96,7 +89,7 @@ class FullBodyRetargeter:
         Args:
             clip: Loaded interaction clip.
             max_frames: Frame cap; 0 keeps all frames.
-            hand_trajectories: Optional externally solved standalone-hand trajectories per side; each replaces that side's hand pass and skips its contact refine.
+            hand_trajectories: Optional solved hand trajectory per side, replacing its hand pass and contact refine.
             scene_clearance: Push the solved body out of penetrated scene parts.
 
         Returns:
@@ -135,7 +128,7 @@ class FullBodyRetargeter:
                 finger_q[side] = trajectory.q[:num_frames].astype(np.float32)
                 T_world_hand_base = pose7_to_tf_mat(trajectory.T_world_base[:num_frames]).astype(np.float32)
                 if num_frames >= 3:
-                    finger_q[side] = uniform_filter1d(finger_q[side], self.config.smooth_window, axis=0, mode="nearest")
+                    finger_q[side] = _moving_average(finger_q[side], self.config.smooth_window)
                     T_world_object = pose7_to_tf_mat(track.T_world_object[:num_frames])
                     T_object_base = self._smooth_pose7(
                         tf_mat_to_pose7(inverse_tf_mat(T_world_object) @ T_world_hand_base), self.config.smooth_window
@@ -211,7 +204,7 @@ class FullBodyRetargeter:
         return qpos
 
     def solve_hand_pass(
-        self, side: str, track: HandTrack, num_frames: int, config: Optional[HandRetargeterOfflineConfig] = None
+        self, side: str, track: HandTrack, num_frames: int, config: Optional[HandTrajectoryConfig] = None
     ) -> np.ndarray:
         """Captured MANO keypoints -> packed `(T, 7 + dof)` on a floating hand, scaled by robot/subject hand-span."""
         return self.solve_hand_pass_batch(side, [track], [num_frames], config)[0]
@@ -221,16 +214,14 @@ class FullBodyRetargeter:
         side: str,
         tracks: List[HandTrack],
         valid_lengths: List[int],
-        config: Optional[HandRetargeterOfflineConfig] = None,
+        config: Optional[HandTrajectoryConfig] = None,
     ) -> List[np.ndarray]:
         """Batch-retarget hands with masked padding and per-subject hand-span scale; `config` defaults to `hand_pass`.
 
         Example:
             >>> # xdoctest: +REQUIRES(env:ROBOKIT_PARAHOME_DOCS==1)
-            >>> from robokit.assets.datasets import parahome
-            >>> from robokit.helpers.full_body_retargeting.parahome_utils import find_parahome_intervals, load_parahome_clip
-            >>> root = str(parahome.data_root())
-            >>> clip = load_parahome_clip(root, find_parahome_intervals(root, "s1")[2])
+            >>> from robokit.helpers.full_body_retargeting import find_intervals, load_clip
+            >>> clip = load_clip(find_intervals("parahome", "s1")[2])
             >>> solver = FullBodyRetargeter()
             >>> packed = solver.solve_hand_pass_batch("right", [clip.hands["right"]] * 2, [3, 5])
             >>> [len(row) for row in packed]
@@ -254,16 +245,16 @@ class FullBodyRetargeter:
         config = config or self.config.hand_pass
         key = (side, id(config))
         if key not in self._hand_passes:
-            self._hand_passes[key] = HandRetargeterOffline(config, hand.robot, hand.spec, device=self.device)
+            self._hand_passes[key] = HandTrajectoryRetargeter(config, hand.robot, hand.spec, device=self.device)
         solver = self._hand_passes[key]
         solver.warmup(len(tracks), max(valid_lengths))
         solver.set_valid_lengths(np.asarray(valid_lengths, dtype=np.int32))
         solver.set_target_scales(scales)
         packed = solver.solve_numpy(
-            _pad_tracks([track.mano[:length] for track, length in zip(tracks, valid_lengths)]),
-            root_quat_wxyz=_pad_tracks(
+            pad_clips([track.mano[:length] for track, length in zip(tracks, valid_lengths)])[0],
+            root_quat_wxyz=pad_clips(
                 [track.q_wxyz_world_wrist[:length] for track, length in zip(tracks, valid_lengths)]
-            ),
+            )[0],
         )
         return [row[:length].copy() for row, length in zip(packed, valid_lengths)]
 
@@ -279,12 +270,16 @@ class FullBodyRetargeter:
 
         Example:
             >>> # xdoctest: +REQUIRES(env:ROBOKIT_PARAHOME_DOCS==1)
-            >>> from robokit.assets.datasets import parahome
-            >>> from robokit.helpers.full_body_retargeting.parahome_utils import find_parahome_intervals, load_parahome_clip
-            >>> root = str(parahome.data_root())
-            >>> clip = load_parahome_clip(root, find_parahome_intervals(root, "s1")[2])
+            >>> from robokit.helpers.full_body_retargeting import find_intervals, load_clip
+            >>> clip = load_clip(find_intervals("parahome", "s1")[2])
             >>> solver = FullBodyRetargeter()
-            >>> trajectories = {side: HandTrajectory(np.zeros((3, solver.hand_robot(side).num_actuated_joints), np.float32), clip.hands[side].T_world_object[:3]) for side in clip.sides}
+            >>> trajectories = {
+            ...     side: HandTrajectory(
+            ...         np.zeros((3, solver.hand_robot(side).num_actuated_joints), np.float32),
+            ...         clip.hands[side].T_world_object[:3],
+            ...     )
+            ...     for side in clip.sides
+            ... }
             >>> len(solver.solve_batch([clip], [trajectories], valid_lengths=[3])[0])
             3
         """
@@ -321,9 +316,7 @@ class FullBodyRetargeter:
                     or trajectory.T_world_base.shape[1] != 7
                 ):
                     raise ValueError(f"invalid {side} trajectory T_world_base shape")
-                finger_q[i][side] = uniform_filter1d(
-                    trajectory.q[:length].astype(np.float32), self.config.smooth_window, axis=0, mode="nearest"
-                )
+                finger_q[i][side] = _moving_average(trajectory.q[:length].astype(np.float32), self.config.smooth_window)
                 T_world_object = pose7_to_tf_mat(clip.hands[side].T_world_object[:length])
                 T_world_base = pose7_to_tf_mat(trajectory.T_world_base[:length]).astype(np.float32)
                 T_object_base = self._smooth_pose7(
@@ -363,20 +356,20 @@ class FullBodyRetargeter:
         sides = clips[0].sides
         wrist_indices = {side: self._hands[side].robot.spec.link_names.index(_HAND_BASE_LINK) for side in sides}
         target_overrides = {
-            f"{side}_wrist_yaw_link": _pad_tracks(
+            f"{side}_wrist_yaw_link": pad_clips(
                 [
                     tf_mat_to_pose7(links[side][:, wrist_indices[side]] @ self._hands[side].T_handbase_wristyaw).astype(
                         np.float32
                     )
                     for links in hand_links
                 ]
-            )
+            )[0]
             for side in sides
         }
         kin_packed = self._kin.solve_numpy(
-            _pad_tracks(
+            pad_clips(
                 [clip.T_native_human[:length, self._human_joint_columns] for clip, length in zip(clips, lengths)]
-            ),
+            )[0],
             valid_lengths=np.asarray(lengths, dtype=np.int32),
             human_heights=np.asarray([clip.human_height for clip in clips], dtype=np.float32),
             target_overrides=target_overrides,
@@ -387,7 +380,7 @@ class FullBodyRetargeter:
             q_body = np.zeros((length, num_dofs), dtype=np.float32)
             q_body[:, self._kin_joint_columns] = packed[:length, 7:]
             if length >= 3:
-                q_body = uniform_filter1d(q_body, self.config.smooth_window, axis=0, mode="nearest")
+                q_body = _moving_average(q_body, self.config.smooth_window)
             object_tracks = {
                 clip.hands[side].object_name: clip.hands[side].T_world_object[:length]
                 for side in clip.sides
@@ -438,19 +431,13 @@ class FullBodyRetargeter:
                     axis=1,
                 ).astype(np.float32)
             )
-        snap = (
-            self._arm_ik.solve_torch(
-                torch.from_numpy(np.concatenate(targets)).to(self.device),
-                init_q=torch.from_numpy(np.concatenate([qpos[:, 7 : 7 + num_dofs] for qpos in results])).to(
-                    self.device
-                ),
-            )
-            .q.cpu()
-            .numpy()
-        )
+        init_q = np.concatenate([qpos[:, 7 : 7 + num_dofs] for qpos in results])
+        snap = self._arm_ik.solve_numpy(np.concatenate(targets), init_state=init_q).q.numpy()
+        limits = self.body_robot.spec.actuated_joint_limits.astype(np.float32)
         offset = 0
         for qpos, length in zip(results, lengths):
-            qpos[:, 7 : 7 + num_dofs] = snap[offset : offset + length]
+            # the arm IK's limits are soft, so clip every body joint to its hard limits
+            qpos[:, 7 : 7 + num_dofs] = np.clip(snap[offset : offset + length], limits[:, 0], limits[:, 1])
             offset += length
         return results
 
@@ -504,11 +491,11 @@ class FullBodyRetargeter:
         cached = self._refiners.get(key)
         assert track.object_mesh is not None
         if cached is None or cached[0] is not track.object_mesh or cached[1] != num_frames:
-            refiner = HandRetargeterOffline(
+            refiner = HandTrajectoryRetargeter(
                 replace(self.config.contact_refine, optimize_base=optimize_base),
                 hand_robot,
                 replace(hand.spec, contact_target_names=self._contact_target_names),
-                scene=WarpScene(1, self.device).add(MeshGeom([track.object_mesh], np.asarray([0, 1], dtype=np.int32))),
+                scene=WarpScene(1, self.device).add("mesh", [track.object_mesh]),
                 device=self.device,
             )
             refiner.warmup(1, num_frames)
@@ -528,7 +515,7 @@ class FullBodyRetargeter:
 
     def _load_hands(self, body_robot: Robot, device: str) -> Dict[str, _HandModel]:
         """Load the standalone Inspire hands and measure their assembly-relative frames."""
-        from robokit.assets.robots.end_effectors import inspire_hand
+        from robokit.assets.robots.end_effectors import hand_axes, inspire_hand
 
         tip_names = [inspire_preset.spec.target_link_names[TARGET_NAMES[i]] for i in (4, 8, 12, 16, 20)]
         T_world_body_link = body_robot.forward_kinematics_via_matrix_numpy(
@@ -569,14 +556,13 @@ class FullBodyRetargeter:
                     collision_spheres_link_indices=link_indices[order],
                 )
             )
-            hand_spec = replace(  # SMPL-X's left wrist frame mirrors MANO's: fingers along +x
-                inspire_preset.spec,
-                target_coord_spec=(
-                    HandCoordinateSpec(palm_forward_axis="-y", four_fingers_up_axis="x")
-                    if side == "left"
-                    else inspire_preset.spec.target_coord_spec
-                ),
-            )
+            hand_spec = inspire_preset.spec
+            if side == "left":
+                hand_spec = replace(
+                    hand_spec,
+                    root_link_coord_spec=hand_axes.INSPIRE_HAND_BASE_LEFT,
+                    target_coord_spec=MANO_LEFT_HAND_COORD_SPEC,
+                )
             T_world_link_rest = robot.forward_kinematics_via_matrix_numpy(
                 np.zeros((1, robot.spec.num_actuated_joints), dtype=np.float32), device=device
             )[0]
@@ -600,10 +586,10 @@ class FullBodyRetargeter:
     def _smooth_pose7(pose7: np.ndarray, window: int) -> np.ndarray:
         """Low-pass a `(T, 7)` pose track, hemisphere-aligning quaternions so no average crosses a sign flip."""
         out = pose7.copy()
-        out[:, :3] = uniform_filter1d(out[:, :3], window, axis=0, mode="nearest")
+        out[:, :3] = _moving_average(out[:, :3], window)
         quats = out[:, 3:]
         quats[1:] *= np.cumprod(np.where(np.einsum("fi,fi->f", quats[1:], quats[:-1]) < 0.0, -1.0, 1.0))[:, None]
-        quats[:] = normalize_quaternion(uniform_filter1d(quats, window, axis=0, mode="nearest"))
+        quats[:] = normalize_quaternion(_moving_average(quats, window))
         return out
 
     def _inward_contact_points(

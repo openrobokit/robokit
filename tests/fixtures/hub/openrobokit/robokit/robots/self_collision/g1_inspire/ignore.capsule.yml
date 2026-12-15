@@ -1,0 +1,472 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: capsule | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  L_hand_base_link:
+  - L_index_intermediate  # Default
+  - L_index_proximal  # Adjacent
+  - L_middle_intermediate  # Default
+  - L_middle_proximal  # Adjacent
+  - L_pinky_intermediate  # Default
+  - L_pinky_proximal  # Adjacent
+  - L_ring_intermediate  # Default
+  - L_ring_proximal  # Adjacent
+  - L_thumb_proximal  # Always
+  - L_thumb_proximal_base  # Adjacent
+  L_index_intermediate:
+  - L_middle_proximal  # Default
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_intermediate  # Never
+  - L_ring_proximal  # Never
+  - R_index_proximal  # Never
+  - R_thumb_distal  # Never
+  - R_thumb_proximal_base  # Never
+  L_index_proximal:
+  - L_index_intermediate  # Adjacent
+  - L_middle_intermediate  # Default
+  - L_middle_proximal  # Default
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_intermediate  # Never
+  - L_ring_proximal  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  - R_thumb_proximal_base  # Never
+  L_middle_intermediate:
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_proximal  # Default
+  - R_thumb_proximal_base  # Never
+  L_middle_proximal:
+  - L_middle_intermediate  # Adjacent
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_intermediate  # Default
+  - L_ring_proximal  # Default
+  - R_middle_proximal  # Never
+  - R_ring_proximal  # Never
+  - R_thumb_proximal_base  # Never
+  L_pinky_intermediate:
+  - R_index_intermediate  # Never
+  - R_index_proximal  # Never
+  - R_thumb_intermediate  # Never
+  L_pinky_proximal:
+  - L_pinky_intermediate  # Adjacent
+  - R_thumb_proximal_base  # Never
+  L_ring_intermediate:
+  - L_pinky_proximal  # Default
+  - R_index_intermediate  # Never
+  - R_thumb_distal  # Never
+  - R_thumb_proximal_base  # Never
+  L_ring_proximal:
+  - L_pinky_proximal  # Default
+  - L_ring_intermediate  # Adjacent
+  - R_ring_proximal  # Never
+  - R_thumb_distal  # Never
+  - R_thumb_proximal_base  # Never
+  L_thumb_distal:
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_intermediate  # Never
+  - L_ring_proximal  # Never
+  - R_middle_intermediate  # Never
+  - R_middle_proximal  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  - R_thumb_proximal_base  # Never
+  L_thumb_intermediate:
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_thumb_distal  # Adjacent
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  L_thumb_proximal:
+  - L_index_proximal  # Never
+  - L_middle_proximal  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_proximal  # Never
+  - L_thumb_distal  # Never
+  - L_thumb_intermediate  # Adjacent
+  L_thumb_proximal_base:
+  - L_index_intermediate  # Never
+  - L_index_proximal  # Never
+  - L_middle_intermediate  # Never
+  - L_middle_proximal  # Never
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_intermediate  # Never
+  - L_ring_proximal  # Never
+  - L_thumb_distal  # Never
+  - L_thumb_intermediate  # Never
+  - L_thumb_proximal  # Adjacent
+  - R_index_proximal  # Never
+  - R_middle_intermediate  # Never
+  - R_middle_proximal  # Never
+  - R_ring_proximal  # Never
+  - R_thumb_distal  # Never
+  - R_thumb_intermediate  # Never
+  - R_thumb_proximal_base  # Never
+  R_hand_base_link:
+  - R_index_intermediate  # Always
+  - R_index_proximal  # Adjacent
+  - R_middle_intermediate  # Always
+  - R_middle_proximal  # Adjacent
+  - R_pinky_intermediate  # Always
+  - R_pinky_proximal  # Adjacent
+  - R_ring_intermediate  # Always
+  - R_ring_proximal  # Adjacent
+  - R_thumb_proximal  # Always
+  - R_thumb_proximal_base  # Adjacent
+  R_index_intermediate:
+  - R_middle_intermediate  # Default
+  - R_middle_proximal  # Default
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  R_index_proximal:
+  - R_index_intermediate  # Adjacent
+  - R_middle_intermediate  # Default
+  - R_middle_proximal  # Always
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  R_middle_intermediate:
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Default
+  - R_ring_proximal  # Default
+  R_middle_proximal:
+  - R_middle_intermediate  # Adjacent
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Default
+  - R_ring_proximal  # Always
+  R_pinky_proximal:
+  - R_pinky_intermediate  # Adjacent
+  R_ring_intermediate:
+  - R_pinky_proximal  # Default
+  R_ring_proximal:
+  - R_pinky_proximal  # Always
+  - R_ring_intermediate  # Adjacent
+  R_thumb_distal:
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  R_thumb_intermediate:
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_thumb_distal  # Adjacent
+  R_thumb_proximal:
+  - R_index_proximal  # Never
+  - R_middle_proximal  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_proximal  # Never
+  - R_thumb_distal  # Never
+  - R_thumb_intermediate  # Adjacent
+  R_thumb_proximal_base:
+  - R_index_intermediate  # Never
+  - R_index_proximal  # Never
+  - R_middle_intermediate  # Never
+  - R_middle_proximal  # Never
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  - R_thumb_distal  # Never
+  - R_thumb_intermediate  # Never
+  - R_thumb_proximal  # Adjacent
+  head_link:
+  - left_shoulder_pitch_link  # Adjacent
+  - left_shoulder_roll_link  # Never
+  - right_shoulder_pitch_link  # Adjacent
+  - right_shoulder_roll_link  # Never
+  - waist_support_link  # Adjacent
+  left_ankle_pitch_link:
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_proximal  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_proximal  # Never
+  - left_ankle_roll_link  # Adjacent
+  left_elbow_link:
+  - L_index_intermediate  # Never
+  - L_index_proximal  # Never
+  - L_middle_intermediate  # Never
+  - L_middle_proximal  # Never
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_intermediate  # Never
+  - L_ring_proximal  # Never
+  - L_thumb_distal  # Never
+  - L_thumb_intermediate  # Never
+  - L_thumb_proximal  # Never
+  - L_thumb_proximal_base  # Never
+  - left_wrist_pitch_link  # Always
+  - left_wrist_roll_link  # Adjacent
+  - left_wrist_yaw_link  # Default
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  left_hip_pitch_link:
+  - head_link  # Never
+  - left_hip_roll_link  # Adjacent
+  - left_hip_yaw_link  # Default
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - logo_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_hip_roll_link  # Never
+  - right_hip_yaw_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  left_hip_roll_link:
+  - head_link  # Never
+  - left_hip_yaw_link  # Adjacent
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - logo_link  # Never
+  - right_hip_pitch_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  left_hip_yaw_link:
+  - left_ankle_pitch_link  # Never
+  - left_ankle_roll_link  # Never
+  - left_knee_link  # Adjacent
+  - right_hip_pitch_link  # Never
+  left_knee_link:
+  - left_ankle_pitch_link  # Adjacent
+  - left_ankle_roll_link  # Always
+  left_shoulder_pitch_link:
+  - left_elbow_link  # Never
+  - left_shoulder_roll_link  # Adjacent
+  - left_wrist_roll_link  # Never
+  - right_elbow_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  - right_wrist_roll_link  # Never
+  left_shoulder_roll_link:
+  - L_index_proximal  # Never
+  - L_middle_proximal  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_proximal  # Never
+  - left_elbow_link  # Never
+  - left_shoulder_yaw_link  # Adjacent
+  - left_wrist_roll_link  # Never
+  - right_elbow_link  # Never
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - right_shoulder_yaw_link  # Never
+  - right_wrist_roll_link  # Never
+  left_shoulder_yaw_link:
+  - L_index_intermediate  # Never
+  - L_index_proximal  # Never
+  - L_middle_intermediate  # Never
+  - L_middle_proximal  # Never
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_intermediate  # Never
+  - L_ring_proximal  # Never
+  - L_thumb_distal  # Never
+  - left_elbow_link  # Adjacent
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  left_wrist_pitch_link:
+  - L_hand_base_link  # Adjacent
+  - L_index_intermediate  # Never
+  - L_index_proximal  # Never
+  - L_middle_intermediate  # Never
+  - L_middle_proximal  # Never
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_intermediate  # Never
+  - L_ring_proximal  # Never
+  - L_thumb_distal  # Never
+  - L_thumb_intermediate  # Never
+  - L_thumb_proximal  # Never
+  - L_thumb_proximal_base  # Never
+  - left_wrist_yaw_link  # Adjacent
+  left_wrist_roll_link:
+  - L_hand_base_link  # Default
+  - L_index_intermediate  # Never
+  - L_index_proximal  # Never
+  - L_middle_intermediate  # Never
+  - L_middle_proximal  # Never
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Never
+  - L_ring_intermediate  # Never
+  - L_ring_proximal  # Never
+  - L_thumb_distal  # Never
+  - L_thumb_intermediate  # Never
+  - L_thumb_proximal  # Never
+  - L_thumb_proximal_base  # Never
+  - left_wrist_pitch_link  # Adjacent
+  - left_wrist_yaw_link  # Always
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  left_wrist_yaw_link:
+  - L_hand_base_link  # Adjacent
+  - L_index_intermediate  # Never
+  - L_index_proximal  # Adjacent
+  - L_middle_intermediate  # Never
+  - L_middle_proximal  # Adjacent
+  - L_pinky_intermediate  # Never
+  - L_pinky_proximal  # Adjacent
+  - L_ring_intermediate  # Never
+  - L_ring_proximal  # Adjacent
+  - L_thumb_distal  # Never
+  - L_thumb_intermediate  # Never
+  - L_thumb_proximal  # Never
+  - L_thumb_proximal_base  # Adjacent
+  logo_link:
+  - head_link  # Adjacent
+  - left_shoulder_pitch_link  # Adjacent
+  - left_shoulder_roll_link  # Never
+  - right_shoulder_pitch_link  # Adjacent
+  - right_shoulder_roll_link  # Never
+  - waist_support_link  # Adjacent
+  pelvis_contour_link:
+  - head_link  # Never
+  - left_hip_pitch_link  # Adjacent
+  - left_hip_roll_link  # Always
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - logo_link  # Never
+  - right_hip_pitch_link  # Adjacent
+  - right_hip_roll_link  # Always
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  - torso_link  # Always
+  - waist_support_link  # Always
+  right_ankle_pitch_link:
+  - R_index_proximal  # Never
+  - R_thumb_distal  # Never
+  - right_ankle_roll_link  # Adjacent
+  right_elbow_link:
+  - R_index_intermediate  # Never
+  - R_index_proximal  # Never
+  - R_middle_intermediate  # Never
+  - R_middle_proximal  # Never
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  - R_thumb_distal  # Never
+  - R_thumb_intermediate  # Never
+  - R_thumb_proximal  # Never
+  - R_thumb_proximal_base  # Never
+  - right_wrist_pitch_link  # Always
+  - right_wrist_roll_link  # Adjacent
+  - right_wrist_yaw_link  # Default
+  right_hip_pitch_link:
+  - head_link  # Never
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - logo_link  # Never
+  - right_hip_roll_link  # Adjacent
+  - right_hip_yaw_link  # Default
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  right_hip_roll_link:
+  - head_link  # Never
+  - left_shoulder_pitch_link  # Never
+  - left_shoulder_roll_link  # Never
+  - logo_link  # Never
+  - right_hip_yaw_link  # Adjacent
+  - right_shoulder_pitch_link  # Never
+  - right_shoulder_roll_link  # Never
+  right_hip_yaw_link:
+  - right_ankle_pitch_link  # Never
+  - right_ankle_roll_link  # Never
+  - right_knee_link  # Adjacent
+  right_knee_link:
+  - right_ankle_pitch_link  # Adjacent
+  - right_ankle_roll_link  # Default
+  right_shoulder_pitch_link:
+  - right_elbow_link  # Never
+  - right_shoulder_roll_link  # Adjacent
+  - right_wrist_roll_link  # Never
+  right_shoulder_roll_link:
+  - R_index_proximal  # Never
+  - R_middle_proximal  # Never
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  - right_elbow_link  # Never
+  - right_shoulder_yaw_link  # Adjacent
+  - right_wrist_roll_link  # Never
+  right_shoulder_yaw_link:
+  - R_index_proximal  # Never
+  - R_middle_intermediate  # Never
+  - R_middle_proximal  # Never
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  - right_elbow_link  # Adjacent
+  right_wrist_pitch_link:
+  - R_hand_base_link  # Adjacent
+  - R_index_intermediate  # Never
+  - R_index_proximal  # Never
+  - R_middle_intermediate  # Never
+  - R_middle_proximal  # Never
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  - R_thumb_distal  # Never
+  - R_thumb_intermediate  # Never
+  - R_thumb_proximal  # Never
+  - R_thumb_proximal_base  # Never
+  - right_wrist_yaw_link  # Adjacent
+  right_wrist_roll_link:
+  - R_hand_base_link  # Default
+  - R_index_intermediate  # Never
+  - R_index_proximal  # Never
+  - R_middle_intermediate  # Never
+  - R_middle_proximal  # Never
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Never
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Never
+  - R_thumb_distal  # Never
+  - R_thumb_intermediate  # Never
+  - R_thumb_proximal  # Never
+  - R_thumb_proximal_base  # Never
+  - right_wrist_pitch_link  # Adjacent
+  - right_wrist_yaw_link  # Always
+  right_wrist_yaw_link:
+  - R_hand_base_link  # Adjacent
+  - R_index_intermediate  # Never
+  - R_index_proximal  # Adjacent
+  - R_middle_intermediate  # Never
+  - R_middle_proximal  # Adjacent
+  - R_pinky_intermediate  # Never
+  - R_pinky_proximal  # Adjacent
+  - R_ring_intermediate  # Never
+  - R_ring_proximal  # Adjacent
+  - R_thumb_distal  # Never
+  - R_thumb_intermediate  # Never
+  - R_thumb_proximal  # Never
+  - R_thumb_proximal_base  # Adjacent
+  torso_link:
+  - head_link  # Adjacent
+  - left_elbow_link  # Default
+  - left_shoulder_pitch_link  # Adjacent
+  - left_shoulder_yaw_link  # Default
+  - logo_link  # Adjacent
+  - right_elbow_link  # Default
+  - right_shoulder_pitch_link  # Adjacent
+  - right_shoulder_yaw_link  # Default
+  - waist_support_link  # Adjacent
+  waist_support_link:
+  - left_shoulder_pitch_link  # Adjacent
+  - left_shoulder_roll_link  # Never
+  - right_shoulder_pitch_link  # Adjacent
+  - right_shoulder_roll_link  # Never

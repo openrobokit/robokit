@@ -19,6 +19,7 @@ URDF_WITHOUT_HAND_PATH: Path = _DIR / "robots/robot_description/humanoids/fourie
 COLLISION_SPHERE_FULL_BODY_PATH: Path = _DIR / "robots/collision_spheres/fourier_gr3/full_body.yaml"
 CAPSULE_SELF_COLLISION_IGNORE_PATH: Path = _DIR / "robots/self_collision/fourier_gr3/ignore.capsule.yml"
 SPHERE_SELF_COLLISION_IGNORE_PATH: Path = _DIR / "robots/self_collision/fourier_gr3/ignore.sphere.yml"
+HEIGHT: float = 1.66  # standing height (m): human motions scale to it
 MOUNT_LINK_NAME_RIGHT: str = "right_end_effector_link"
 MOUNT_LINK_NAME_LEFT: str = "left_end_effector_link"
 MOUNT_COORD_SPEC_RIGHT = MountCoordinateSpec(outward_axis="-z", right_axis="-x")

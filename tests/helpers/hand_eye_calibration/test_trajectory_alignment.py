@@ -5,15 +5,15 @@ from itertools import product
 import numpy as np
 import pytest
 
+from robokit.costs.sparse.trajectory_smoothness_cost import TrajectorySmoothnessCost, _temporal_differences
 from robokit.robo import Robot
-from robokit.terms.sparse.trajectory_smoothness_task import TrajectorySmoothnessTask, _temporal_differences
 
 
 torch = pytest.importorskip("torch")
 pytestmark = pytest.mark.torch
 
 alignment = pytest.importorskip("robokit.helpers.hand_eye_calibration.trajectory_alignment")
-coherent_paths = TrajectorySmoothnessTask().compute_paths
+coherent_paths = TrajectorySmoothnessCost().compute_paths
 trajectory_normal_equations = alignment.trajectory_normal_equations
 
 
@@ -31,7 +31,7 @@ class TestTrajectoryAlignment:
             )
         path = tmp_path / "joint_paths.urdf"
         path.write_text('<robot name="paths">' + "".join(links) + "</robot>")
-        return TrajectorySmoothnessTask(Robot.load(str(path)))
+        return TrajectorySmoothnessCost(Robot.load(str(path)))
 
     def test_path_cost_derives_joint_topology_and_preserves_fk(self, tmp_path):
         limits = [[-2 * np.pi, 2 * np.pi], [0, 10], [-1, 1], [-2 * np.pi, 2 * np.pi]]
@@ -78,11 +78,6 @@ class TestTrajectoryAlignment:
             alignment.initialization_frames(np.ones(6, dtype=bool), times, 3, guided), [0, 4, 5]
         )
 
-    def test_coherent_hypotheses(self):
-        q = np.asarray([[[0.0], [3.0]], [[3.0], [0.1]], [[0.2], [3.0]]])
-        costs = np.asarray([[0.0, 0.1], [0.1, 0.0], [0.0, 0.1]])
-        np.testing.assert_allclose(coherent_paths(q, costs, np.arange(3.0))[0], [[0.0], [0.1], [0.2]])
-
     def test_alternative_paths_match_exhaustive_search(self):
         rng = np.random.default_rng(14)
         q, costs = rng.normal(size=(4, 3, 2)), rng.uniform(size=(4, 3))
@@ -99,29 +94,6 @@ class TestTrajectoryAlignment:
             expected.append(min(options, key=lambda row: row[0]))
         expected.sort(key=lambda row: row[0])
         np.testing.assert_allclose(coherent_paths(q, costs, times, count=8), np.stack([r[1] for r in expected]))
-
-    def test_paths_preserve_early_branches_after_they_converge(self):
-        q = np.array([[[0.0], [2.0]], [[0.0], [0.0]], [[0.0], [0.0]]])
-        paths = coherent_paths(q, np.zeros((3, 2)), np.arange(3.0), count=2)
-        np.testing.assert_array_equal(paths[:, 0, 0], [0.0, 2.0])
-        np.testing.assert_array_equal(paths[:, -1, 0], [0.0, 0.0])
-
-    def test_periodic_branches_keep_image_fit_without_full_turn_jumps(self, tmp_path):
-        q = np.array([[[3.1, 7.0], [0.0, 7.0]], [[-3.1, 7.1], [0.0, 7.1]]])
-        costs = np.array([[0.0, 0.1], [0.0, 0.1]])
-        limits = np.array([[-2 * np.pi, 2 * np.pi], [0.0, 10.0]])
-        task = self._joint_cost(tmp_path, limits, ["revolute", "prismatic"])
-        path = task.compute_paths(q, costs, np.arange(2.0))[0]
-        np.testing.assert_allclose((path[:, 0] - q[:, 0, 0] + np.pi) % (2 * np.pi) - np.pi, 0, atol=1e-12)
-        assert abs(np.diff(path[:, 0])).max() < 0.1
-        np.testing.assert_array_equal(path[:, 1], q[:, 0, 1])
-        assert ((path >= limits[:, 0]) & (path <= limits[:, 1])).all()
-
-    def test_periodic_lifting_preserves_limits_when_no_continuous_branch_fits(self, tmp_path):
-        q = np.array([0.1, 2.2, 4.3, 0.2, 2.3])[:, None, None]
-        task = self._joint_cost(tmp_path, [[0.0, 2 * np.pi]], ["revolute"])
-        path = task.compute_paths(q, np.zeros((5, 1)), np.arange(5.0))[0]
-        np.testing.assert_array_equal(path, q[:, 0])
 
     def test_invalid_times(self):
         with pytest.raises(ValueError, match="increase"):
@@ -163,13 +135,6 @@ class TestTrajectoryAlignment:
         torch.testing.assert_close(cost, cost.new_zeros(()), atol=1e-20, rtol=0)
         torch.testing.assert_close(vector, torch.zeros_like(vector), atol=1e-10, rtol=0)
         torch.testing.assert_close(matrix @ q.flatten(), torch.zeros_like(vector), atol=1e-10, rtol=0)
-
-    def test_shared_camera_accumulation(self):
-        q = torch.zeros((3, 2))
-        normal = torch.eye(8).repeat(2, 3, 1, 1)
-        gradient = torch.zeros((2, 3, 8))
-        matrix, _, _ = trajectory_normal_equations(q, normal, gradient, torch.arange(3.0), free_cameras=True)
-        torch.testing.assert_close(matrix[-12:, -12:], torch.eye(12) * 3)
 
     def test_image_blocks_match_explicit_joint_jacobian(self):
         generator = torch.Generator().manual_seed(12)

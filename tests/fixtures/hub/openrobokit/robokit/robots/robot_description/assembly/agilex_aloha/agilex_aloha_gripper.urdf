@@ -1,0 +1,72 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="agilex_aloha_gripper">
+  <link name="fr_link6">
+    <inertial>
+      <origin xyz="0.038317562848284 -4.45000434657139E-05 0.00355875192843721" rpy="0 0 0" />
+      <mass value="0.142880100739169" />
+      <inertia ixx="9.84190386012445E-05" ixy="9.90777828593097E-08" ixz="2.38841662850396E-07" iyy="3.95328645641678E-05" iyz="2.8992956673539E-07" izz="8.4711562610471E-05" />
+    </inertial>
+    <collision>
+      <origin xyz="0.037535 0 0.0161524" rpy="0 0 0" />
+      <geometry>
+        <box size="0.07707 0.174 0.0893047" /></geometry>
+    </collision>
+  </link>
+  <link name="right_camera">
+    <collision>
+      <origin xyz="0 -0.032 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.025 0.090 0.025" />
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.1" />
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <inertia ixx="0.001" ixy="0.0" ixz="0.0" iyy="0.001" iyz="0.0" izz="0.001" />
+    </inertial>
+  </link>
+  <joint name="right_camera_joint" type="fixed">
+    <parent link="fr_link6" />
+    <child link="right_camera" />
+    <origin xyz="0.07 0.032 0.065" rpy="0 0.4 0" />
+  </joint>
+  <link name="fr_link7">
+    <inertial>
+      <origin xyz="0.00626222055030923 -0.00713411663149576 -0.00289898514345116" rpy="0 0 0" />
+      <mass value="0.0264779585598598" />
+      <inertia ixx="8.79642526953154E-06" ixy="3.0244685599285E-06" ixz="-5.99353466596085E-07" iyy="1.48519274221679E-05" iyz="1.31550651321036E-07" izz="1.1114142640444E-05" />
+    </inertial>
+    <collision>
+      <origin xyz="0.028 -0.00581944 0.0001035" rpy="0 0 0" />
+      <geometry>
+        <box size="0.086 0.0373499 0.0609999" /></geometry>
+    </collision>
+  </link>
+  <joint name="fr_joint7" type="prismatic">
+    <origin xyz="0.08457 0.024493 -0.00010349" rpy="0 0 0" />
+    <parent link="fr_link6" />
+    <child link="fr_link7" />
+    <axis xyz="0 1 0" />
+    <limit lower="0" upper="0.04765" effort="100" velocity="1000" />
+  </joint>
+  <link name="fr_link8">
+    <inertial>
+      <origin xyz="0.00626222057480438 0.00713411644936678 0.00145300478837504" rpy="0 0 0" />
+      <mass value="0.0264779581346586" />
+      <inertia ixx="9.01311523396113E-06" ixy="-3.02446856817399E-06" ixz="1.52593574709739E-06" iyy="1.50686174477573E-05" iyz="5.73251417689975E-07" izz="1.11141426397578E-05" />
+    </inertial>
+    <collision>
+      <origin xyz="0.028 0.00581944 0.0001035" rpy="0 0 0" />
+      <geometry>
+        <box size="0.086 0.0373499 0.0609999" /></geometry>
+    </collision>
+  </link>
+  <joint name="fr_joint8" type="prismatic">
+    <origin xyz="0.08457 -0.024496 -0.00010354" rpy="0 0 0" />
+    <parent link="fr_link6" />
+    <child link="fr_link8" />
+    <axis xyz="0 -1 0" />
+    <limit lower="0" upper="0.04765" effort="100" velocity="1000" />
+    <mimic joint="fr_joint7" multiplier="1" offset="0" />
+  </joint>
+</robot>

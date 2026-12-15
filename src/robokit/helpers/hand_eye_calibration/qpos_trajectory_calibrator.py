@@ -10,15 +10,18 @@ import torch
 import torch.nn.functional as F
 import warp as wp
 
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.sparse.trajectory_smoothness_cost import TrajectorySmoothnessCost, _temporal_differences
 from robokit.helpers.hand_eye_calibration.calibrator import (
     HandEyeCalibrator,
     _torch_warp_stream,
     build_robot_render_data,
 )
 from robokit.helpers.hand_eye_calibration.config import QposTrajectoryCalibratorConfig
-from robokit.helpers.hand_eye_calibration.keypoint_alignment_task import KeypointAlignmentTask
-from robokit.helpers.hand_eye_calibration.mask_alignment_task import (
-    MaskAlignmentOffsetTask,
+from robokit.helpers.hand_eye_calibration.keypoint_alignment_cost import KeypointAlignmentCost
+from robokit.helpers.hand_eye_calibration.mask_alignment_cost import (
+    MaskAlignmentOffsetCost,
     _precompute_merged_mesh,
     _rasterize_context,
     _render_batch,
@@ -28,17 +31,15 @@ from robokit.helpers.hand_eye_calibration.trajectory_alignment import (
     trajectory_normal_equations,
 )
 from robokit.lie.se3 import SE3Var, se3_from_matrix, se3_to_matrix
+from robokit.opt.optimizer import EagerCost
 from robokit.opt.population_solver import PopulationSolver
-from robokit.opt.var_values import Var, VarKey, VarValues
+from robokit.opt.var_values import Var, VarValues
 from robokit.robo import Robot
 from robokit.robo.robot_state import RobotState
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.sparse.trajectory_smoothness_task import TrajectorySmoothnessTask, _temporal_differences
-from robokit.terms.task import EagerTask
 from robokit.utils.warp_utils import wp_vec7
 
 
-class _FrameMasks(MaskAlignmentOffsetTask):
+class _FrameMasks(MaskAlignmentOffsetCost):
     """Flatten trajectory frames into native per-pose mask normal blocks."""
 
     def _alloc_buffers(self, batch_size: int, device: str):
@@ -48,7 +49,7 @@ class _FrameMasks(MaskAlignmentOffsetTask):
         self._wp_observation_weights = wp.from_torch(self.sequence_weights.contiguous())
 
 
-class _TrajectoryMasks(EagerTask):
+class _TrajectoryMasks(EagerCost):
     """Couple native image derivatives across frames and shared cameras."""
 
     @property
@@ -129,7 +130,7 @@ class _TrajectoryMasks(EagerTask):
             self.keypoint_terms.append(
                 None
                 if target_keypoints is None
-                else KeypointAlignmentTask(
+                else KeypointAlignmentCost(
                     robot,
                     cast(List[str], keypoint_links),
                     target_keypoints[:, view : view + 1],
@@ -245,9 +246,9 @@ class _TrajectoryMasks(EagerTask):
 
 
 class QposTrajectoryCalibrator:
-    """Fit unknown q[T,J], optionally refining static cameras[V,4,4] shared over time; temporal penalties apply only to q.
+    """Fit unknown joints `q` `[T,J]`, optionally refining static cameras `[V,4,4]`, smoothing only `q` over time.
 
-    Example (CUDA, robot meshes and observations required):
+    Example:
         >>> # xdoctest: +REQUIRES(module:nvdiffrast)
         >>> from robokit.helpers.hand_eye_calibration import presets
         >>> config = presets.rgb_qpos_trajectory
@@ -271,7 +272,7 @@ class QposTrajectoryCalibrator:
         self.config, self.robot, self.camera_intrinsic = config, robot, camera_intrinsic
         self.height, self.width, self.render_link_names = height, width, render_link_names
         self._render_geometry: Optional[tuple] = None
-        self._trajectory_cost = TrajectorySmoothnessTask(robot)
+        self._trajectory_cost = TrajectorySmoothnessCost(robot)
 
     def _geometry(self) -> tuple:
         """Reuse static meshes across initialization, path ranking and coupled fitting."""
@@ -318,7 +319,7 @@ class QposTrajectoryCalibrator:
                 * np.r_[np.full(3, 1 / self.config.camera_prior_t), np.full(3, 1 / self.config.camera_prior_r)]
             )
             for key in camera_keys:
-                prior = ConfigurationTask(
+                prior = ConfigurationCost(
                     T_world_base_rest=wp.clone(cast(SE3Var, self._initial_var.get(key)).xyz_wxyz),
                     base_weight=scale,
                     include_joints=False,
@@ -355,9 +356,9 @@ class QposTrajectoryCalibrator:
                         None if target_keypoints is None else target_keypoints / ds,
                         keypoint_weights,
                         ds,
-                    )
+                    ),
+                    *camera_priors,
                 ]
-                + camera_priors
             )
         self._solver = PopulationSolver(stages, self.config.solver, device=str(masks.device))
 
@@ -431,7 +432,7 @@ class QposTrajectoryCalibrator:
                 camera = SE3Var(se3_from_matrix(wp.from_torch(cameras[view : view + 1], dtype=wp.mat44)))
                 camera = SE3Var(wp.from_torch(wp.to_torch(camera.xyz_wxyz).repeat(len(flat), 1), dtype=wp_vec7))
                 variables = VarValues({VarKey.ROBOT: camera, VarKey.QPOS_OFFSET: state})
-                term = KeypointAlignmentTask(
+                term = KeypointAlignmentCost(
                     self.robot,
                     cast(List[str], keypoint_links),
                     target_keypoints[:, view : view + 1].repeat(count, 1, 1, 1),
@@ -516,14 +517,14 @@ class QposTrajectoryCalibrator:
             return np.clip(result, spec.actuated_joint_limits[:, 0], spec.actuated_joint_limits[:, 1])
 
         def sample(frame: int):
-            observations: Dict[str, Any] = dict(
-                target_masks=masks[frame],
-                observation_weights=weights[frame],
-                T_mount_base=cameras,
-                keypoint_links=keypoint_links,
-                target_keypoints=None if target_keypoints is None else target_keypoints[frame],
-                keypoint_weights=None if keypoint_weights is None else keypoint_weights[frame],
-            )
+            observations: Dict[str, Any] = {
+                "target_masks": masks[frame],
+                "observation_weights": weights[frame],
+                "T_mount_base": cameras,
+                "keypoint_links": keypoint_links,
+                "target_keypoints": None if target_keypoints is None else target_keypoints[frame],
+                "keypoint_weights": None if keypoint_weights is None else keypoint_weights[frame],
+            }
             hint = None if not bank else bank[min(bank, key=lambda i: abs(clock[i] - clock[frame]))][3]
             if seed_helper is not None:
                 seed_helper.solve(identity, q=hint, **observations)
@@ -607,17 +608,11 @@ class QposTrajectoryCalibrator:
         target_keypoints: Optional[torch.Tensor] = None,
         keypoint_weights: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        """Fit synchronized silhouettes and optional keypoints to a joint trajectory; an empty mask with positive weight constrains absence.
-
-        Lifecycle:
-            1. Validate calibration, timestamps and observations; normalize mask costs by area.
-            2. Initialize a coherent trajectory, or use supplied q without frame sampling.
-            3. Fit the coupled image, temporal and optional camera system.
-            4. Resolve shared joint offsets against source frames and retain joints and cameras.
+        """Fit synchronized silhouettes and optional keypoints to a joint trajectory.
 
         Args:
             initial_extrinsics: Static calibrated cameras `[V,4,4]`.
-            target_masks: Silhouettes `[T,V,H,W]` in `[0,1]`.
+            target_masks: Silhouettes `[T,V,H,W]` in `[0,1]`; an empty mask with positive weight marks absence.
             timestamps: Finite, strictly increasing source times `[T]`.
             observation_weights: Nonnegative mask weights `[T,V]`; zero marks a missing view.
             q: Optional joint trajectory `[T,J]`; skips frame sampling.
@@ -626,14 +621,8 @@ class QposTrajectoryCalibrator:
             keypoint_weights: Optional confidence weights `[T,V,P]`; zero excludes a point.
 
         Returns:
-            Cameras `[V,4,4]` on the input device; fixed unless camera refinement is enabled.
-
-        Outputs:
-            last_frame_q: Independent frame fits, or the supplied q.
-            last_initial_q: Coherent path before coupled refinement, or the supplied q.
-            last_q: Final joint result `[T,J]` on the input device.
+            Cameras `[V,4,4]`, fixed unless refined; the joints land in `last_q`, `last_initial_q` and `last_frame_q`.
         """
-
         with _torch_warp_stream(initial_extrinsics.device):
             # --- prepare observations ---
             masks = target_masks.detach().to(dtype=torch.float32)
@@ -763,7 +752,7 @@ class QposTrajectoryCalibrator:
                     break
                 costs = wp.zeros(1, device=str(masks.device))
                 for term in self._solver.terms[-1]:
-                    if isinstance(term, EagerTask):
+                    if isinstance(term, EagerCost):
                         term.prepare(solved, True, self.config.solver.num_iters)
                     else:
                         term.precompute(solved, need_gradient=False)

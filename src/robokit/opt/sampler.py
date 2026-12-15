@@ -3,12 +3,7 @@
 # pyright: reportIndexIssue=false
 # pyright: reportArgumentType=false
 # pyright: reportOperatorIssue=false
-"""Draw manifold-aware candidates for one named variable via tangent noise and `VarValues.integrate`.
-
-Per-width lifecycle:
-1. Allocate during the first eager `sample` call.
-2. Launch kernels only on subsequent calls, including captured CUDA graphs.
-"""
+"""Draw manifold-aware candidates for one named variable via tangent noise and `VarValues.integrate`."""
 
 from dataclasses import asdict, dataclass
 from enum import Enum
@@ -18,7 +13,8 @@ from typing import Dict, Literal, Optional, Protocol, Sequence, Union, cast
 import numpy as np
 import warp as wp
 
-from robokit.opt.var_values import VarKey, VarValues, VectorVar
+from robokit.opt.optimizer import Cost
+from robokit.opt.var_values import VarValues, VectorVar
 from robokit.utils.warp_utils import wp_device_type
 
 
@@ -65,11 +61,11 @@ def _gaussian_sample_kernel(
 
 @lru_cache(maxsize=None)  # one kernel per config; on warp 1.8, freeing one sampler's copy crashed the others
 def _build_weights_kernel(num_draws: int, weighting: Weighting):
-    """Per center: cost weights over its draws. Each thread of the block strides over the draws, so shared memory stays one value per thread at any `num_draws`."""
+    """Build the kernel that weights each center's draws by cost, with one value of shared memory per thread."""
     draws = wp.constant(num_draws)
     softmax = weighting == "softmax"
 
-    def _kernel(
+    def _kernel(  # pragma: no cover (a Warp kernel body)
         costs: wp.array1d(dtype=wp.float32),
         temperature: wp.array1d(dtype=wp.float32),
         epsilon: float,
@@ -111,7 +107,7 @@ def _build_update_kernel(num_draws: int, weighting: Weighting, best: bool):
     draws = wp.constant(num_draws)
     softmax = weighting == "softmax"
 
-    def _kernel(
+    def _kernel(  # pragma: no cover (a Warp kernel body)
         weights: wp.array2d(dtype=wp.float32),
         noise: wp.array2d(dtype=wp.float32),
         costs: wp.array1d(dtype=wp.float32),
@@ -166,6 +162,178 @@ def _build_update_kernel(num_draws: int, weighting: Weighting, best: bool):
 
     _kernel.__name__ = _kernel.__qualname__ = f"_{weighting}_update_{num_draws}_{int(best)}"
     return wp.kernel(enable_backward=False, module="unique")(_kernel)
+
+
+@lru_cache(maxsize=None)
+def _build_fused_move_kernel(num_draws: int, dims_per_block: int, block: int = 256) -> wp.Kernel:
+    """`_move` for MPPI softmax in one kernel: per (center, dims block) weights, weighted noise, spread, std, move."""
+    draws, per_block = wp.constant(num_draws), dims_per_block
+    chunks = block // per_block  # each dim's draws split over this many lanes
+    rounds = (num_draws + block - 1) // block
+    cached = num_draws <= 4096  # the draws' weights in shared memory; past that, each lane recomputes its own
+
+    def _kernel(
+        costs: wp.array1d(dtype=wp.float32),
+        temperature: wp.array1d(dtype=wp.float32),
+        noise: wp.array2d(dtype=wp.float32),
+        gamma: float,
+        min_std: float,
+        std: wp.array2d(dtype=wp.float32),
+        center: wp.array2d(dtype=wp.float32),
+        weights: wp.array2d(dtype=wp.float32),
+    ):
+        batch_idx, block_idx, lane = wp.tid()  # pyright: ignore[reportAssignmentType]
+        start = batch_idx * draws
+        center_temperature = temperature[batch_idx]
+        low = wp.float32(3.4e38)
+        total = wp.float32(0.0)
+        shared_weights = wp.tile_zeros(
+            shape=(wp.static(rounds * block if cached else 1),), dtype=wp.float32, storage="shared"
+        )
+        if wp.static(cached):  # every lane writes alike: a shared write synchronizes the block
+            for r in range(wp.static(rounds)):
+                shared_weights[r * wp.static(block) + lane] = costs[
+                    start + wp.min(r * wp.static(block) + lane, draws - 1)
+                ]
+            for r in range(wp.static(rounds)):
+                low = wp.min(low, shared_weights[r * wp.static(block) + lane])
+            low = wp.tile_min(wp.tile(low))[0]
+            for r in range(wp.static(rounds)):
+                weight = wp.where(
+                    r * wp.static(block) + lane < draws,
+                    wp.exp((low - shared_weights[r * wp.static(block) + lane]) / center_temperature),
+                    0.0,
+                )
+                shared_weights[r * wp.static(block) + lane] = weight
+                total += weight
+        else:
+            for k in range(lane, draws, wp.static(block)):
+                low = wp.min(low, costs[start + k])
+            low = wp.tile_min(wp.tile(low))[0]
+            for k in range(lane, draws, wp.static(block)):
+                total += wp.exp((low - costs[start + k]) / center_temperature)
+        total = wp.tile_sum(wp.tile(total))[0]
+        if block_idx == 0:
+            for k in range(lane, draws, wp.static(block)):
+                weights[batch_idx, k] = wp.exp((low - costs[start + k]) / center_temperature) / total
+        dims = center.shape[1]
+        d = wp.min(block_idx * wp.static(per_block) + lane % wp.static(per_block), dims - 1)
+        step = wp.float32(0.0)
+        second = wp.float32(0.0)
+        if wp.static(cached and num_draws % chunks == 0):
+            chunk = lane // wp.static(per_block)
+            for i in range(wp.static(num_draws // chunks)):
+                k = chunk + i * wp.static(chunks)
+                w = shared_weights[k]
+                n = noise[start + k, d]
+                step += w * n
+                second += w * n * n
+        else:
+            for k in range(lane // wp.static(per_block), draws, wp.static(chunks)):
+                w = wp.exp((low - costs[start + k]) / center_temperature)
+                n = noise[start + k, d]
+                step += w * n
+                second += w * n * n
+        partials = wp.tile_zeros(shape=(wp.static(block),), dtype=wp.vec2, storage="shared")
+        partials[lane] = wp.vec2(step, second) / total
+        d = block_idx * wp.static(per_block) + lane
+        if lane < wp.static(per_block) and d < dims:
+            sums = wp.vec2(0.0, 0.0)
+            for j in range(wp.static(chunks)):
+                sums += partials[lane + j * wp.static(per_block)]
+            old_std = std[batch_idx, d]
+            std[batch_idx, d] = wp.max(wp.sqrt((1.0 - gamma) * old_std * old_std + gamma * sums[1]), min_std)
+            center[batch_idx, d] = center[batch_idx, d] + sums[0]
+
+    _kernel.__name__ = _kernel.__qualname__ = f"_fused_move_{num_draws}_{dims_per_block}_{block}"
+    kernel = wp.kernel(enable_backward=False, module="unique")(_kernel)
+    kernel.module.options["max_unroll"] = 16  # the weighted sum's loads all in flight
+    return kernel  # pyright: ignore[reportReturnType]  # (Warp 1.10's stubs)
+
+
+@lru_cache(maxsize=None)
+def _build_fused_draw_kernel(colored: bool, bounded: bool, frames: int = 1, knots: tuple = ()) -> wp.Kernel:
+    """The centers' draws in one kernel: gather, Gaussian (or colored) noise, integrate and clamp."""
+    # each frame's knot interval (first, second), the frame itself when it is a knot
+    span = []
+    for f in range(frames):
+        first = max([k for k in knots if k <= f], default=f)
+        second = min([k for k in knots if k >= f], default=f)
+        span.append((first, second))
+    RawNoise = wp.types.vector(length=max(frames, 1), dtype=wp.float32)
+
+    def _kernel(
+        seed: int,
+        epoch: wp.array1d(dtype=wp.int32),
+        salt: int,
+        num_draws: int,
+        active_dof_mask: wp.array1d(dtype=wp.float32),
+        std: wp.array2d(dtype=wp.float32),
+        num_wide: int,
+        wide_scale: float,
+        center: wp.array2d(dtype=wp.float32),
+        lower: wp.array2d(dtype=wp.float32),
+        upper: wp.array2d(dtype=wp.float32),
+        knot_count: int,
+        knot_frames: wp.array1d(dtype=wp.int32),
+        b0: float,
+        b1: float,
+        b2: float,
+        noise: wp.array2d(dtype=wp.float32),
+        draws: wp.array2d(dtype=wp.float32),
+    ):
+        draw_idx, j = wp.tid()  # pyright: ignore[reportAssignmentType]
+        b = draw_idx // num_draws
+        draw_in_center = draw_idx % num_draws
+        dims = center.shape[1]
+        if wp.static(not colored):
+            v = float(0.0)
+            if draw_in_center != 0 and active_dof_mask[j] != 0.0:
+                state = wp.rand_init(seed + epoch[0] * 7919, (salt * 1000003 + draw_idx) * dims + j)
+                v = (
+                    std[b, j]
+                    * wp.randn(state)
+                    * wp.where(salt == 0 and draw_in_center >= num_draws - num_wide, wide_scale, 1.0)
+                )
+            x = center[b, j] + v
+            if wp.static(bounded):
+                clamped = wp.clamp(x, lower[b, j], upper[b, j])
+                v += clamped - x
+                x = clamped
+            noise[draw_idx, j] = v
+            draws[draw_idx, j] = x
+        else:
+            dofs = dims // wp.static(frames)
+            use_knots = draw_in_center < knot_count and wp.static(len(knots) >= 2)
+            raw = RawNoise()
+            for f in range(wp.static(frames)):  # every load at once, before any store
+                raw[f] = noise[draw_idx, f * dofs + j]
+            v_prev = float(0.0)  # the previous two frames' colored noise
+            v_prev2 = float(0.0)
+            for f in range(wp.static(frames)):
+                col = f * dofs + j
+                v = raw[f]
+                if wp.static(span[f][0] != span[f][1]):
+                    if use_knots:
+                        alpha = wp.static(float(f - span[f][0]) / float(span[f][1] - span[f][0]))
+                        v = (1.0 - alpha) * raw[wp.static(span[f][0])] + alpha * raw[wp.static(span[f][1])]
+                if wp.static(f >= 2):
+                    v = b0 * v + b1 * v_prev + b2 * v_prev2
+                v = v * active_dof_mask[col]
+                v_prev2 = v_prev
+                v_prev = v
+                x = center[b, col] + v
+                if wp.static(bounded):
+                    clamped = wp.clamp(x, lower[b, col], upper[b, col])
+                    v += clamped - x
+                    x = clamped
+                noise[draw_idx, col] = v
+                draws[draw_idx, col] = x
+
+    _kernel.__name__ = _kernel.__qualname__ = f"_fused_draw_{int(colored)}{int(bounded)}_{frames}_{len(knots)}"
+    kernel = wp.kernel(enable_backward=False, module="unique")(_kernel)
+    kernel.module.options["max_unroll"] = 64  # a colored thread's raw noise loads all in flight
+    return kernel  # pyright: ignore[reportReturnType]  # (Warp 1.10's stubs)
 
 
 @wp.kernel
@@ -285,7 +453,7 @@ class Sampler(Protocol):
 class SamplerConfig:
     """Sampler settings; owners supply variables, population width, device and masks at build time."""
 
-    var_key: Enum = VarKey.ROBOT
+    var_key: Enum
     num_draws = 1
 
     def build(self, var: VarValues, num_candidates: int, active_dof_mask: Optional[wp.array] = None) -> Sampler:
@@ -296,10 +464,12 @@ class SamplerConfig:
 # --- Roberts sampler ----------------------------------------------------------
 @dataclass(frozen=True)
 class RobertsSamplerConfig(SamplerConfig):
-    """Low-discrepancy initialization settings; helpers may scale the spread by joint ranges.
+    """Low-discrepancy initialization settings; helpers may scale the spread per tangent column.
 
     Example:
-        >>> config = RobertsSamplerConfig(scale=0.5, keep_first=True)
+        >>> class Key(Enum):
+        ...     X = 0
+        >>> config = RobertsSamplerConfig(var_key=Key.X, scale=0.5, keep_first=True)
         >>> config.scale, config.keep_first, config.num_draws
         (0.5, True, 1)
     """
@@ -314,19 +484,16 @@ class RobertsSamplerConfig(SamplerConfig):
         if active_dof_mask is not None:
             offset = var.tangent_offset(self.var_key)
             scale *= active_dof_mask.numpy()[offset : offset + width]
-        return RobertsSampler(num_candidates, scale, self.seed, self.keep_first, var.device, self.var_key)
+        return RobertsSampler(num_candidates, scale, self.seed, self.keep_first, var.device, var_key=self.var_key)
 
 
 class RobertsSampler:
-    """Seed candidates once with a Roberts low-discrepancy sequence, covering a box more evenly than random draws.
-
-    Sampling options:
-    - `scale`: half-width per tangent column; joint columns usually use joint range.
-    - `sampler.scale.assign(...)`: change the device-side scale between solves.
-    - `keep_first`: leave candidate zero at the seed by assigning it zero noise.
+    """Seed candidates once with a Roberts low-discrepancy sequence over a box of half-width `scale` per tangent column.
 
     Example:
-        >>> sampler = RobertsSampler(num_candidates=4, scale=[0.5, 0.5], device="cpu")
+        >>> class Key(Enum):
+        ...     X = 0
+        >>> sampler = RobertsSampler(num_candidates=4, scale=[0.5, 0.5], device="cpu", var_key=Key.X)
         >>> tangent = wp.zeros((8, 2), dtype=wp.float32, device="cpu")
         >>> sampler.fill(tangent)
         >>> tangent.numpy().shape
@@ -342,7 +509,8 @@ class RobertsSampler:
         seed: Optional[int] = None,
         keep_first: bool = False,
         device: wp_device_type = "cpu",
-        var_key: Enum = VarKey.ROBOT,
+        *,
+        var_key: Enum,
     ):
         self.num_candidates, self.var_key = num_candidates, var_key
         self.tangent_dim = len(scale)
@@ -421,7 +589,7 @@ class GaussianSamplerConfig(SamplerConfig):
     sample_mode: Literal["mean", "best"] = "mean"
     """Move each center to its draws' weighted mean, or onto its cheapest draw."""
     elite_ratio: float = 0.0
-    """If positive, the softmax temperature is each center's cost spread over this best share of its draws (at least two) instead of `temperature`, and `best_draws` keeps its cheapest draw."""
+    """If positive, set the softmax temperature from each center's cost spread over this best share of its draws."""
     mean_elites: bool = False
     """With `elite_ratio`, move each center to the weighted mean of that share alone."""
     noise_decay: float = 1.0
@@ -443,25 +611,7 @@ class GaussianSamplerConfig(SamplerConfig):
 
 
 class GaussianSampler:
-    """Fit a sampling distribution from costs, as in MPPI and evolution strategies.
-
-    Each round:
-    1. Move centers using scored draws and refit `std`.
-    2. Draw `num_draws` std-scaled normals per center; draw zero has no noise and preserves the center.
-
-    Center updates:
-    - `sample_mode=mean`: cost-weighted mean of noise.
-    - `sample_mode=best`: cheapest draw's current position, including any optimizer movement.
-
-    Cost weighting:
-    - softmax: Boltzmann weights over negative cost at `temperature`.
-    - fitness_shaping: standardized costs scaled by `learning_rate`.
-
-    Capacity/reset controls:
-    - `instances`: maximum center population; narrower solves use prefixes.
-    - `std_reset` and `temperatures`: caller-adjustable per-instance settings; `reset` restores std from `std_reset`.
-    - `lower` and `upper`: optional `(instances, tangent_dim)` bounds on a vector variable's drawn values; each draw is clamped to its center's and its noise follows.
-    """
+    """Fit a Gaussian per center from the costs of its draws, as in MPPI and evolution strategies."""
 
     def __init__(
         self,
@@ -484,7 +634,8 @@ class GaussianSampler:
         wide_scale: float = 1.0,
         active_dof_mask: Optional[wp.array] = None,
         device: wp_device_type = "cpu",
-        var_key: Enum = VarKey.ROBOT,
+        *,
+        var_key: Enum,
     ):
         device = wp.get_device(device) if isinstance(device, str) else device
         self.num_draws, self.tangent_dim, self.instances, self.var_key = num_draws, tangent_dim, instances, var_key
@@ -528,6 +679,24 @@ class GaussianSampler:
         self.draws: Optional[VarValues] = None  # the population `sample` returned last
         self._centers: Optional[VarValues] = None
         self._round = 0
+        # `ColoredGaussianSampler`'s noise filter: (frames, knot count, knot frames, b0, b1, b2), or None
+        self._color: Optional[tuple] = None
+
+    def _fusable(self, var: VarValues) -> bool:
+        """Whether fused move/draw kernels apply: CUDA, MPPI softmax, a plain-vector tangent `integrate` adds to."""
+        if not (self._device.is_cuda and self.weighting == "softmax" and self.sample_mode == "mean"):
+            return False
+        if self.elite_ratio > 0 or self.noise_decay != 1.0 or var.tangent_offset(self.var_key) != 0:
+            return False
+        x = var.get(self.var_key)
+        return (
+            var.additive_tangent
+            and isinstance(x, VectorVar)
+            and x.unit == 1.0
+            and x.max_step == 0.0
+            and x.limits is None  # (the fused kernels don't clamp)
+            and var.tangent_dim == self.tangent_dim == x.tangent_dim
+        )
 
     def reset(self) -> None:
         """Reopen the spread to `std_reset` and replay the same noise sequence."""
@@ -539,6 +708,8 @@ class GaussianSampler:
         if self._noise_full is None or self._step is None:
             self._noise_full = wp.zeros((self.instances * self.num_draws, width), dtype=wp.float32, device=self._device)
             self._step = wp.zeros((self.instances, width), dtype=wp.float32, device=self._device)
+        if self._fusable(var):
+            return self._sample_fused(var, scores)
         if var is self.draws and scores is not None:  # its draws came back scored: move their centers
             centers = cast(VarValues, self._centers)
             step = _prefix(self._step, centers.batch_size)
@@ -567,6 +738,67 @@ class GaussianSampler:
             values = cast(VectorVar, draws.get(self.var_key)).x
             inputs = [self.lower, self.upper, self.num_draws]
             wp.launch(_set_bounded_draws_kernel, values.shape, inputs, [values, self.noise], device=self._device)
+        self._centers, self.draws = centers, draws
+        return draws
+
+    def _sample_fused(self, var: VarValues, scores: Optional[wp.array]) -> VarValues:
+        """`sample` in two kernels: move the centers (when their draws came back scored), then draw around them."""
+        moving = var is self.draws and scores is not None
+        centers = cast(VarValues, self._centers) if moving else var
+        n = centers.batch_size
+        x = cast(VectorVar, centers.get(self.var_key)).x
+        std = _prefix(self.std, n)
+        if moving:
+            dims, per_block = self.tangent_dim, 8  # 8 dims a block, each over 32 lanes: the fastest on an A5000
+            wp.launch(
+                _build_fused_move_kernel(self.num_draws, per_block),
+                dim=[n, -(-dims // per_block), 256],
+                inputs=[scores, _prefix(self.temperatures, n), self.noise, self.gamma, self.min_std],
+                outputs=[std, x, _prefix(self.weights, n)],
+                block_dim=256,
+                device=self._device,
+            )
+        if n not in self._draws_by_width:
+            idx = np.repeat(np.arange(n, dtype=np.int32), self.num_draws)
+            self._repeat_idx[n] = wp.array(idx, dtype=wp.int32, device=self._device)
+            self._draws_by_width[n] = centers.gather(self._repeat_idx[n])
+        draws = self._draws_by_width[n]
+        if len(centers.values()) > 1:  # the other vars' data as it is now (the sampled one's drawn below)
+            centers.gather(self._repeat_idx[n], out=draws)
+        noise = _prefix(cast(wp.array, self._noise_full), draws.batch_size)
+        bounded = self.lower is not None and self.upper is not None
+        dummy = x[:1, :1]
+        frames, knot_count, knot_frames, b0, b1, b2, knots = self._color or (1, 0, self.best_indices, 0.0, 0.0, 0.0, ())
+        if self._color is not None:  # the raw noise first, every value at once
+            GaussianSampler.fill(self, noise, self._round)
+        wp.launch(
+            _build_fused_draw_kernel(self._color is not None, bounded, frames, knots),
+            dim=(draws.batch_size, self.tangent_dim // frames),
+            inputs=[
+                self.seed,
+                self.epoch,
+                self._round,
+                self.num_draws,
+                self.active_dof_mask,
+                std,
+                self.num_wide,
+                self.wide_scale,
+                x,
+                self.lower if bounded else dummy,
+                self.upper if bounded else dummy,
+                knot_count,
+                knot_frames,
+                b0,
+                b1,
+                b2,
+            ],
+            outputs=[noise, cast(VectorVar, draws.get(self.var_key)).x],
+            device=self._device,
+        )
+        self._round += 1
+        self.noise = noise
+        centers.invalidate()
+        draws.invalidate()
         self._centers, self.draws = centers, draws
         return draws
 
@@ -638,12 +870,64 @@ class GaussianSampler:
         )
 
 
+@wp.kernel
+def _control_cost_kernel(
+    actions: wp.array2d(dtype=float), nominal: wp.array2d(dtype=float), scale: float, out: wp.array(dtype=float)
+):
+    row = wp.tid()
+    cost = float(0.0)
+    for j in range(actions.shape[1]):
+        cost += nominal[0, j] * (actions[row, j] - nominal[0, j])
+    out[row] += scale * cost
+
+
+class MppiControlCost(Cost):
+    """MPPI's control cost `temperature / std^2 * nominal . (u - nominal)` of each draw `u`, as pytorch-mppi adds it.
+
+    Args:
+        nominal: The plan the draws perturb `(1, dims)`, read at each evaluation.
+        std: The draws' standard deviation.
+        temperature: The MPPI temperature.
+        var_key: The variable holding the draws `(draws, dims)`.
+
+    Example:
+        >>> from enum import Enum
+        >>> Key = Enum("Key", "U")
+        >>> nominal = wp.array([[1.0, 2.0]], dtype=float, device="cpu")
+        >>> u = wp.array([[1.0, 2.0], [2.0, 2.0]], dtype=float, device="cpu")
+        >>> draws = VarValues.from_var(VectorVar(u), Key.U)
+        >>> cost = wp.zeros(2, dtype=float, device="cpu")
+        >>> MppiControlCost(nominal, std=0.5, temperature=1.0, var_key=Key.U).compute_weighted_cost(
+        ...     draws, out_cost=cost
+        ... )
+        >>> cost.numpy().tolist()  # 4 * (1 * (2 - 1)) for the second draw
+        [0.0, 4.0]
+    """
+
+    def __init__(self, nominal: wp.array, std: float, temperature: float, var_key: Enum):
+        self.nominal, self.scale, self.var_key = nominal, temperature / std**2, var_key
+
+    def compute_weighted_cost(self, var_values: Optional[VarValues], *, out_cost: wp.array):
+        """Add each draw's control cost to `out_cost` `(draws,)`."""
+        assert var_values is not None
+        actions = cast(VectorVar, var_values.get(self.var_key)).x
+        wp.launch(  # a thread sums one draw serially, as rollouts do: small blocks use more multiprocessors
+            _control_cost_kernel,
+            actions.shape[0],
+            [actions, self.nominal, self.scale],
+            [out_cost],
+            device=actions.device,
+            block_dim=16,
+        )
+
+
 __all__ = [
+    "GaussianSampler",
+    "GaussianSamplerConfig",
+    "MppiControlCost",
+    "RobertsSampler",
+    "RobertsSamplerConfig",
     "Sampler",
     "SamplerConfig",
-    "RobertsSamplerConfig",
-    "RobertsSampler",
-    "GaussianSamplerConfig",
-    "GaussianSampler",
     "roberts_samples",
 ]

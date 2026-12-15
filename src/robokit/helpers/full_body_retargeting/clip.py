@@ -1,9 +1,4 @@
-"""Dataset-independent clip schema, populated by loaders such as parahome_utils.py.
-
-Coordinate frames:
-- Capture world: native motion.
-- Body world: robot-scaled translations; rotations match the capture world.
-"""
+"""Define a dataset-independent motion clip schema, which datasets.py's loader fills in."""
 
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple

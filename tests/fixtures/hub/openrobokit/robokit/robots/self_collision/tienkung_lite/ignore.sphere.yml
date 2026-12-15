@@ -1,0 +1,181 @@
+# self-collision ignore set: skip these link pairs during self-collision checking.
+# backend: sphere | samples: 10000 | always_frac: 1.0 | joint_padding: 0.1
+self_collision_ignore:
+  ankle_pitch_l_link:
+  - ankle_roll_l_link  # Adjacent
+  - elbow_l_link  # Never
+  - elbow_r_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  ankle_pitch_r_link:
+  - ankle_roll_r_link  # Adjacent
+  - elbow_l_link  # Never
+  - elbow_r_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  ankle_roll_l_link:
+  - elbow_r_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  ankle_roll_r_link:
+  - elbow_l_link  # Never
+  - elbow_r_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  elbow_l_link:
+  - shoulder_roll_r_link  # Never
+  hip_pitch_l_link:
+  - ankle_pitch_l_link  # Never
+  - elbow_r_link  # Never
+  - knee_pitch_l_link  # Adjacent
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  hip_pitch_r_link:
+  - ankle_pitch_r_link  # Never
+  - elbow_l_link  # Never
+  - knee_pitch_r_link  # Adjacent
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  hip_roll_l_link:
+  - ankle_pitch_l_link  # Never
+  - ankle_pitch_r_link  # Never
+  - elbow_r_link  # Never
+  - hip_roll_r_link  # Never
+  - hip_yaw_l_link  # Adjacent
+  - hip_yaw_r_link  # Never
+  - knee_pitch_l_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  - waist_link  # Adjacent
+  hip_roll_r_link:
+  - ankle_pitch_r_link  # Never
+  - elbow_l_link  # Never
+  - hip_yaw_r_link  # Adjacent
+  - knee_pitch_r_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  - waist_link  # Adjacent
+  hip_yaw_l_link:
+  - ankle_pitch_l_link  # Never
+  - elbow_r_link  # Never
+  - hip_pitch_l_link  # Adjacent
+  - hip_roll_r_link  # Never
+  - knee_pitch_l_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  - waist_link  # Never
+  hip_yaw_r_link:
+  - ankle_pitch_r_link  # Never
+  - elbow_l_link  # Never
+  - hip_pitch_r_link  # Adjacent
+  - knee_pitch_r_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  - waist_link  # Never
+  knee_pitch_l_link:
+  - ankle_pitch_l_link  # Adjacent
+  - ankle_roll_l_link  # Always
+  - elbow_r_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  knee_pitch_r_link:
+  - ankle_pitch_r_link  # Adjacent
+  - ankle_roll_r_link  # Always
+  - elbow_l_link  # Never
+  - elbow_r_link  # Never
+  - shoulder_pitch_l_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  pelvis:
+  - hip_roll_l_link  # Adjacent
+  - hip_roll_r_link  # Adjacent
+  - hip_yaw_l_link  # Always
+  - hip_yaw_r_link  # Always
+  - shoulder_pitch_l_link  # Adjacent
+  - shoulder_pitch_r_link  # Adjacent
+  - shoulder_roll_l_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  - waist_link  # Adjacent
+  shoulder_pitch_l_link:
+  - elbow_l_link  # Never
+  - elbow_r_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_l_link  # Adjacent
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Never
+  - shoulder_yaw_r_link  # Never
+  shoulder_pitch_r_link:
+  - elbow_r_link  # Never
+  - shoulder_roll_r_link  # Adjacent
+  - shoulder_yaw_r_link  # Never
+  shoulder_roll_l_link:
+  - elbow_l_link  # Never
+  - elbow_r_link  # Never
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_l_link  # Adjacent
+  - shoulder_yaw_r_link  # Never
+  shoulder_roll_r_link:
+  - elbow_r_link  # Never
+  - shoulder_yaw_r_link  # Adjacent
+  shoulder_yaw_l_link:
+  - elbow_l_link  # Adjacent
+  - shoulder_pitch_r_link  # Never
+  - shoulder_roll_r_link  # Never
+  - shoulder_yaw_r_link  # Never
+  shoulder_yaw_r_link:
+  - elbow_r_link  # Adjacent
+  waist_link:
+  - shoulder_pitch_l_link  # Adjacent
+  - shoulder_pitch_r_link  # Adjacent
+  - shoulder_roll_l_link  # Always
+  - shoulder_roll_r_link  # Always

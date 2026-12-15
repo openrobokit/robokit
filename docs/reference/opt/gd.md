@@ -4,7 +4,7 @@ Implements batched [gradient descent](https://en.wikipedia.org/wiki/Gradient_des
 [Adam](https://en.wikipedia.org/wiki/Stochastic_gradient_descent#Adam), and
 [AdamW](https://en.wikipedia.org/wiki/Stochastic_gradient_descent#Variants) on
 manifold-valued variables.
-Source: `src/robokit/opt/gd_optimizer.py`.
+Source: `src/robokit/opt/gd/optimizer.py`.
 
 ## GD
 

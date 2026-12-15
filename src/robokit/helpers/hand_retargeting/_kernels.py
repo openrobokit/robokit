@@ -19,6 +19,33 @@ def center_points_kernel(points: wp.array3d(dtype=float), root: int, centered: w
 
 
 @wp.kernel
+def scale_points_kernel(
+    points: wp.array3d(dtype=float), root: int, scales: wp.array1d(dtype=float), scaled: wp.array3d(dtype=float)
+):
+    batch, point, axis = wp.tid()  # pyright: ignore[reportAssignmentType]
+    origin = points[batch, root, axis]
+    scaled[batch, point, axis] = origin + scales[batch] * (points[batch, point, axis] - origin)
+
+
+@wp.kernel
+def pinch_points_kernel(
+    origin_indices: wp.array1d(dtype=wp.int32),
+    task_indices: wp.array1d(dtype=wp.int32),
+    pinch_mask: wp.array1d(dtype=wp.bool),
+    latched: wp.array2d(dtype=wp.bool),
+    points: wp.array3d(dtype=float),
+):
+    batch = wp.tid()  # one thread per stream, pairs in order: pinch pairs share the thumb
+    for pair in range(pinch_mask.shape[0]):
+        if pinch_mask[pair] and latched[batch, pair]:
+            o, t = origin_indices[pair], task_indices[pair]
+            for axis in range(3):
+                middle = 0.5 * (points[batch, o, axis] + points[batch, t, axis])
+                points[batch, o, axis] = middle
+                points[batch, t, axis] = middle
+
+
+@wp.kernel
 def center_base_kernel(
     T_world_base: wp.array(dtype=wp_vec7),
     points: wp.array3d(dtype=float),
@@ -44,7 +71,7 @@ def compute_vector_targets_kernel(
     origin_indices: wp.array1d(dtype=wp.int32),
     task_indices: wp.array1d(dtype=wp.int32),
     pinch_mask: wp.array1d(dtype=wp.bool),
-    target_scale: wp.float32,
+    target_scales: wp.array1d(dtype=wp.float32),
     snap_distance: wp.float32,
     release_distance: wp.float32,
     ema_alpha: wp.float32,
@@ -55,6 +82,7 @@ def compute_vector_targets_kernel(
     batch_index, vector_index = wp.tid()  # pyright: ignore[reportAssignmentType]
     origin_index = origin_indices[vector_index]
     task_index = task_indices[vector_index]
+    target_scale = target_scales[batch_index]
     target = wp.vec3(
         points[batch_index, task_index, 0] - points[batch_index, origin_index, 0],
         points[batch_index, task_index, 1] - points[batch_index, origin_index, 1],
@@ -152,6 +180,25 @@ def set_online_solution_kernel(
 
 
 @wp.kernel
+def set_root_pose_kernel(
+    root_quat_wxyz: wp.array2d(dtype=wp.float32),
+    q_wxyz_target_root: wp.vec4,
+    T_world_root: wp.array2d(dtype=wp_vec7),
+):
+    batch_index = wp.tid()
+    q = quaternion_multiply_func(
+        wp.vec4(
+            root_quat_wxyz[batch_index, 0],
+            root_quat_wxyz[batch_index, 1],
+            root_quat_wxyz[batch_index, 2],
+            root_quat_wxyz[batch_index, 3],
+        ),
+        q_wxyz_target_root,
+    )
+    T_world_root[batch_index, 0] = wp_vec7(0.0, 0.0, 0.0, q[0], q[1], q[2], q[3])
+
+
+@wp.kernel
 def convert_root_quaternions_kernel(
     root_quat_wxyz: wp.array3d(dtype=wp.float32),
     q_wxyz_target_root: wp.vec4,
@@ -226,3 +273,101 @@ def set_trajectory_solution_kernel(
         joint_limits[joint_index, 0],
         joint_limits[joint_index, 1],
     )
+
+
+@wp.kernel
+def window_start_kernel(
+    points: wp.array3d(dtype=float),
+    quats: wp.array2d(dtype=float),
+    use_quats: int,
+    first_rows: wp.array1d(dtype=wp.int32),
+    root: int,
+    q_wxyz_target_root: wp.vec4,
+    T_root_base: wp_vec7,
+    T_world_base: wp.array1d(dtype=wp_vec7),
+):
+    """Each window's first base: its first frame's wrist point, rotated by `quats` if used, then `T_root_base`."""
+    w = wp.tid()
+    r = first_rows[w]
+    q = wp.vec4(1.0, 0.0, 0.0, 0.0)
+    if use_quats != 0:
+        q = quaternion_multiply_func(wp.vec4(quats[r, 0], quats[r, 1], quats[r, 2], quats[r, 3]), q_wxyz_target_root)
+    T_world_root = wp_vec7(points[r, root, 0], points[r, root, 1], points[r, root, 2], q[0], q[1], q[2], q[3])
+    T = se3_compose_func(T_world_root, T_root_base)
+    if T[3] < 0.0:  # (w >= 0, as the NumPy conversion gave)
+        for i in range(3, 7):
+            T[i] = -T[i]
+    T_world_base[w] = T
+
+
+@wp.kernel
+def stitch_steps_kernel(
+    steps: wp.array3d(dtype=float), source: wp.array2d(dtype=wp.int32), packed: wp.array2d(dtype=float)
+):
+    """Each frame's packed solution from the window step whose core holds it."""
+    f, i = wp.tid()  # pyright: ignore[reportAssignmentType]
+    packed[f, i] = steps[source[f, 0], source[f, 1], i]
+
+
+@wp.kernel
+def blend_steps_kernel(
+    steps: wp.array3d(dtype=float),
+    blend: wp.array2d(dtype=wp.int32),
+    alpha: wp.array1d(dtype=float),
+    packed: wp.array2d(dtype=float),
+):
+    """Cross-fade a lead-in frame (`blend` rows: frame, step, window) from the previous window's into this one's."""
+    b = wp.tid()
+    g, t, w, a = blend[b, 0], blend[b, 1], blend[b, 2], alpha[b]
+    dot = float(0.0)
+    for i in range(3, 7):
+        dot += steps[t, w, i] * packed[g, i]
+    sign = wp.where(dot + 1e-12 < 0.0, -1.0, 1.0)
+    for i in range(packed.shape[1]):
+        lead = steps[t, w, i]
+        if i >= 3 and i < 7:
+            lead = lead * sign
+        packed[g, i] = (1.0 - a) * packed[g, i] + a * lead
+
+
+@wp.kernel
+def chain_quaternions_kernel(packed: wp.array3d(dtype=float), lengths: wp.array1d(dtype=wp.int32)):
+    """Flip each clip's base quaternions onto one sign along the clip, so neighbours average."""
+    c = wp.tid()
+    for f in range(1, lengths[c]):
+        dot = float(0.0)
+        for i in range(3, 7):
+            dot += packed[c, f, i] * packed[c, f - 1, i]
+        if dot + 1e-12 < 0.0:
+            for i in range(3, 7):
+                packed[c, f, i] = -packed[c, f, i]
+
+
+@wp.kernel
+def smooth_clips_kernel(
+    packed: wp.array3d(dtype=float),
+    lengths: wp.array1d(dtype=wp.int32),
+    taps: wp.array1d(dtype=float),
+    joint_limits: wp.array2d(dtype=float),
+    out: wp.array3d(dtype=float),
+):
+    """Gaussian-smooth each clip (edges held), normalize the base quaternion, clamp joints; padding repeats the last."""
+    c, f = wp.tid()  # pyright: ignore[reportAssignmentType]
+    n = lengths[c]
+    g = wp.min(f, n - 1)
+    radius = (taps.shape[0] - 1) // 2
+    for i in range(packed.shape[2]):
+        acc = float(0.0)
+        for k in range(taps.shape[0]):
+            acc += taps[k] * packed[c, wp.clamp(g + k - radius, 0, n - 1), i]
+        out[c, f, i] = acc
+    norm = wp.sqrt(
+        out[c, f, 3] * out[c, f, 3]
+        + out[c, f, 4] * out[c, f, 4]
+        + out[c, f, 5] * out[c, f, 5]
+        + out[c, f, 6] * out[c, f, 6]
+    )
+    for i in range(3, 7):
+        out[c, f, i] = out[c, f, i] / norm
+    for j in range(packed.shape[2] - 7):
+        out[c, f, 7 + j] = wp.clamp(out[c, f, 7 + j], joint_limits[j, 0], joint_limits[j, 1])

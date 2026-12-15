@@ -10,7 +10,23 @@ cd robokit
 uv sync
 ```
 
-PyTorch is optional. For examples that need it, pick the extra for your CUDA toolkit:
+Run any example, benchmark or script with `uv run <path>`, nothing installed first. A script that needs more than
+the core install (PyTorch, MuJoCo, a baseline) declares it in a `# /// script` block at its top
+([inline script metadata](https://docs.astral.sh/uv/guides/scripts/#declaring-script-dependencies)). `uv run` builds and
+caches that environment; the others run in the project's. A new script that imports beyond the core install adds such
+a block, e.g.:
+
+```python
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["robokit[mj,pt-cu126]"]
+#
+# [tool.uv.sources]
+# robokit = { path = "../../../..", editable = true }  # the repo root, from the script's folder
+# ///
+```
+
+For tests and type checks, add the PyTorch extra for your CUDA toolkit to the project environment:
 
 ```shell
 uv sync --extra pt-cu126       # CUDA 12.6
@@ -29,11 +45,12 @@ defaults to `pt-cu126`; use `make ci PT=pt-cpu` for CPU-only PyTorch.
 
 ## Formatting, Linting, and Type Checking
 
-- Use `ruff` for formatting and linting:
+- Use `pre-commit` for formatting and linting: it runs `ruff`, the `typos` spell checker and file checks, as CI does.
+  Typos' false positives go in `[tool.typos]` in `pyproject.toml`.
 
   ```shell
-  uvx ruff check
-  uvx ruff format
+  uvx pre-commit run --all-files
+  uvx pre-commit install  # optional: run it on each commit
   ```
 
 - Use `pyright` for type checking:
@@ -76,7 +93,7 @@ Use the public [notation](concepts/conventions.md): `T_dst_src`, `t_dst_src`,
 ## Comments and Docstrings
 
 Use the full-width separator for sections. Use the short form for class sections and long phases
-inside a function.
+inside a function. A separator sits directly on the code it heads, with no blank line after it.
 
 ```python
 # --- kernels ----------------------------------------------------------------
@@ -94,6 +111,13 @@ acronyms and identifiers as they are. Spell out words in section labels.
 
 Use Google-style docstrings (`Args:` / `Returns:` / `Raises:` sections) with single-backtick inline code.
 
+Keep each comment to one line. A docstring is a one-line summary, optionally followed by `Args:`, `Returns:`
+and `Example:` sections, one line per entry. A script's module docstring may end with a `Usage:` block of
+commands. Every line fits in 120 columns.
+
+- Markdown, in every tracked file: a run of prose (until a heading, list item, table, figure, math or code) is at
+  most 100 words. A sentence is at most 30 (the style test).
+
 ## Testing
 
 Run pytest and documentation tests:
@@ -101,7 +125,6 @@ Run pytest and documentation tests:
 ```shell
 uv run pytest
 uv run xdoctest robokit
-uv run scripts/test_docs.py
 ```
 
 ### Markdown Examples
@@ -119,11 +142,10 @@ assert total == 6
 # docs: endhide
 ```
 
-The website shows the short view; **Full** and **Copy** use the complete code. `scripts/test_docs.py`
-runs every fence with xdoctest. Hide `# xdoctest: +SKIP` in examples that download assets, and
+The website shows the short view; **Full** and **Copy** use the complete code. Every fence runs with
+xdoctest. Hide `# xdoctest: +SKIP` in examples that download assets, and
 `# xdoctest: +REQUIRES(...)` in optional ones: `ROBOKIT_CUDA_DOCS=1` for CUDA, `ROBOKIT_BODY_MODELS` for
-body models, `ROBOKIT_PARAHOME_DOCS=1` for ParaHome. To test the website's copies, run
-`uv run scripts/test_docs.py <robokit-website>/_page/docs/robokit`.
+body models, `ROBOKIT_PARAHOME_DOCS=1` for ParaHome.
 
 ### Doctest
 
@@ -162,7 +184,24 @@ torch.testing.assert_close(quaternion_multiply(q, q), torch.tensor([0.7071068, 0
 
 ### Pytest
 
-Tests use local fixtures. Hugging Face calls are blocked.
+Tests and CI's doctests use local fixtures and never download (`tests/robot_stubs.py`): Hugging Face calls and
+`urlretrieve` are blocked. Asset modules load mesh-free copies of their files from `tests/fixtures/hub`, which `fetch`
+hardlinks into `.pytest_cache`. After an
+asset module or its files change, rebuild them from the pinned dataset:
+
+```shell
+uv run tests/fixtures/make_hub.py
+```
+
+PRs skip tests marked `slow`; main and the weekly run include them. Tests run
+`torch.compile` code eagerly, so coverage sees it. Coverage leaves out Warp kernel bodies, and code only a GPU (such as
+the fused optimizers) or a person can run (see `[tool.coverage]` in `pyproject.toml`).
+
+Each test must catch a bug no other test catches. A test that only checks shapes or types, or repeats another test's
+check, does not belong in the suite.
+
+- A test that guards a fixed bug carries `@pytest.mark.regression("#<PR>")`, naming the issue or PR that fixed it.
+- `uv run pytest -m regression` runs them all. Delete one only together with the code path it guards.
 
 To test MANO PKL conversion and CPU engine parity with
 [local body models](guide/assets.md#user-provided-body-models):

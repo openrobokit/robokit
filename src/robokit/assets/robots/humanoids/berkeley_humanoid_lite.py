@@ -18,6 +18,7 @@ URDF_PATH: Path = _DIR / "robots/robot_description/humanoids/berkeley_humanoid_l
 COLLISION_SPHERE_FULL_BODY_PATH: Path = _DIR / "robots/collision_spheres/berkeley_humanoid_lite/full_body.yaml"
 CAPSULE_SELF_COLLISION_IGNORE_PATH: Path = _DIR / "robots/self_collision/berkeley_humanoid_lite/ignore.capsule.yml"
 SPHERE_SELF_COLLISION_IGNORE_PATH: Path = _DIR / "robots/self_collision/berkeley_humanoid_lite/ignore.sphere.yml"
+HEIGHT: float = 0.79  # standing height (m): human motions scale to it
 MOUNT_LINK_NAME_RIGHT: str = "arm_right_hand_link"
 MOUNT_LINK_NAME_LEFT: str = "arm_left_hand_link"
 MOUNT_COORD_SPEC_RIGHT = MountCoordinateSpec(outward_axis="-z", right_axis="x")

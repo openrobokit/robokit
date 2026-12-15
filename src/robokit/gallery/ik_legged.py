@@ -1,7 +1,7 @@
 """Legged IK gallery: floating-base humanoids and a quadruped, balance-aware."""
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -10,26 +10,24 @@ import warp as wp
 from robot_descriptions.loaders.yourdfpy import load_robot_description
 
 from robokit.assets.robots.humanoids import berkeley_humanoid_lite, fourier_gr3, unitree_g1, unitree_h1_2
+from robokit.costs.cost import VarKey
+from robokit.costs.dense.com_position_cost import ComPositionCost
+from robokit.costs.dense.configuration_cost import ConfigurationCost
+from robokit.costs.dense.position_cost import PositionCost
+from robokit.costs.dense.position_limit import PositionLimit
+from robokit.costs.dense.rotation_cost import RotationCost
+from robokit.costs.dense.smoothness_cost import SmoothnessCost
 from robokit.helpers.ik import IKContext, IKSolver, IKSolverConfig
 from robokit.lie.se3 import se3_compose
-from robokit.opt.lm_optimizer import LMOptimizerConfig
+from robokit.opt.lm.optimizer import LMOptimizerConfig
 from robokit.opt.population_solver import PopulationSolverConfig, Stage
 from robokit.opt.sampler import RobertsSamplerConfig
 from robokit.robo import Robot, RobotState
-from robokit.terms.dense.com_position_task import ComPositionTask
-from robokit.terms.dense.configuration_task import ConfigurationTask
-from robokit.terms.dense.position_limit import PositionLimit
-from robokit.terms.dense.position_task import PositionTask
-from robokit.terms.dense.rotation_task import RotationTask
-from robokit.terms.dense.smoothness_task import SmoothnessTask
 from robokit.utils.visualize_utils import ViserBatchUrdf
 from robokit.utils.warp_utils import stack, wp_vec7
 
 
-# Legged gallery fields:
-# - links: task frames, each with one draggable gizmo.
-# - foot_links: feet pinned at z=0.
-# - foot_ori_weight: flat humanoid soles; zero for quadruped point feet.
+# each robot names its task links (one gizmo each), its feet pinned at z=0, and a sole orientation weight
 ROBOT_CONFIGS: Dict[str, Dict[str, Any]] = {
     "g1 (humanoid)": {
         "kind": "path",
@@ -72,18 +70,27 @@ ROBOT_CONFIGS: Dict[str, Dict[str, Any]] = {
 GRID_COLS = 6
 GRID_SPACING = 1.5
 
-# balance terms held fixed at build time (vector weights don't map to a single set_weight scalar)
-FOOT_POS_WEIGHT = 5.0
-COM_WEIGHT = [1.0, 1.0, 0.0]
-BASE_UPRIGHT_WEIGHT = [0.0, 0.0, 0.0, 100.0, 100.0, 0.0]  # lock base roll/pitch; free xyz+yaw
+
+@dataclass(frozen=True)
+class Balance:
+    """Balance terms held fixed at build time (vector weights don't map to a single set_weight scalar)."""
+
+    foot_pos_weight: float = 5.0
+    com_weight: List[float] = field(default_factory=lambda: [1.0, 1.0, 0.0])
+    base_upright_weight: List[float] = field(default_factory=lambda: [0.0, 0.0, 0.0, 100.0, 100.0, 0.0])
+    """Lock base roll/pitch; free xyz+yaw."""
+
+
+BALANCE = Balance()
+
 
 # (gui label, term name in IKSolverConfig, default, min, max, step)
 WEIGHT_SLIDERS: List[Tuple[str, str, float, float, float, float]] = [
-    ("Position", "position_task_0", 1.5, 0.0, 20.0, 0.1),
-    ("Rotation", "rotation_task_0", 0.3, 0.0, 20.0, 0.1),
+    ("Position", "position_cost_0", 1.5, 0.0, 20.0, 0.1),
+    ("Rotation", "rotation_cost_0", 0.3, 0.0, 20.0, 0.1),
     ("PositionLimit", "position_limit_0", 50.0, 0.0, 200.0, 0.5),
-    ("Rest", "configuration_task_0", 0.05, 0.0, 5.0, 0.05),  # anchors null-space joints to the q=0 home pose
-    ("Smoothness", "smoothness_task_0", 0.03, 0.0, 5.0, 0.01),
+    ("Rest", "configuration_cost_0", 0.05, 0.0, 5.0, 0.05),  # anchors null-space joints to the q=0 home pose
+    ("Smoothness", "smoothness_cost_0", 0.03, 0.0, 5.0, 0.01),
 ]
 
 
@@ -140,7 +147,7 @@ def build_scene(
     # --- IK ---
     config = (
         IKSolverConfig(
-            enable_T_world_base=True,
+            optimize_base=True,
             solver=PopulationSolverConfig(
                 stages=[
                     Stage(10, 64, LMOptimizerConfig(lm_lambda=10.0)),
@@ -149,31 +156,31 @@ def build_scene(
                 ],
                 cuda_graph_mode="full",
             ),
-            sampler=RobertsSamplerConfig(keep_first=True, scale=0.2),
+            sampler=RobertsSamplerConfig(var_key=VarKey.ROBOT, keep_first=True, scale=0.2),
         )
         .add(
-            PositionTask(
-                frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=weights["position_task_0"]
+            PositionCost(
+                frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=weights["position_cost_0"]
             )
         )
         .add(
-            RotationTask(
-                frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=weights["rotation_task_0"]
+            RotationCost(
+                frame_index=IKContext.TARGET_LINKS, T_world_target=IKContext.TARGET, weight=weights["rotation_cost_0"]
             )
         )
-        .add(PositionTask(robot, foot_indices, foot_targets, weight=FOOT_POS_WEIGHT, fixed_target=True))
-        .add(RotationTask(robot, foot_indices, foot_targets, weight=spec["foot_ori_weight"], fixed_target=True))
-        .add(ComPositionTask(robot, target_com_position=com_target, weight=COM_WEIGHT))
+        .add(PositionCost(robot, foot_indices, foot_targets, weight=BALANCE.foot_pos_weight, fixed_target=True))
+        .add(RotationCost(robot, foot_indices, foot_targets, weight=spec["foot_ori_weight"], fixed_target=True))
+        .add(ComPositionCost(robot, target_com_position=com_target, weight=BALANCE.com_weight))
         .add(PositionLimit(weight=weights["position_limit_0"]))
         .add(
-            ConfigurationTask(
+            ConfigurationCost(
                 rest_q=IKContext.REST_Q,
                 T_world_base_rest=IKContext.REST_BASE,
-                weight=weights["configuration_task_0"],
-                base_weight=BASE_UPRIGHT_WEIGHT,
+                weight=weights["configuration_cost_0"],
+                base_weight=BALANCE.base_upright_weight,
             )
         )
-        .add(SmoothnessTask(prev_var=IKContext.PREVIOUS_STATE, weight=weights["smoothness_task_0"], base_weight=0.0))
+        .add(SmoothnessCost(prev_var=IKContext.PREVIOUS_STATE, weight=weights["smoothness_cost_0"], base_weight=0.0))
     )
     ik = IKSolver(config, robot=robot, target_links=links, device=device)
     ik.warmup(batch_size=batch_size)
@@ -197,8 +204,7 @@ def build_scene(
 
     T_world_link = home_state.T_world_link.numpy()[0]  # (num_links, 7), base lifted
 
-    # --- viewer ---
-    # One draggable gizmo per tasked frame is the target (like 01_basic); no extra target axes.
+    # --- viewer: one draggable gizmo per task frame serves as its target, as in 01_basic ---
     transform_controls: List[Any] = []
     for link, link_idx in zip(links, ik.target_link_indices):
         node = link.replace("/", "_")
@@ -281,10 +287,10 @@ def main():
         assert scene is not None
         start = time.time()
 
-        # --- IK: solve ---
-        # Weights come from slider callbacks, not every frame; gizmos use the lifted frame plus a per-instance offset
+        # --- IK: solve (the slider callbacks set the weights) ---
         positions: List[np.ndarray] = []
         wxyzs: List[np.ndarray] = []
+        # Gizmos use the lifted frame plus a per-instance offset.
         for ctrl in scene.transform_controls:
             wxyz = np.asarray(ctrl.wxyz, dtype=np.float32)
             wxyz /= np.linalg.norm(wxyz) + 1e-12
@@ -306,8 +312,7 @@ def main():
         elapsed_ms = (time.time() - start) * 1000.0
         timing.value = 0.99 * timing.value + 0.01 * elapsed_ms
 
-        # --- viewer: render ---
-        # Compose each grid cell with the solved floating base.
+        # --- viewer: render each grid cell at the solved floating base ---
         render_base = se3_compose(scene.grid_se3, scene.out_state.T_world_base)
         q_np = scene.out_state.q.numpy()
         scene.batch_urdf.update_cfg(q_np, T_world_base=render_base.numpy())
